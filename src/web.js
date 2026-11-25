@@ -121,6 +121,10 @@ async function get(raw, { headers = {}, signal = null, guard = run() } = {}) {
   let url = new URL(raw);
   for (let hop = 0; ; hop++) {
     if (!/^https?:$/.test(url.protocol)) throw new Error(`${hop ? `${raw} led to ${url.href}, which` : raw} is not an http or https address`);
+    // No request goes to an address with a user name or password in it, at
+    // any hop, as fetch() sends none: Node's own request sends them as the
+    // answer to a password prompt the server did not give.
+    if (url.username || url.password) throw new Error(hop ? `${raw} led to ${url.href}, which has a user name or password in it` : `Request cannot be constructed from a URL that includes credentials: ${raw}`);
     const why = await guard.judge(url.href);
     if (why) throw refusal(raw, url.href, why, hop);
     const at = url.href;

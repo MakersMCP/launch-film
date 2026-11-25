@@ -60,16 +60,20 @@ const lookup = (seller, shots) => ({ resultCount: 1, results: [{ kind: "software
   artworkUrl512: "https://is1-ssl.mzstatic.com/image/thumb/icon/512x512bb.jpg", screenshotUrls: shots, description: "Notes." }] });
 const PAGE = "<!doctype html><title>Acme Notes</title><h1>Notes that think with you</h1><h2>Instant search</h2><p>Find any note.</p><h2>Private by design</h2><p>Encrypted end to end.</p>";
 
-test("a request launch-film makes itself follows a redirect only where the rule lets it: the address given and its own pages are read, and a hop to another port of this machine, a private address or a name that answers this machine is refused before it is asked for", async (t) => {
+test("a request launch-film makes itself follows a redirect only where the rule lets it: the address given and its own pages are read, and a hop to another port of this machine, a private address or a name that answers this machine is refused before it is asked for, as is an address with a user name or password in it", async (t) => {
   const other = await server(t, { "/secret": [200, {}, "another program's page"] });
-  const site = await server(t, {
+  const pages = {
     "/a": [302, { location: "/b" }, ""],
     "/b": [200, HTML, PAGE],
     "/port": [302, { location: `${other.base}/secret` }, ""],
     "/private": [302, { location: "http://10.0.0.5/admin" }, ""],
     "/named": [301, { location: "http://inside.test/" }, ""],
     "/mail": [302, { location: "mailto:a@acme-notes.example" }, ""],
-  });
+  };
+  const site = await server(t, pages);
+  // The site's own page, with a user name and password in its address.
+  const withPassword = `${site.base.replace("http://", "http://user:secret@")}/b`;
+  pages["/password"] = [302, { location: withPassword }, ""];
   names(t, { "inside.test": ["127.0.0.1"] });
   const guard = web.ruleFor(`${site.base}/`);
   const read = await web.get(`${site.base}/a`, { guard });
@@ -87,11 +91,15 @@ test("a request launch-film makes itself follows a redirect only where the rule 
     });
   }
   await assert.rejects(web.get(`${site.base}/mail`, { guard }), { message: `${site.base}/mail led to mailto:a@acme-notes.example, which is not an http or https address` });
+  // An address with a user name or password in it, given or led to, is not
+  // asked for, as fetch() asked for none.
+  await assert.rejects(web.get(withPassword, { guard }), { message: `Request cannot be constructed from a URL that includes credentials: ${withPassword}` });
+  await assert.rejects(web.get(`${site.base}/password`, { guard }), { message: `${site.base}/password led to ${withPassword}, which has a user name or password in it` });
   assert.deepEqual(other.asked, [], "another program of this machine was asked");
   // With no address given, as for a render's typefaces, this machine's own
   // site is refused itself.
   await assert.rejects(web.get(`${site.base}/b`, { guard: web.ruleFor(null) }), (err) => err.refused.hop === 0 && err.refused.why === `is on port ${site.address().port}, not 80 or 443`);
-  assert.deepEqual(site.asked, ["/a", "/b", "/port", "/private", "/named", "/mail"]);
+  assert.deepEqual(site.asked, ["/a", "/b", "/port", "/private", "/named", "/mail", "/password"]);
 });
 
 test("the page a plan reads is held to the run's rule: one that is not the address given and is not on the public internet's web ports is neither fetched nor opened in Chrome, and a redirect of the fetch to such an address is named", async (t) => {
