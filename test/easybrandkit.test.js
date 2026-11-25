@@ -45,7 +45,7 @@ test("the easybrandkit to run: a script path, a command, one on PATH, else npm a
   assert.deepEqual(easybrandkitCommands("my-easybrandkit --flag"), [["my-easybrandkit", "--flag"]]);
   await withPath(dir, () => {
     const npx = process.platform === "win32" ? "npx.cmd" : "npx";
-    assert.deepEqual(easybrandkitCommands(), [[npx, "-y", "easybrandkit@0.4.1"], [npx, "-y", "github:MakersMCP/easybrandkit#v0.4.1"]]);
+    assert.deepEqual(easybrandkitCommands(), [[npx, "-y", "easybrandkit@0.4.3"], [npx, "-y", "github:MakersMCP/easybrandkit#v0.4.3"]]);
     const installed = path.join(dir, process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
     fs.writeFileSync(installed, "", { mode: 0o755 });
     assert.deepEqual(easybrandkitCommands(), [[installed]]);
@@ -53,19 +53,19 @@ test("the easybrandkit to run: a script path, a command, one on PATH, else npm a
 });
 
 test("when npx cannot fetch easybrandkit from npm, it is fetched from GitHub", { skip: noShell }, async () => {
-  await withFakeNpx({ "easybrandkit@0.4.1": NOT_ON_NPM, "github:MakersMCP/easybrandkit#v0.4.1": WRITES_KIT }, async (dir, asked) => {
+  await withFakeNpx({ "easybrandkit@0.4.3": NOT_ON_NPM, "github:MakersMCP/easybrandkit#v0.4.3": WRITES_KIT }, async (dir, asked) => {
     assert.equal(await runEasybrandkit("https://example.com", path.join(dir, "out")), path.join(dir, "out", "brand.json"));
-    assert.deepEqual(asked(), ["easybrandkit@0.4.1", "github:MakersMCP/easybrandkit#v0.4.1"]);
+    assert.deepEqual(asked(), ["easybrandkit@0.4.3", "github:MakersMCP/easybrandkit#v0.4.3"]);
   });
-  await withFakeNpx({ "easybrandkit@0.4.1": NOT_ON_NPM, "github:MakersMCP/easybrandkit#v0.4.1": NOT_ON_NPM }, async (dir) => {
+  await withFakeNpx({ "easybrandkit@0.4.3": NOT_ON_NPM, "github:MakersMCP/easybrandkit#v0.4.3": NOT_ON_NPM }, async (dir) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), /could not be fetched \(npm error code E404\)\. Install easybrandkit \(npm install -g easybrandkit\)/);
   });
 });
 
 test("an easybrandkit that ran and failed is not run again", { skip: noShell }, async () => {
-  await withFakeNpx({ "easybrandkit@0.4.1": CANNOT_OPEN, "github:MakersMCP/easybrandkit#v0.4.1": WRITES_KIT }, async (dir, asked) => {
+  await withFakeNpx({ "easybrandkit@0.4.3": CANNOT_OPEN, "github:MakersMCP/easybrandkit#v0.4.3": WRITES_KIT }, async (dir, asked) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), /easybrandkit failed \(exit 1\).*Could not open https:\/\/example\.com/);
-    assert.deepEqual(asked(), ["easybrandkit@0.4.1"]);
+    assert.deepEqual(asked(), ["easybrandkit@0.4.3"]);
   });
 });
 
@@ -75,9 +75,9 @@ test("an easybrandkit that ran and failed is not run again", { skip: noShell }, 
 test("npm's notices and warnings are not given as the reason easybrandkit failed", { skip: noShell }, async () => {
   const notice = ["npm notice", "npm notice New major version of npm available! 10.9.9 -> 12.2.2", "npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.2",
     "npm notice To update run: npm install -g npm@12.2.2", "npm notice"].map((line) => `echo "${line}" >&2`).join("; ");
-  const fails = `echo "npm warn exec The following package was not found and will be installed: easybrandkit@0.4.1" >&2; echo "Opening $3..." >&2; ` +
+  const fails = `echo "npm warn exec The following package was not found and will be installed: easybrandkit@0.4.3" >&2; echo "Opening $3..." >&2; ` +
     `echo "easybrandkit: Could not open $3: net::ERR_CONNECTION_REFUSED" >&2; ${notice}; exit 1`;
-  await withFakeNpx({ "easybrandkit@0.4.1": fails }, async (dir) => {
+  await withFakeNpx({ "easybrandkit@0.4.3": fails }, async (dir) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")),
       { message: "easybrandkit failed (exit 1): Opening https://example.com... easybrandkit: Could not open https://example.com: net::ERR_CONNECTION_REFUSED" });
   });
@@ -113,6 +113,48 @@ test("an easybrandkit that writes brand.json resolves its path", async () => {
   assert.equal(await runEasybrandkit("https://example.com", path.join(dir, "out"), { command: fake }), path.join(dir, "out", "brand.json"));
 });
 
+// MAKERSMCP_REFUSE_ADDRESSES names addresses the host launch-film runs on
+// refuses, and reaches the easybrandkit it runs with the rest of its
+// environment, which refuses them for every address it opens, the one it is
+// given included. This stand-in judges the address it is given by the kits'
+// rule, which launch-film's address.js holds as easybrandkit's does, with
+// the setting it was handed; LAUNCH_FILM_TEST_EASYBRANDKIT names the script
+// of an easybrandkit 0.4.3 to run as well, which refuses before it starts a
+// browser.
+test("easybrandkit is handed MAKERSMCP_REFUSE_ADDRESSES as launch-film was given it, and refuses an address it names, the one given included", async () => {
+  const dir = tmp();
+  const standIn = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(standIn, `const fs = require("fs");
+const { guardFor, refusedAddresses } = require(${JSON.stringify(path.join(__dirname, "..", "src", "address.js"))});
+const url = process.argv[2];
+guardFor(url, { refused: refusedAddresses() }).judge(url).then((why) => {
+  if (why) {
+    process.stderr.write("easybrandkit: " + url + " " + why + ", so no kit was made.\\n");
+    process.exit(1);
+  }
+  const out = process.argv[process.argv.indexOf("--out") + 1];
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(out + "/brand.json", "{}");
+});`);
+  const real = process.env.LAUNCH_FILM_TEST_EASYBRANDKIT;
+  const saved = process.env.MAKERSMCP_REFUSE_ADDRESSES;
+  try {
+    for (const command of [standIn, ...(real ? [real] : [])]) {
+      process.env.MAKERSMCP_REFUSE_ADDRESSES = "10.0.0.0/8, 127.0.0.0/8";
+      await assert.rejects(runEasybrandkit("http://127.0.0.1:4000/", path.join(dir, "refused"), { command }),
+        { message: "easybrandkit failed (exit 1): easybrandkit: http://127.0.0.1:4000/ is at 127.0.0.1, an address MAKERSMCP_REFUSE_ADDRESSES refuses, so no kit was made." }, command);
+      assert.ok(!fs.existsSync(path.join(dir, "refused")), command);
+      if (command !== standIn) continue;
+      // Without the setting, the same address is the user's own.
+      delete process.env.MAKERSMCP_REFUSE_ADDRESSES;
+      assert.equal(await runEasybrandkit("http://127.0.0.1:4000/", path.join(dir, "given"), { command }), path.join(dir, "given", "brand.json"));
+    }
+  } finally {
+    if (saved === undefined) delete process.env.MAKERSMCP_REFUSE_ADDRESSES;
+    else process.env.MAKERSMCP_REFUSE_ADDRESSES = saved;
+  }
+});
+
 // Run as on Windows, in a process of its own: what easybrandkitCommands
 // answers with `dir` as the whole of PATH.
 function commandsOnWindows(dir) {
@@ -132,10 +174,10 @@ test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node
     fs.writeFileSync(file, text, { mode: 0o755 });
     return file;
   };
-  assert.deepEqual(commandsOnWindows(dir), [["npx.cmd", "-y", "easybrandkit@0.4.1"], ["npx.cmd", "-y", "github:MakersMCP/easybrandkit#v0.4.1"]]);
+  assert.deepEqual(commandsOnWindows(dir), [["npx.cmd", "-y", "easybrandkit@0.4.3"], ["npx.cmd", "-y", "github:MakersMCP/easybrandkit#v0.4.3"]]);
   put("npx.cmd");
   const cli = put(path.join("node_modules", "npm", "bin", "npx-cli.js"));
-  assert.deepEqual(commandsOnWindows(dir), [[process.execPath, cli, "-y", "easybrandkit@0.4.1"], [process.execPath, cli, "-y", "github:MakersMCP/easybrandkit#v0.4.1"]]);
+  assert.deepEqual(commandsOnWindows(dir), [[process.execPath, cli, "-y", "easybrandkit@0.4.3"], [process.execPath, cli, "-y", "github:MakersMCP/easybrandkit#v0.4.3"]]);
   const installed = put("easybrandkit.cmd");
   assert.deepEqual(commandsOnWindows(dir), [[installed]]);
   put(path.join("node_modules", "easybrandkit", "package.json"), JSON.stringify({ bin: { easybrandkit: "skills/easybrandkit/scripts/easybrandkit.js" } }));
