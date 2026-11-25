@@ -489,3 +489,22 @@ test("a plan reads the page of a kit it is given only where the run's rule lets 
   assert.equal(JSON.parse(fs.readFileSync(path.join(read, "words.json"), "utf8")).headings[0].text, "Notes that think with you");
   assert.deepEqual(site.asked, ["/"]);
 });
+
+// The texts say the rule for a name whose answers mix once each, in the
+// general form of the refusal, with the way out that works, as the other
+// kits' texts do, and name the setting that refuses more.
+test("the README's Limits, SKILL.md and --help say once each that a name whose answers mix is opened nowhere, in the refusal's general form and with what helps, and name MAKERSMCP_REFUSE_ADDRESSES", () => {
+  const general = '"on a host whose name answers with an address on the public internet, <address>, and with one ..."';
+  const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+  const limits = readme.slice(readme.indexOf("\n## Limits\n"));
+  for (const [where, text] of [
+    ["the README's Limits", limits.slice(0, limits.indexOf("\n## ", 2))],
+    ["SKILL.md", fs.readFileSync(path.join(root, "skills", "launch-film", "SKILL.md"), "utf8")],
+    ["--help", spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "--help"], { encoding: "utf8" }).stdout],
+  ]) {
+    const flat = text.replace(/\s+/g, " ");
+    assert.equal(flat.split(general).length, 2, where);
+    assert.match(flat.slice(flat.indexOf(general) + general.length), /^[^.]*have the machine answer that name with the address (?:you|they|meant) (?:mean )?alone, as a line in its hosts file does\./, where);
+    assert.ok(flat.includes("MAKERSMCP_REFUSE_ADDRESSES"), where);
+  }
+});
