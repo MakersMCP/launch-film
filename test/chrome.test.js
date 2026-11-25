@@ -313,7 +313,7 @@ test("a Chrome that never answers is ended with its profile, so doctor and a pla
   const [doctorPid, planPid] = [path.join(tmp(), "doctor.pid"), path.join(tmp(), "plan.pid")];
   try {
     const out = tmp();
-    const [doctor, plan] = await Promise.all([run(doctorPid, "doctor"), run(planPid, "plan", "https://acme-notes.example", "--brand", kit, "--out", out)]);
+    const [doctor, plan] = await Promise.all([run(doctorPid, "doctor"), run(planPid, "plan", `http://127.0.0.1:${server.address().port}/`, "--brand", kit, "--out", out)]);
     const late = "Chrome did not answer Browser.getVersion within 60 s, most often because the machine is too busy: run again once it is less busy";
     assert.equal(doctor.code, 1, doctor.out);
     assert.match(doctor.out, new RegExp(`^chrome {2}${escape(chrome)}: ${escape(late)}$`, "m"));

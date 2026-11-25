@@ -6,11 +6,15 @@
 // site, when the listing names one, is read with easybrandkit for its colors,
 // fonts and first screen; the app's icon and screenshots are added to that
 // kit. Without a site the kit is made from the listing alone.
+//
+// Each request here, the lookup, the icon and the screenshots, is held to
+// the run's rule for the addresses it opens (web.js).
 
 const fs = require("fs");
 const path = require("path");
 const { readPixels } = require("./ffmpeg");
 const { save } = require("./out");
+const web = require("./web");
 
 const STORE_HOSTS = /(^|\.)(apple\.com|google\.com|youtube\.com|instagram\.com|x\.com|twitter\.com|facebook\.com|linkedin\.com|tiktok\.com|linktr\.ee)$/i;
 
@@ -29,23 +33,24 @@ function appStoreId(url) {
 }
 const isStoreUrl = (url) => Boolean(appStoreId(url)) || /play\.google\.com\/store\/apps/i.test(String(url));
 
-async function getJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+// Each held to the run's rule, guard (web.js).
+async function getJson(url, guard) {
+  const res = await web.get(url, { signal: AbortSignal.timeout(20_000), guard });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).hostname}`);
-  return res.json();
+  return JSON.parse(web.textOf(res.body));
 }
-async function download(url, file) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+async function download(url, file, guard) {
+  const res = await web.get(url, { signal: AbortSignal.timeout(30_000), guard });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${path.basename(file)}`);
-  save(file, Buffer.from(await res.arrayBuffer()));
+  save(file, res.body);
   return file;
 }
 
 // The listing from Apple's lookup API.
-async function appStoreListing(url) {
+async function appStoreListing(url, guard = null) {
   const at = appStoreId(url);
   if (!at) throw new Error("not an App Store address");
-  const data = await getJson(`https://itunes.apple.com/lookup?id=${at.id}&country=${at.country}&entity=software`);
+  const data = await getJson(`https://itunes.apple.com/lookup?id=${at.id}&country=${at.country}&entity=software`, guard || web.ruleFor(url));
   const app = (data.results || []).find((r) => r.kind === "software" || r.trackName);
   if (!app) throw new Error(`the App Store has no app ${at.id} in ${at.country.toUpperCase()}`);
   let seller = "";
@@ -115,9 +120,12 @@ function wordsFromListing(listing) {
 
 // Makes the brand folder for an App Store address: easybrandkit on the maker's
 // site when there is one (runEasybrandkit), the listing's icon and screenshots
-// added to it. Returns { brandFile, words }.
-async function storeBrand(url, dir, { runEasybrandkit, log = () => {} }) {
-  const listing = await appStoreListing(url);
+// added to it. Returns { brandFile, words }. guard is the run's rule for the
+// addresses it opens (web.js), which by default takes url for the address
+// given.
+async function storeBrand(url, dir, { runEasybrandkit, log = () => {}, guard = null }) {
+  guard = guard || web.ruleFor(url);
+  const listing = await appStoreListing(url, guard);
   fs.mkdirSync(dir, { recursive: true });
   let brand = null;
   if (listing.seller) {
@@ -131,13 +139,13 @@ async function storeBrand(url, dir, { runEasybrandkit, log = () => {} }) {
   }
   const assets = [];
   if (listing.icon) {
-    await download(listing.icon, path.join(dir, "appstore-icon.png"));
+    await download(listing.icon, path.join(dir, "appstore-icon.png"), guard);
     assets.push({ file: "appstore-icon.png", kind: "icon", width: 1024, height: 1024, alpha: false });
   }
   for (const [i, shot] of listing.screenshots.slice(0, 3).entries()) {
     const file = `appstore-shot-${String(i + 1).padStart(2, "0")}.jpg`;
     try {
-      await download(shot, path.join(dir, file));
+      await download(shot, path.join(dir, file), guard);
       const p = readPixels(path.join(dir, file), 64);
       assets.push({ file, kind: "screenshot", width: p.sourceWidth, height: p.sourceHeight, alpha: false });
     } catch (err) {

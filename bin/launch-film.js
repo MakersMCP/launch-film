@@ -351,7 +351,7 @@ async function makePlan(url, flags, run, inputs) {
         if (!appStoreId(url)) throw err;
         say(`easybrandkit could not read the listing (${shown(err.message.split(". ")[0])}); reading it from the App Store instead.\n`);
         fs.rmSync(local, { recursive: true, force: true });
-        const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: say });
+        const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: say, guard: require("../src/web").run() });
         brandFile = made.brandFile;
       }
     } else {
@@ -373,7 +373,7 @@ async function makePlan(url, flags, run, inputs) {
       throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(brand.url, 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
     }
     say(`Reading the words on the page...\n`);
-    words = await readWords(brand.url || url, { log: say });
+    words = await readWords(brand.url || url, { log: say, guard: require("../src/web").run() });
   }
   save(run.out("words.json"), JSON.stringify(words, null, 2) + "\n");
   const seconds = Math.min(40, Math.max(20, Number(flags.seconds) || 30));
@@ -513,7 +513,17 @@ async function main() {
   // its own for the page's words, as it may unless it is given both --brand
   // and --words, tries the stand-ins that Chrome gets first (chrome.js): on
   // a temp folder where they cannot run, it stops here, not as it starts one.
+  //
+  // A command that opens addresses, those that read a site and those that
+  // fetch the film's typefaces, reads MAKERSMCP_REFUSE_ADDRESSES and this
+  // machine's network interfaces first (web.js): a value that does not
+  // parse, or interfaces the system does not let it read, stop it here, as
+  // no address could be judged.
   const ready = (address = null) => {
+    if (["<url>", "plan", "render", "stills", "stills <film.json>"].includes(takes)) {
+      const unfit = require("../src/web").unready();
+      if (unfit) throw new Error(unfit);
+    }
     const program = require("../src/programs").unstartable(programsOf(takes, address));
     if (program) throw new Error(program);
     if (address && !(flags.brand && flags.words)) require("../src/chrome").standIns();
@@ -555,6 +565,9 @@ async function main() {
       if (!url) return fail(`"${rest[0]}" is not an address or a film.json`);
       const inputs = planArgs(flags, url, [...PLANNED, "stills", ...stillsMade(flags.for).map((name) => path.join("stills", name))]);
       ready(url);
+      // The address given is the run's own: its scheme, host and port are
+      // opened as given, and every other address held to the rule (web.js).
+      require("../src/web").setRun(url);
       // The plan and the stills are one run: both go in, or neither.
       r = await within(folderFor(url, flags), async (run) => {
         const { filmFile, film } = await makePlan(url, flags, run, inputs);
@@ -576,6 +589,7 @@ async function main() {
   const made = isPlan ? [] : ["film.mp4", "film.timeline.json", "frames", ...framesMade().map((name) => path.join("frames", name))];
   const inputs = planArgs(flags, url, [...PLANNED, ...made]);
   ready(url);
+  require("../src/web").setRun(url);
   // The plan, the film and its frames are one run: all go in, or none.
   await within(folderFor(url, flags), async (run) => {
     const { filmFile, film } = await makePlan(url, flags, run, inputs);

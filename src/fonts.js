@@ -12,11 +12,16 @@
 // others, other people's: a name is asked for, kept and noted as missing in
 // one form, so that a name spelt otherwise, with two spaces, which Google
 // refuses, notes no other family as missing.
+//
+// Google's CSS and each face it names are asked for as the run's rule for
+// the addresses it opens lets them (web.js): an address it refuses gives no
+// face, as one Google does not answer for.
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const web = require("./web");
 
 const MISSING_FOR = 24 * 60 * 60 * 1000;
 
@@ -30,10 +35,11 @@ function cacheDir() {
 // A browser's user agent: Google Fonts answers it with WOFF2 faces.
 const UA = { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" };
 
+// The bytes of an answer of Google's.
 async function get(url) {
-  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(10_000) });
+  const res = await web.get(url, { headers: UA, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res;
+  return res.body;
 }
 
 // @font-face CSS for the family at the weights asked (the nearest it has
@@ -62,10 +68,10 @@ async function loadFont(family, weights = [400, 700]) {
   const base = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(name).replace(/%20/g, "+")}`;
   let css;
   try {
-    css = await (await get(`${base}:wght@${weights.join(";")}&display=block`)).text();
+    css = web.textOf(await get(`${base}:wght@${weights.join(";")}&display=block`));
   } catch {
     try {
-      css = await (await get(`${base}&display=block`)).text();
+      css = web.textOf(await get(`${base}&display=block`));
     } catch (err) {
       // 400 is Google's answer for a family it does not have.
       if (/HTTP 400/.test(err.message)) fs.writeFileSync(missing, "");
@@ -78,7 +84,7 @@ async function loadFont(family, weights = [400, 700]) {
   for (const block of blocks) {
     const url = (/url\((https:[^)]+)\)/.exec(block) || [])[1];
     if (!url) continue;
-    const data = Buffer.from(await (await get(url)).arrayBuffer()).toString("base64");
+    const data = (await get(url)).toString("base64");
     out += block.slice(block.indexOf("@font-face")).replace(url, `data:font/woff2;base64,${data}`) + "\n";
   }
   if (out) {

@@ -156,7 +156,7 @@ test("a page that goes to a mailto: address as it loads, or opens one in a windo
     fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: `${base}/load` }));
     const out = tmp();
     const plan = await new Promise((resolve) => {
-      const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `${base}/load`, "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"] });
       let said = "";
       child.stderr.on("data", (d) => (said += d));
       child.on("close", (code) => resolve({ code, said }));
@@ -206,7 +206,7 @@ test("a page that makes Chrome save a file saves none, by readWords or by a plan
     fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url }));
     const out = path.join(tmp(), "film");
     const planHome = tmp();
-    const plan = await run([path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--brand", kit, "--out", out], planHome);
+    const plan = await run([path.join(__dirname, "..", "bin", "launch-film.js"), "plan", url, "--brand", kit, "--out", out], planHome);
     assert.equal(plan.code, 0, plan.said);
     // Chrome was sent to the file each time, and saved it nowhere.
     assert.ok(asked >= 2, `the file was asked for ${asked} times`);
@@ -243,7 +243,7 @@ for (let i = 0; i < 10; i++) window.open(${JSON.stringify(long)} + i);
     fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: `http://127.0.0.1:${server.address().port}/` }));
     const out = tmp();
     const plan = await new Promise((resolve) => {
-      const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://127.0.0.1:${server.address().port}/`, "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"] });
       let said = "";
       child.stderr.on("data", (d) => (said += d));
       child.on("close", (code) => resolve({ code, said }));
@@ -291,7 +291,7 @@ for (let i = 0; i < 10; i++) window.open(${JSON.stringify(long)} + i);
       fs.mkdirSync(temp);
       const out = tmp();
       const plan = await new Promise((resolve) => {
-        const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TMPDIR: temp } });
+        const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://127.0.0.1:${server.address().port}/`, "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TMPDIR: temp } });
         let said = "";
         child.stderr.on("data", (d) => (said += d));
         child.on("close", (code) => resolve({ code, said }));

@@ -1,22 +1,27 @@
 "use strict";
-// The fonts cache, with Google Fonts stood in for by a fetch of our own.
+// The fonts cache, with Google Fonts stood in for by a request of our own
+// (web.js get).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
+const web = require("../src/web");
 const { loadFont, cacheDir } = require("../src/fonts");
 const { familyName } = require("../src/brand");
 const { tmp } = require("./tmp");
 
 const CSS = "/* latin */\n@font-face {\n  font-family: 'Acme Sans';\n  font-weight: 400;\n  src: url(https://fonts.gstatic.com/s/acme.woff2) format('woff2');\n}\n";
 
+// Google's answer to url as web.get gives one: the CSS, or a face's bytes.
+const answer = (url, css = CSS) => ({ ok: true, status: 200, url, headers: {}, body: /fonts\.gstatic\.com/.test(url) ? Buffer.from([1, 2, 3]) : Buffer.from(css) });
+
 test("a family is cached whole, and a cached file cut short is fetched again", async () => {
-  const saved = [process.env.LAUNCH_FILM_CACHE, global.fetch];
+  const saved = [process.env.LAUNCH_FILM_CACHE, web.get];
   process.env.LAUNCH_FILM_CACHE = tmp();
   let fetched = 0;
-  global.fetch = async (url) => {
+  web.get = async (url) => {
     fetched++;
-    return { ok: true, status: 200, text: async () => CSS, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer, url };
+    return answer(url);
   };
   try {
     const css = await loadFont("Acme Sans", [400]);
@@ -36,14 +41,14 @@ test("a family is cached whole, and a cached file cut short is fetched again", a
   } finally {
     if (saved[0] === undefined) delete process.env.LAUNCH_FILM_CACHE;
     else process.env.LAUNCH_FILM_CACHE = saved[0];
-    global.fetch = saved[1];
+    web.get = saved[1];
   }
 });
 
 test("a cached family is whole or not there: a write cut off midway leaves nothing a later run would read", async () => {
-  const saved = [process.env.LAUNCH_FILM_CACHE, global.fetch, fs.writeFileSync];
+  const saved = [process.env.LAUNCH_FILM_CACHE, web.get, fs.writeFileSync];
   process.env.LAUNCH_FILM_CACHE = tmp();
-  global.fetch = async (url) => ({ ok: true, status: 200, text: async () => CSS, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer, url });
+  web.get = async (url) => answer(url);
   // As a disk that fills up, or a run killed, while the cache is written.
   fs.writeFileSync = (file, data, ...rest) => {
     saved[2](file, String(data).slice(0, 40), ...rest);
@@ -57,7 +62,7 @@ test("a cached family is whole or not there: a write cut off midway leaves nothi
   } finally {
     if (saved[0] === undefined) delete process.env.LAUNCH_FILM_CACHE;
     else process.env.LAUNCH_FILM_CACHE = saved[0];
-    global.fetch = saved[1];
+    web.get = saved[1];
     fs.writeFileSync = saved[2];
   }
 });
@@ -71,19 +76,19 @@ function google() {
   const asked = [];
   const fetch = async (url) => {
     asked.push(url);
-    if (/fonts\.gstatic\.com/.test(url)) return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer, url };
+    if (/fonts\.gstatic\.com/.test(url)) return answer(url);
     const family = new URL(url).searchParams.get("family").split(":")[0];
-    if (family !== "Open Sans" || google.down) return { ok: false, status: 400, url };
-    return { ok: true, status: 200, text: async () => CSS.replace("Acme Sans", "Open Sans"), url };
+    if (family !== "Open Sans" || google.down) return { ok: false, status: 400, url, headers: {}, body: Buffer.alloc(0) };
+    return answer(url, CSS.replace("Acme Sans", "Open Sans"));
   };
   return { asked, fetch };
 }
 
 test("a family's name is asked for and kept in one form, so a name spelt otherwise notes no other family as missing", async () => {
-  const saved = [process.env.LAUNCH_FILM_CACHE, global.fetch];
+  const saved = [process.env.LAUNCH_FILM_CACHE, web.get];
   process.env.LAUNCH_FILM_CACHE = tmp();
   const { asked, fetch } = google();
-  global.fetch = fetch;
+  web.get = fetch;
   try {
     assert.match(await loadFont("Open  Sans", [400]), /font-family: 'Open Sans'/);
     assert.ok(asked.every((url) => !/Open\+\+Sans/.test(url)), asked.join("\n"));
@@ -99,15 +104,15 @@ test("a family's name is asked for and kept in one form, so a name spelt otherwi
   } finally {
     if (saved[0] === undefined) delete process.env.LAUNCH_FILM_CACHE;
     else process.env.LAUNCH_FILM_CACHE = saved[0];
-    global.fetch = saved[1];
+    web.get = saved[1];
   }
 });
 
 test("a family noted as missing is asked for again a day later", async () => {
-  const saved = [process.env.LAUNCH_FILM_CACHE, global.fetch];
+  const saved = [process.env.LAUNCH_FILM_CACHE, web.get];
   process.env.LAUNCH_FILM_CACHE = tmp();
   const { asked, fetch } = google();
-  global.fetch = fetch;
+  web.get = fetch;
   try {
     // Google refused it once, as a fault of its own can.
     google.down = true;
@@ -124,6 +129,6 @@ test("a family noted as missing is asked for again a day later", async () => {
     google.down = false;
     if (saved[0] === undefined) delete process.env.LAUNCH_FILM_CACHE;
     else process.env.LAUNCH_FILM_CACHE = saved[0];
-    global.fetch = saved[1];
+    web.get = saved[1];
   }
 });

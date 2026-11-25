@@ -5,8 +5,14 @@
 // the line under each, and the numbers it is proud of. They are read from
 // the page's HTML; a page that builds its text in the browser is read in
 // Chrome instead.
+//
+// The page and each hop of its fetch's redirects are held to the run's rule
+// for the addresses it opens (web.js): a page the rule refuses is neither
+// fetched nor opened, and a redirect to an address it refuses is not
+// followed, the reason naming that address and why.
 
 const { launch, evaluate } = require("./chrome");
+const web = require("./web");
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "\u2019", lsquo: "\u2018", rdquo: "\u201d", ldquo: "\u201c",
   hellip: "\u2026", mdash: "\u2014", ndash: "\u2013", middot: "\u00b7", bull: "\u2022", copy: "\u00a9", reg: "\u00ae", trade: "\u2122", times: "\u00d7" };
@@ -164,25 +170,32 @@ async function fromChrome(url) {
 // The page's words: from its HTML, or from Chrome when the HTML has no
 // headline. A page neither of them could read stops the plan, which went on
 // with no words of the page's, or with those of Chrome's error page. An
-// address that is not a web page's is refused before either is tried.
-async function readWords(url, { log = () => {} } = {}) {
+// address that is not a web page's is refused before either is tried, and
+// so is one the run's rule refuses (guard, web.js, which by default takes
+// url for the address given). The fetch and its redirects are held to that
+// rule.
+async function readWords(url, { log = () => {}, guard = null } = {}) {
   if (!webPage(url)) throw new Error(`the page ${url} could not be read (it is not an http or https address): give the site's address, or a words.json with --words`);
+  guard = guard || web.ruleFor(url);
+  const barred = await guard.judge(url);
+  if (barred) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a words.json with --words`);
   let words = null;
   // Why the page was not read: what Chrome said of an address it could not
   // open, else what the fetch said.
   let why = "";
   try {
-    const res = await fetch(url, {
+    const res = await web.get(url, {
       headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept-Language": "en;q=0.9,*;q=0.5" },
-      redirect: "follow",
       signal: AbortSignal.timeout(15_000),
+      guard,
     });
-    const type = res.headers.get("content-type") || "";
-    if (res.ok && /html/i.test(type)) words = fromHtml(await res.text());
+    const type = String(res.headers["content-type"] || "");
+    if (res.ok && /html/i.test(type)) words = fromHtml(web.textOf(res.body));
     else why = res.ok ? `${type || "a file of no type"}, not HTML` : `HTTP ${res.status}`;
   } catch (err) {
-    // Node says "fetch failed", and why in its cause.
-    why = (err.cause && err.cause.message) || err.message;
+    // An address the rule refused, said by where it is; else Node's own
+    // words, of a cause where it gives one.
+    why = err.refused ? web.refusedWords(err.refused) : (err.cause && err.cause.message) || err.message;
     log(`The page could not be fetched (${why}); reading it in Chrome.\n`);
   }
   const enough = (w) => w && w.headings.some((h) => h.level === 1) && w.headings.length >= 3;

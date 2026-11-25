@@ -377,7 +377,7 @@ test("a plan looks at Chrome only as it is about to start it to read the page, a
     const brandFile = path.join(kit, "brand.json");
     fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: `http://127.0.0.1:${server.address().port}/` }));
     const read = await new Promise((resolve) => {
-      const child = require("child_process").spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--brand", kit, "--out", path.join(dir, "read")],
+      const child = require("child_process").spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", `http://127.0.0.1:${server.address().port}/`, "--brand", kit, "--out", path.join(dir, "read")],
         { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LAUNCH_FILM_CHROME: noRun } });
       let said = "";
       child.stderr.on("data", (d) => (said += d));
