@@ -1648,12 +1648,22 @@ if (process.env.STAND_IN === "fetching") {
   fs.writeFileSync(path.join(fetched, "decoded_xz"), "half a component");
   fs.mkdtempSync(path.join(process.env.TMPDIR, "com.google.Chrome.chrome_chrome_Unpacker_BeginUnzipping."));
 }
+// A page it is sent to goes through the proxy it is given, as Chrome's
+// pages do: the Chrome that reads a site is not used unless its requests
+// come there (chrome.js, launch).
+const proxy = (process.argv.find((a) => a.startsWith("--proxy-server=")) || "").slice("--proxy-server=".length);
 let buf = "";
 fs.createReadStream("", { fd: 3 }).on("data", (d) => {
   buf += d;
   for (let i; (i = buf.indexOf("\\0")) >= 0; buf = buf.slice(i + 1)) {
-    const { id, method } = JSON.parse(buf.slice(0, i));
-    fs.writeSync(4, JSON.stringify({ id, result: {} }) + "\\0");
+    const { id, method, params } = JSON.parse(buf.slice(0, i));
+    const answer = () => fs.writeSync(4, JSON.stringify({ id, result: {} }) + "\\0");
+    if (method === "Page.navigate" && /^http:/.test(params.url) && proxy) {
+      const at = new URL(proxy);
+      require("http").get({ host: at.hostname, port: at.port, path: params.url, headers: { host: new URL(params.url).host } }, (res) => res.resume().on("end", answer)).on("error", answer);
+      continue;
+    }
+    answer();
     if (method === "Browser.close" && process.env.STAND_IN === "fetching") process.exit(0);
   }
 });

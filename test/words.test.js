@@ -47,15 +47,14 @@ test("entities are decoded", () => {
 
 // A page with no headline is read in Chrome as well. One that goes on to an
 // address Chrome cannot open ends on Chrome's own error page, whose words
-// were taken for the page's: "This site can't be reached".
+// were taken for the page's: "This site can't be reached". Here the address
+// is one of the site's own, which the run's rule lets Chrome open, and
+// whose server closes the connection at once.
 test("a page that leads Chrome to its error page keeps the words its HTML holds", { skip: !findChrome() && "Chrome not found" }, async () => {
-  const closed = net.createServer();
-  await new Promise((resolve) => closed.listen(0, "127.0.0.1", resolve));
-  const dead = `http://127.0.0.1:${closed.address().port}/`;
-  await new Promise((resolve) => closed.close(resolve));
   const server = http.createServer((req, res) => {
+    if (req.url === "/dead") return req.socket.destroy();
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(`<!doctype html><html lang="en"><title>Acme Notes</title><p>Write once and find it anywhere.</p><script>location.href = "${dead}";</script>`);
+    res.end('<!doctype html><html lang="en"><title>Acme Notes</title><p>Write once and find it anywhere.</p><script>location.href = "/dead";</script>');
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {

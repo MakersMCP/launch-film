@@ -294,8 +294,10 @@ for (const where of ["offline", "at an address that does not answer"]) {
     const r = where === "offline" ? spawnSync("unshare", ["-rn", process.execPath, ...run], { encoding: "utf8", timeout: 60_000 })
       : spawnSync(process.execPath, run, { encoding: "utf8", timeout: 60_000 });
     assert.equal(r.status, 1, r.stderr);
-    // Chrome says why it could not open the page; with no Chrome, the fetch says.
-    const why = require("../src/chrome").findChrome() ? "net::ERR_[A-Z_]+" : "[^)]+";
+    // Chrome says why it could not open the page; with no Chrome, the fetch
+    // says. Offline, the name of the site is not found, and no Chrome can
+    // reach the proxy its requests go through, so the fetch says.
+    const why = where === "offline" ? "it is on a host whose name could not be looked up" : require("../src/chrome").findChrome() ? "net::ERR_[A-Z_]+" : "[^)]+";
     assert.match(r.stderr, new RegExp(`\\nlaunch-film: the page ${escape(url)} could not be read \\(${why}\\): check the address and the network, or give a words\\.json with --words\\nlaunch-film: ${escape(dir)} is as it was\\.\\n$`));
     assert.deepEqual(snap(dir), before);
   });

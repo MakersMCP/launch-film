@@ -16,11 +16,23 @@
 // plan read filled that folder, outside every folder of the run's. So every
 // Chrome is told to refuse downloads before any page opens, and its profile
 // names a folder inside it for them, should one still be saved.
+//
+// The Chrome that reads a site's words sends every request through a proxy
+// of launch-film's own on 127.0.0.1 (proxy.js), which holds it to the run's
+// rule for the addresses it opens (web.js): whatever asks for an address, a
+// page, a frame, a picture, a script, the data a page fetches, a WebSocket,
+// a service worker or the fetch of a certificate's issuer, the request goes
+// there, and one the rule refuses gets no connection. It looks no name up
+// itself, and its WebRTC sends no UDP, which goes around a proxy. The ones
+// that render the clips stay offline.
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const dgram = require("dgram");
+const crypto = require("crypto");
 const { spawn } = require("child_process");
+const { startProxy, keyOf, OWN_NAME } = require("./proxy");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
 const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM } = require("./out");
@@ -266,13 +278,20 @@ function opened() {
 }
 
 // What Chrome is started with: the browser that renders the clips' pages
-// (offline), or the one that reads a site's words (network).
-function chromeArgs({ W = 1920, H = 1080, network = false, profile }) {
+// (offline), or the one that reads a site's words (network), whose requests
+// go through launch-film's proxy on 127.0.0.1 at the port `proxy` (none
+// given, the port where nothing listens that keeps a render offline).
+function chromeArgs({ W = 1920, H = 1080, network = false, profile, proxy = 9 }) {
   return [
     "--headless=new", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--disable-sync", "--disable-default-apps", "--disable-background-networking",
     "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--metrics-recording-only",
-    "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication",
+    // Chrome reads one value of this switch, so the browser that reads a
+    // site has its own in it too: no names of WebRTC's for this machine's
+    // own addresses, for which it joined the mDNS group on each of this
+    // machine's networks as a page made a connection, past the proxy,
+    // though its WebRTC gathers no address of this machine.
+    `--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication${network ? ",WebRtcHideLocalIpsWithMdns" : ""}`,
     "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none",
     // Chrome's sandbox does not start as root; anyone else keeps it, so a
     // page that breaks into Chrome's renderer is held there.
@@ -282,7 +301,17 @@ function chromeArgs({ W = 1920, H = 1080, network = false, profile }) {
     // Pages render offline: they carry their fonts and pictures with them,
     // and are given their files by openPage. WebRTC goes around a proxy over
     // UDP, so it is let send nothing but through the proxy, which is none.
-    ...(network ? [] : ["--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--webrtc-ip-handling-policy=disable_non_proxied_udp"]),
+    // The browser that reads a site sends every request through launch-film's
+    // proxy, those for this machine's own addresses too, which a browser
+    // otherwise sends past a proxy (<-loopback>), and its WebRTC sends no
+    // UDP, as that proxy takes none. It looks no name up itself: every name
+    // fails in its own lookup (^NOTFOUND), but 127.0.0.1, the proxy's
+    // address, so a name a page gives WebRTC is looked up nowhere, and its
+    // own DNS over HTTPS reaches no server. And no HTTP/3, with which a
+    // site's answer sends the browser's next requests to another port or
+    // host over UDP.
+    ...(network ? ["--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic"] : []),
+    `--proxy-server=http://127.0.0.1:${network ? proxy : 9}`, "--proxy-bypass-list=<-loopback>", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--remote-debugging-pipe", `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "about:blank",
   ];
 }
@@ -303,7 +332,10 @@ function ownProfile(dir) {
 }
 
 // A browser with its own temp profile, answering protocol calls by promise.
-async function launch({ W = 1920, H = 1080, network = false } = {}) {
+// One with the network on (network) reads a site: guard is the run's rule
+// for the addresses it opens (web.js), which its proxy holds every request
+// to; with none, it reaches no address at all.
+async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}) {
   const chrome = findChrome();
   if (!chrome) throw new Error("Chrome was not found. Install Google Chrome or Chromium, or set LAUNCH_FILM_CHROME to its path.");
   // The stand-ins first, so a temp folder they cannot run in starts no Chrome.
@@ -329,18 +361,46 @@ async function launch({ W = 1920, H = 1080, network = false } = {}) {
   let fetched = null;
   const profile = tempDir(short ? "lf-" : "launch-film-chrome-", (dir) => closeProfile(dir, socket, fetched), short ? ownProfile : null);
   // Downloads, should Chrome save one in spite of the refusal below, go in
-  // the profile, which goes with the run.
+  // the profile, which goes with the run. The browser that reads a site
+  // makes no connection ahead of a request and preloads no page
+  // (network_prediction_options 2, never), and its WebRTC sends UDP to a
+  // proxy's alone and has no handling of its own for any site: a Chrome
+  // policy that recommends WebRTC's handling for some sites alone comes
+  // before the switch for those sites, and a user's own setting, which this
+  // profile is, before such a policy.
   fs.mkdirSync(path.join(profile, "Default"));
-  save(path.join(profile, "Default", "Preferences"), JSON.stringify({ download: { default_directory: path.join(profile, "Downloads"), prompt_for_download: false } }));
-  const args = chromeArgs({ W, H, network, profile });
+  const download = { default_directory: path.join(profile, "Downloads"), prompt_for_download: false };
+  save(path.join(profile, "Default", "Preferences"), JSON.stringify(network ? { download, net: { network_prediction_options: 2 }, webrtc: { ip_handling_policy: "disable_non_proxied_udp", ip_handling_url: [] } } : { download }));
+  // The proxy every request of the browser that reads a site goes through,
+  // on a port of 127.0.0.1 the system picks, for as long as that browser
+  // runs.
+  let proxy = null;
+  if (network) {
+    try {
+      proxy = await startProxy(guard);
+    } catch (err) {
+      release(profile);
+      throw new Error(`launch-film could not start the proxy that every request of its Chrome goes through, on 127.0.0.1 (${err.message})`);
+    }
+  }
+  const args = chromeArgs({ W, H, network, profile, proxy: proxy && proxy.port });
   const env = network ? tempEnv(profile) : process.env;
   if (linux && env === process.env) fetched = fetching();
-  const child = track(spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env: withoutOpeners(offTheDesktop(env, profile)) }));
+  let child;
+  try {
+    child = track(spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env: withoutOpeners(offTheDesktop(env, profile)) }));
+  } catch (err) {
+    // A Chrome the system will not start in a way Node throws for leaves no
+    // proxy listening.
+    if (proxy) proxy.close();
+    throw err;
+  }
   // One the system had no file descriptor for comes back with no pipes, and
   // its error comes next (ffmpeg.js run): that is all there is to wait for.
   if (!child.stdio) {
     const err = await new Promise((resolve) => child.once("error", resolve));
     release(profile);
+    if (proxy) proxy.close();
     const { short } = require("./programs");
     throw Object.assign(new Error(short(err, "Chrome") || `Chrome could not be started from ${chrome}: ${err.message}`), { short: Boolean(short(err, "Chrome")) });
   }
@@ -376,6 +436,7 @@ async function launch({ W = 1920, H = 1080, network = false } = {}) {
   // holds its stderr: what is said of it waits for that, a second at most.
   child.on("exit", (code, signal) => {
     exited = true;
+    if (proxy) proxy.close();
     let told = false;
     const tell = () => {
       if (told) return;
@@ -430,17 +491,21 @@ async function launch({ W = 1920, H = 1080, network = false } = {}) {
   // left running, its pipes kept the process up after doctor or a plan that
   // went on with the page's HTML had ended. One that does not take the
   // refusal of downloads is ended the same way, before it opens a page.
+  const unstarted = (err) => {
+    if (!exited) child.kill("SIGKILL");
+    release(profile);
+    if (proxy) proxy.close();
+    for (const stream of [child.stderr, child.stdio[3], child.stdio[4]]) if (stream) stream.destroy();
+    throw err;
+  };
   try {
     await send("Browser.getVersion");
     await send("Browser.setDownloadBehavior", { behavior: "deny" });
   } catch (err) {
-    if (!exited) child.kill("SIGKILL");
-    release(profile);
-    for (const stream of [child.stderr, child.stdio[3], child.stdio[4]]) if (stream) stream.destroy();
-    throw err;
+    unstarted(err);
   }
   socket = socketFolder(profile);
-  return {
+  const browser = {
     send,
     on: (fn) => listeners.add(fn),
     off: (fn) => listeners.delete(fn),
@@ -449,14 +514,21 @@ async function launch({ W = 1920, H = 1080, network = false } = {}) {
       const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
       return { sessionId, targetId, call: (m, p) => send(m, p, sessionId) };
     },
+    // The proxy the browser that reads a site sends its requests through,
+    // with what it refused and the connections it could not make
+    // (proxy.js), else null.
+    proxy,
     // Chrome is asked to close, so its helpers (the GPU, network and page
     // processes) end with it: killed outright, they went on writing to the
     // profile for seconds. One that has not gone in 3 s is killed. The
-    // profile is removed once it has gone.
+    // profile is removed once it has gone, and the proxy closed.
     close() {
       if (closing) return;
       closing = true;
-      const gone = () => release(profile);
+      const gone = () => {
+        release(profile);
+        if (proxy) proxy.close();
+      };
       if (dead || exited) return gone();
       child.once("exit", gone);
       const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
@@ -465,6 +537,221 @@ async function launch({ W = 1920, H = 1080, network = false } = {}) {
       send("Browser.close").catch(() => {});
     },
   };
+  // Every request of the browser that reads a site goes through the proxy,
+  // as it is started to: asked before any page is opened. One that sends a
+  // request past it or elsewhere, or whose WebRTC sends UDP, is not used: it
+  // is asked to close as any is, its profile removed once it has gone. One
+  // that does not answer the check is ended as one that does not answer its
+  // first call.
+  if (network) {
+    let missed;
+    try {
+      missed = await throughProxy(browser, proxy);
+    } catch (err) {
+      unstarted(err);
+    }
+    if (missed) {
+      const why = missedProxy(missed, proxy);
+      browser.close();
+      throw new Error(why);
+    }
+  }
+  return browser;
+}
+
+// The browser that reads a site sends its requests through launch-film's
+// proxy, as it is started to (launch): asked before any page is opened, in
+// a tab of its own, with four addresses the proxy answers itself, by a word
+// of its own in their paths: a name under .invalid, which no DNS answers,
+// and this machine's 127.0.0.1, localhost and [::1] on the proxy's own
+// port. Each has to come to the proxy as a request for the whole address,
+// as a browser sends a proxy. One that comes to the proxy's port as an
+// address of its own came past the proxy, and one that does not come went
+// elsewhere: a Chrome policy (ProxyMode, ProxySettings, ProxyBypassList) or
+// a program that starts the browser with switches of its own can make it do
+// that. Then, in the same tab, the browser's WebRTC is to send no UDP (see
+// udpPastProxy). null when all of it holds, else the first that did not:
+// its number and what the browser said of it, { udp }, or { deaf } for a
+// check of the browser's WebRTC that could not be made. As easybrandkit
+// checks its own.
+async function throughProxy(browser, proxy) {
+  const addresses = [`http://${OWN_NAME}/${proxy.token}/1`, `http://127.0.0.1:${proxy.port}/${proxy.token}/2`, `http://localhost:${proxy.port}/${proxy.token}/3`, `http://[::1]:${proxy.port}/${proxy.token}/4`];
+  const page = await browser.page();
+  // A browser whose connection to the proxy gets no answer, as behind a
+  // firewall that drops it, waits for as long as the system tries, two
+  // minutes and more on Linux: once it has asked for the first address, a
+  // proxy that has taken no connection at all in 15 s is one it cannot
+  // reach.
+  let asked = null;
+  const askedFirst = new Promise((resolve) => (asked = resolve));
+  const heard = (msg) => {
+    if (msg.sessionId === page.sessionId && msg.method === "Network.requestWillBeSent" && msg.params && msg.params.request && msg.params.request.url === addresses[0]) asked();
+  };
+  browser.on(heard);
+  try {
+    await page.call("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
+    for (const [at, address] of addresses.entries()) {
+      const n = at + 1;
+      const navigating = page.call("Page.navigate", { url: address });
+      let timer;
+      const unreached = n === 1 ? askedFirst.then(() => new Promise((resolve) => (timer = setTimeout(() => resolve(!proxy.accepted), PROXY_CONNECT_WAIT)))) : new Promise(() => {});
+      const told = await Promise.race([navigating.then((answer) => ({ answer })), unreached.then((none) => (none ? { none } : navigating.then((answer) => ({ answer }))))]).finally(() => clearTimeout(timer));
+      if (told.none) {
+        navigating.catch(() => {});
+        return { n, errorText: "", unanswered: PROXY_CONNECT_WAIT };
+      }
+      if (!proxy.through.has(n)) return { n, errorText: told.answer.errorText || "" };
+    }
+    return await udpPastProxy(page);
+  } finally {
+    browser.off(heard);
+    browser.send("Target.closeTarget", { targetId: page.targetId }).catch(() => {});
+  }
+}
+
+// How long the browser is given to make its first connection to the proxy,
+// once it has asked for the first address of the check.
+const PROXY_CONNECT_WAIT = 15_000;
+
+// How long a datagram launch-film sends its own STUN port is waited for: one
+// on this machine's loopback comes at once.
+const OWN_DATAGRAM_WAIT = 2_000;
+
+// Whether the browser's WebRTC sends UDP, which goes around a proxy: asked
+// in the tab of throughProxy, with a STUN server of this machine that
+// launch-film listens for itself, for as long as the browser gathers its
+// ways to reach a peer, 1.5 s at most, and a moment after. Started as
+// launch-film starts it, the browser sends none; a Chrome policy
+// (WebRtcIPHandling) or a program that starts it with switches of its own
+// can turn that back, and then its first STUN packet comes at once. The
+// check hears only what reaches that port, so a datagram of launch-film's
+// own is sent there first, from a socket of its own: one that does not
+// come, as behind a firewall that drops UDP to 127.0.0.1, would leave it
+// deaf to the browser's packets too. { udp } for a browser that sends UDP,
+// { deaf } for a check that could not be made, the error of a socket that
+// could not listen or true, else null. As easybrandkit checks its own.
+async function udpPastProxy(page) {
+  const udp = dgram.createSocket("udp4");
+  const mark = crypto.randomBytes(16);
+  let packets = 0;
+  let own = false;
+  let came;
+  const ownCame = new Promise((resolve) => (came = resolve));
+  udp.on("message", (message) => {
+    if (message.equals(mark)) {
+      own = true;
+      came();
+    } else packets++;
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      udp.once("error", reject);
+      udp.bind(0, "127.0.0.1", resolve);
+    });
+  } catch (err) {
+    udp.close();
+    return { deaf: err };
+  }
+  udp.on("error", () => {});
+  try {
+    if (!(await ownDatagram(udp.address().port, mark, ownCame, () => own, OWN_DATAGRAM_WAIT))) return { deaf: true };
+    const expression = `(async () => {
+      if (typeof RTCPeerConnection === "undefined") return "none";
+      const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${udp.address().port}" }] });
+      peer.createDataChannel("launch-film");
+      await peer.setLocalDescription(await peer.createOffer());
+      await new Promise((done) => {
+        if (peer.iceGatheringState === "complete") return done();
+        peer.onicegatheringstatechange = () => peer.iceGatheringState === "complete" && done();
+        setTimeout(done, 1500);
+      });
+      peer.close();
+      return "asked";
+    })()`;
+    await page.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (!packets) await new Promise((resolve) => setTimeout(resolve, 50));
+    return packets > 0 ? { udp: true } : null;
+  } finally {
+    udp.close();
+  }
+}
+
+// Whether mark, sent to port on 127.0.0.1 from a socket of its own, came
+// (came resolves then, and own() says so) within ms. A datagram that has
+// come by the time ms runs out is read before that is decided: on a busy
+// machine the timer and the datagram can be due at once, and the timer's
+// turn comes first.
+function ownDatagram(port, mark, came, own, ms) {
+  const sender = dgram.createSocket("udp4");
+  sender.on("error", () => {});
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, ms))).then(() => new Promise((resolve) => setImmediate(resolve)));
+  const sent = new Promise((resolve) => sender.send(mark, port, "127.0.0.1", (err) => (err ? resolve() : null)));
+  return Promise.race([came, late, sent]).then(() => {
+    clearTimeout(timer);
+    sender.close();
+    return own();
+  });
+}
+
+// Why the browser that reads a site was not used, when it does not send a
+// request of the check through launch-film's proxy, or its WebRTC could not
+// be checked (see throughProxy).
+function missedProxy({ n, errorText, udp, deaf, unanswered }, proxy) {
+  const helps = "lift that policy, or set LAUNCH_FILM_CHROME to Chrome's own program or to another Chrome";
+  const risk = "so it was not used: a page could have it reach an address launch-film does not open without launch-film judging that address";
+  if (deaf === true) {
+    return "launch-film could not check that Chrome's WebRTC sends no UDP past its proxy, as a datagram it sent to a port of its own on 127.0.0.1 did not come there, as a firewall of this machine that drops UDP to 127.0.0.1 makes it do, " +
+      "so Chrome was not used: one whose WebRTC sends UDP could have a page send UDP to an address launch-film does not open. Let this machine's programs send UDP to 127.0.0.1";
+  }
+  if (deaf) return `launch-film could not check that Chrome's WebRTC sends no UDP past its proxy, as it could not listen for UDP on 127.0.0.1 (${deaf.message}), so Chrome was not used`;
+  if (udp) return `Chrome's WebRTC sends UDP past launch-film's proxy, as a Chrome policy (WebRtcIPHandling) or a program that starts it with switches of its own makes it do, ${risk}: ${helps}`;
+  // One that gave up on its connection to the proxy, as a browser can on
+  // one that gets no answer, before any reached the proxy, could not
+  // connect to it either.
+  if (errorText === "net::ERR_PROXY_CONNECTION_FAILED" || unanswered || (!proxy.accepted && (errorText === "net::ERR_TIMED_OUT" || errorText === "net::ERR_CONNECTION_TIMED_OUT"))) {
+    const why = unanswered ? `its connection to 127.0.0.1:${proxy.port} got no answer in ${Math.round(unanswered / 1_000)} s` : errorText;
+    return `Chrome could not connect to the proxy its requests go through (${why}), so it was not used: let Chrome connect to 127.0.0.1, which a firewall of this machine can keep it from`;
+  }
+  if (n === 1) return `Chrome does not send its requests through launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${risk}: ${helps}`;
+  return `Chrome sends its requests for this machine's own addresses past launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${risk}: ${helps}`;
+}
+
+// What Chrome says of a connection that cannot be made, by the system's
+// word for it, as it says it of one of its own: the proxy makes the
+// browser's connections (proxy.js), and the browser tells one the proxy
+// could not make only as an empty answer or a tunnel that failed. As
+// easybrandkit tells it.
+const NET_WORDS = {
+  ECONNREFUSED: "net::ERR_CONNECTION_REFUSED",
+  ECONNRESET: "net::ERR_CONNECTION_RESET",
+  ECONNABORTED: "net::ERR_CONNECTION_ABORTED",
+  ETIMEDOUT: "net::ERR_CONNECTION_TIMED_OUT",
+  EHOSTUNREACH: "net::ERR_ADDRESS_UNREACHABLE",
+  ENETUNREACH: "net::ERR_ADDRESS_UNREACHABLE",
+  EHOSTDOWN: "net::ERR_ADDRESS_UNREACHABLE",
+  EADDRNOTAVAIL: "net::ERR_ADDRESS_INVALID",
+  ENOTFOUND: "net::ERR_NAME_NOT_RESOLVED",
+};
+
+// What the browser says of a page the proxy could not reach.
+const PROXY_SAID = new Set(["net::ERR_EMPTY_RESPONSE", "net::ERR_TUNNEL_CONNECTION_FAILED"]);
+
+// Chrome's word for the connection to `at` that the proxy could not make
+// since it had failed `made` ones, "" when it made it. An answer that is not
+// HTTP as the proxy reads one (an error of Node's parser, HPE_...), which
+// the browser was told nothing of, is told as Chrome tells such an answer
+// of its own.
+function proxyFailure(proxy, at, made) {
+  let key;
+  try {
+    key = keyOf(new URL(at));
+  } catch {
+    return "";
+  }
+  const one = proxy.failed.filter((failed) => failed.n > made && failed.key === key).pop();
+  if (!one) return "";
+  return NET_WORDS[one.code] || (/^HPE_/.test(one.code) ? "net::ERR_INVALID_HTTP_RESPONSE" : "net::ERR_CONNECTION_FAILED");
 }
 
 // ─── the virtual clock ─────────────────────────────────────────────────────
@@ -754,4 +1041,4 @@ async function snapshots(pages) {
   return out;
 }
 
-module.exports = { findChrome, onPath, chromeArgs, launch, openPage, renderPage, stillOf, snapshots, evaluate, standIns: openerFolder, withoutOpeners, offTheDesktop, busPath, opened, CLOCK, PAGE_FILE_MAX, OPENERS };
+module.exports = { findChrome, onPath, chromeArgs, launch, openPage, renderPage, stillOf, snapshots, evaluate, standIns: openerFolder, withoutOpeners, offTheDesktop, busPath, opened, proxyFailure, CLOCK, PAGE_FILE_MAX, OPENERS, PROXY_SAID };

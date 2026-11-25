@@ -1,0 +1,238 @@
+"use strict";
+// The Chrome that reads a site's words (words.js) sends every request
+// through launch-film's own proxy on 127.0.0.1 (chrome.js, proxy.js), which
+// holds it to the run's rule for the addresses it opens (web.js): what a
+// page asks for, whatever asks, reaches only what the rule lets it, the
+// browser looks no name up itself, and its WebRTC sends no UDP. A browser
+// that does not hold to that is not used.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const dgram = require("node:dgram");
+const dns = require("node:dns");
+const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
+const path = require("node:path");
+const { once } = require("node:events");
+const { findChrome, chromeArgs } = require("../src/chrome");
+const { readWords, fromChrome } = require("../src/words");
+const web = require("../src/web");
+const dialLib = require("../src/dial");
+const { tmp } = require("./tmp");
+
+const noChrome = !findChrome() && "Chrome not found";
+const HTML = { "content-type": "text/html; charset=utf-8" };
+// What a page builds in the browser, so its HTML alone has too few headings
+// and it is read in Chrome as well.
+const BUILT = 'document.body.insertAdjacentHTML("beforeend", "<h1>Notes that think with you</h1><h2>Instant search</h2><p>Find any note.</p><h2>Private by design</h2><p>Encrypted end to end.</p>");';
+
+// A program of this machine on a port of its own that counts every
+// connection it is given, whatever comes on it.
+async function listener(t) {
+  const one = net.createServer((socket) => {
+    one.connections++;
+    socket.destroy();
+  });
+  one.connections = 0;
+  one.listen(0, "127.0.0.1");
+  await once(one, "listening");
+  t.after(() => one.close());
+  return one;
+}
+
+// A site of the test's own on 127.0.0.1, its pages by path, each request
+// kept in asked.
+async function site(t, pages) {
+  const asked = [];
+  const one = http.createServer((req, res) => {
+    asked.push(req.url);
+    const page = pages[req.url];
+    if (typeof page === "function") return page(req, res);
+    if (page === undefined) return res.writeHead(404).end();
+    const [type, body] = Array.isArray(page) ? page : ["text/html; charset=utf-8", page];
+    res.writeHead(200, { "content-type": type }).end(body);
+  });
+  one.listen(0, "127.0.0.1");
+  await once(one, "listening");
+  t.after(() => one.close());
+  one.asked = asked;
+  one.base = `http://127.0.0.1:${one.address().port}`;
+  return one;
+}
+
+// Chrome takes the last value of a switch it is given twice, so each is
+// given once.
+test("the Chrome that reads a site is started with every request through launch-film's proxy, no name looked up itself, no HTTP/3 and its WebRTC through a proxy alone, and the Chrome that renders as before", () => {
+  const saved = [process.getuid, process.env.LAUNCH_FILM_GPU];
+  process.getuid = () => 1000;
+  delete process.env.LAUNCH_FILM_GPU;
+  try {
+    const reads = chromeArgs({ network: true, profile: "/p", proxy: 4567 });
+    for (const one of ["--proxy-server=http://127.0.0.1:4567", "--proxy-bypass-list=<-loopback>", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic",
+      "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,WebRtcHideLocalIpsWithMdns"]) {
+      assert.equal(reads.filter((arg) => arg === one).length, 1, one);
+    }
+    for (const name of ["proxy-server", "proxy-bypass-list", "webrtc-ip-handling-policy", "host-resolver-rules", "disable-features"]) assert.equal(reads.filter((arg) => arg.startsWith(`--${name}=`)).length, 1, name);
+    // The one that renders is started as 0.3.1 started it: offline, behind
+    // a proxy where nothing listens.
+    assert.deepEqual(chromeArgs({ W: 1920, H: 1080, profile: "/p" }), [
+      "--headless=new", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check",
+      "--disable-extensions", "--disable-sync", "--disable-default-apps", "--disable-background-networking",
+      "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--metrics-recording-only",
+      "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication",
+      "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none",
+      ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []),
+      "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+      "--remote-debugging-pipe", "--user-data-dir=/p", "--window-size=1920,1080", "about:blank",
+    ]);
+  } finally {
+    process.getuid = saved[0];
+    if (saved[1] === undefined) delete process.env.LAUNCH_FILM_GPU;
+    else process.env.LAUNCH_FILM_GPU = saved[1];
+  }
+});
+
+test("every request of the Chrome that reads a site goes through launch-film's proxy: a page's picture, style, script, frame, data, beacon, WebSocket, service worker's fetch, prefetch and speculation rules on another port of this machine reach nothing, and its own on the address given are read", { skip: noChrome, timeout: 120_000 }, async (t) => {
+  const other = await listener(t);
+  const far = `127.0.0.1:${other.address().port}`;
+  const own = await site(t, {
+    "/": `<!doctype html><html lang="en"><title>Acme Notes</title>
+<link rel="stylesheet" href="http://${far}/style.css"><script src="http://${far}/script.js"></script><img src="http://${far}/pic.png"><img src="/own.png">
+<iframe src="http://${far}/frame"></iframe><iframe src="https://${far}/secure-frame"></iframe>
+<link rel="prefetch" href="http://${far}/prefetched">
+<script type="speculationrules">{ "prefetch": [{ "source": "list", "urls": ["http://${far}/speculated"] }], "prerender": [{ "source": "list", "urls": ["http://${far}/prerendered"] }] }</script>
+<body><script>
+fetch("http://${far}/data").catch(() => {});
+navigator.sendBeacon("http://${far}/beacon", "x");
+try { new WebSocket("ws://${far}/socket"); } catch {}
+try { new WebSocket("wss://${far}/secure-socket"); } catch {}
+if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(() => {});
+${BUILT}
+</script></body></html>`,
+    "/own.png": ["image/png", fs.readFileSync(path.join(__dirname, "fixtures", "acme", "logo-header.png"))],
+    "/sw.js": ["text/javascript", `self.addEventListener("install", (e) => e.waitUntil(fetch("http://${far}/from-worker").catch(() => {})));`],
+  });
+  const said = [];
+  const words = await readWords(`${own.base}/`, { log: (text) => said.push(text) });
+  assert.deepEqual(said, []);
+  assert.deepEqual(words.headings.map((h) => h.text), ["Notes that think with you", "Instant search", "Private by design"]);
+  assert.ok(own.asked.includes("/own.png"), own.asked.join(" "));
+  assert.equal(other.connections, 0, "another program of this machine was reached");
+});
+
+test("a page's WebRTC in the Chrome that reads a site sends no UDP past launch-film's proxy", { skip: noChrome, timeout: 120_000 }, async (t) => {
+  const udp = dgram.createSocket("udp4");
+  let packets = 0;
+  udp.on("message", () => packets++);
+  await new Promise((resolve) => udp.bind(0, "127.0.0.1", resolve));
+  t.after(() => udp.close());
+  const own = await site(t, {
+    "/": `<!doctype html><html lang="en"><title>Acme Notes</title><body><script>
+const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${udp.address().port}" }, { urls: "turn:127.0.0.1:${udp.address().port}?transport=udp", username: "a", credential: "b" }] });
+peer.createDataChannel("x");
+peer.createOffer().then((offer) => peer.setLocalDescription(offer));
+${BUILT}
+</script></body></html>`,
+  });
+  const words = await readWords(`${own.base}/`);
+  assert.equal(words.headings[0].text, "Notes that think with you");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(packets, 0, "a packet reached a STUN or TURN server of this machine");
+});
+
+test("a page the Chrome that reads a site is led away from, by a redirect or a move of its own to an address the rule refuses, over http or https, is not read, and the reason names where it led and why", { skip: noChrome, timeout: 180_000 }, async (t) => {
+  const other = await listener(t);
+  const port = other.address().port;
+  const own = await site(t, {
+    "/to-https": (req, res) => res.writeHead(302, { location: `https://127.0.0.1:${port}/secret` }).end(),
+    "/to-http": (req, res) => res.writeHead(302, { location: `http://127.0.0.1:${port}/secret` }).end(),
+    "/move-https": `<!doctype html><title>Acme Notes</title><p>Write once.</p><script>location.href = "https://127.0.0.1:${port}/moved";</script>`,
+    "/move-http": `<!doctype html><title>Acme Notes</title><p>Write once.</p><script>location.href = "http://127.0.0.1:${port}/moved";</script>`,
+    "/reset": (req) => req.socket.destroy(),
+    "/move-reset": '<!doctype html><title>Acme Notes</title><p>Write once.</p><script>location.href = "/reset";</script>',
+  });
+  const guard = web.ruleFor(`${own.base}/`);
+  for (const [from, to] of [["/to-https", `https://127.0.0.1:${port}/secret`], ["/to-http", `http://127.0.0.1:${port}/secret`], ["/move-https", `https://127.0.0.1:${port}/moved`], ["/move-http", `http://127.0.0.1:${port}/moved`]]) {
+    await assert.rejects(fromChrome(`${own.base}${from}`, { guard }), { message: `it led to ${to}, which is on port ${port}, not 80 or 443`, unread: true }, from);
+  }
+  // A page of its own that cannot be opened is told as one, as before.
+  await assert.rejects(fromChrome(`${own.base}/move-reset`, { guard }), { message: "it led to an address that could not be opened", unread: true });
+  await assert.rejects(fromChrome(`${own.base}/reset`, { guard }), { message: "net::ERR_EMPTY_RESPONSE", unread: true });
+  assert.equal(other.connections, 0, "another program of this machine was reached");
+});
+
+test("a site the proxy cannot reach is told in the words Chrome has for one it cannot reach by itself", { skip: noChrome, timeout: 120_000 }, async (t) => {
+  const closed = await listener(t);
+  const port = closed.address().port;
+  await new Promise((resolve) => closed.close(resolve));
+  t.mock.method(dns.promises, "lookup", async (host) => {
+    if (host === "acme-notes.example") return [{ address: "93.184.216.34", family: 4 }];
+    throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: "ENOTFOUND" });
+  });
+  t.mock.method(dialLib.wire, "dial", (address, at, name) => net.connect({ host: "127.0.0.1", port }));
+  await assert.rejects(fromChrome("https://acme-notes.example/", { guard: web.ruleFor("https://acme-notes.example/") }), { message: "net::ERR_CONNECTION_REFUSED", unread: true });
+  await assert.rejects(fromChrome("https://nowhere.example/", { guard: web.ruleFor("https://nowhere.example/") }), { message: "net::ERR_NAME_NOT_RESOLVED", unread: true });
+});
+
+test("the pages of the Chrome that reads a site come through launch-film's proxy, which looks each name up once a run, by the lookup the page's fetch made, and connects where it found it", { skip: noChrome, timeout: 120_000 }, async (t) => {
+  const own = await site(t, { "/": `<!doctype html><html lang="en"><title>Acme Notes</title><body><img src="/own.png"><script>${BUILT}</script></body></html>`, "/own.png": ["image/png", fs.readFileSync(path.join(__dirname, "fixtures", "acme", "logo-header.png"))] });
+  const asked = [];
+  t.mock.method(dns.promises, "lookup", async (host) => {
+    asked.push(host);
+    if (host === "acme-notes.test") return [{ address: "93.184.216.34", family: 4 }];
+    throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: "ENOTFOUND" });
+  });
+  const dials = [];
+  t.mock.method(dialLib.wire, "dial", (address, port, name) => {
+    dials.push(`${name} ${address}:${port}`);
+    return net.connect({ host: "127.0.0.1", port: own.address().port });
+  });
+  const guard = web.setRun("http://acme-notes.test/");
+  try {
+    const words = await readWords("http://acme-notes.test/", { guard });
+    assert.equal(words.headings[0].text, "Notes that think with you");
+  } finally {
+    web.setRun(null);
+  }
+  // The browser asks for addresses of its own as well, as for its updates,
+  // which the proxy judges as any: their names are not found here.
+  assert.deepEqual(asked.filter((host) => host === "acme-notes.test"), ["acme-notes.test"], asked.join(" "));
+  assert.ok(own.asked.filter((one) => one === "/").length >= 2 && own.asked.includes("/own.png"), own.asked.join(" "));
+  // The fetch's connection and the browser's, which the proxy keeps open
+  // for the page's picture.
+  assert.ok(dials.length >= 2 && dials.every((one) => /^acme-notes\.test 93\.184\.216\.34:(80|443)$/.test(one)), dials.join("\n"));
+});
+
+// A program that starts the machine's Chrome (chrome, as found before any
+// test names another) with switches of its own after launch-film's, which
+// Chrome takes in their place, as a Chrome policy can make it do too.
+const chrome = findChrome();
+function wrapped(switches) {
+  const file = path.join(tmp(), "chrome");
+  fs.writeFileSync(file, `#!/bin/sh\nexec ${JSON.stringify(chrome)} "$@" ${switches}\n`, { mode: 0o755 });
+  return file;
+}
+
+test("a Chrome that sends a request past launch-film's proxy, or whose WebRTC sends UDP, is not used to read a site, and the plan goes on with the words of the page's HTML", { skip: noChrome || (process.platform === "win32" && "a shell script stands in for Chrome"), timeout: 180_000 }, async (t) => {
+  const other = await listener(t);
+  const own = await site(t, { "/": `<!doctype html><html lang="en"><title>Acme Notes</title><h1>Notes that think with you</h1><p>Write once.</p><img src="http://127.0.0.1:${other.address().port}/pic.png">` });
+  const saved = process.env.LAUNCH_FILM_CHROME;
+  t.after(() => {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CHROME;
+    else process.env.LAUNCH_FILM_CHROME = saved;
+  });
+  const helps = "so it was not used: a page could have it reach an address launch-film does not open without launch-film judging that address: lift that policy, or set LAUNCH_FILM_CHROME to Chrome's own program or to another Chrome";
+  for (const [switches, why] of [
+    ["--no-proxy-server", `Chrome does not send its requests through launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${helps}`],
+    ["--proxy-bypass-list=*.example", `Chrome sends its requests for this machine's own addresses past launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${helps}`],
+    ["--webrtc-ip-handling-policy=default", `Chrome's WebRTC sends UDP past launch-film's proxy, as a Chrome policy (WebRtcIPHandling) or a program that starts it with switches of its own makes it do, ${helps}`],
+  ]) {
+    process.env.LAUNCH_FILM_CHROME = wrapped(switches);
+    const said = [];
+    const words = await readWords(`${own.base}/`, { log: (text) => said.push(text) });
+    assert.deepEqual(said, [`Chrome could not read the page (${why}).\n`], switches);
+    assert.equal(words.headings[0].text, "Notes that think with you", switches);
+  }
+  assert.equal(other.connections, 0, "another program of this machine was reached");
+  assert.deepEqual(own.asked, ["/", "/", "/"], "the page was opened in Chrome");
+});
