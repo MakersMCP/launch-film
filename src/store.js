@@ -8,7 +8,8 @@
 // kit. Without a site the kit is made from the listing alone.
 //
 // Each request here, the lookup, the icon and the screenshots, is held to
-// the run's rule for the addresses it opens (web.js).
+// the run's rule for the addresses it opens, and the maker's site is judged
+// by it before easybrandkit reads it (web.js).
 
 const fs = require("fs");
 const path = require("path");
@@ -18,11 +19,16 @@ const web = require("./web");
 
 const STORE_HOSTS = /(^|\.)(apple\.com|google\.com|youtube\.com|instagram\.com|x\.com|twitter\.com|facebook\.com|linkedin\.com|tiktok\.com|linktr\.ee)$/i;
 
-// The App Store id and country of an address, or null.
+// The App Store id and country of an address, or null. A listing is read
+// at apps.apple.com and itunes.apple.com alone, the hosts easybrandkit reads
+// one at: another name under them is a site of its own to easybrandkit, and
+// a plan that read the lookup in its place, as one easybrandkit could not
+// read, had easybrandkit read the site the listing names as the address
+// given.
 function appStoreId(url) {
   try {
     const u = new URL(url);
-    if (!/(^|\.)apps\.apple\.com$|(^|\.)itunes\.apple\.com$/i.test(u.hostname)) return null;
+    if (!/^(apps|itunes)\.apple\.com$/i.test(u.hostname)) return null;
     const id = /\/id(\d{5,})/.exec(u.pathname);
     if (!id) return null;
     const country = (/^\/([a-z]{2})\//i.exec(u.pathname) || [])[1] || "us";
@@ -122,16 +128,23 @@ function wordsFromListing(listing) {
 // site when there is one (runEasybrandkit), the listing's icon and screenshots
 // added to it. Returns { brandFile, words }. guard is the run's rule for the
 // addresses it opens (web.js), which by default takes url for the address
-// given.
+// given. The maker's site is an address the listing names, not the one
+// given: it is judged as such before easybrandkit reads it, and one the rule
+// refuses leaves the film to the listing alone; easybrandkit is told that
+// the listing named it (--named-by), so it holds that site, each hop of its
+// redirects and every request of its browser to its rule for a page it
+// chose, never to the one for the address given.
 async function storeBrand(url, dir, { runEasybrandkit, log = () => {}, guard = null }) {
   guard = guard || web.ruleFor(url);
   const listing = await appStoreListing(url, guard);
   fs.mkdirSync(dir, { recursive: true });
   let brand = null;
-  if (listing.seller) {
+  const barred = listing.seller ? await guard.judge(listing.seller) : "";
+  if (barred) log(`The maker's site ${listing.seller} ${barred}, so it was not read; the film is made from the App Store listing alone.\n`);
+  else if (listing.seller) {
     log(`Reading the maker's site ${listing.seller} with easybrandkit...\n`);
     try {
-      await runEasybrandkit(listing.seller, dir, { log: () => {} });
+      await runEasybrandkit(listing.seller, dir, { log: () => {}, namedBy: url });
       brand = JSON.parse(fs.readFileSync(path.join(dir, "brand.json"), "utf8"));
     } catch (err) {
       log(`The maker's site could not be read (${err.message}); the film is made from the App Store listing alone.\n`);

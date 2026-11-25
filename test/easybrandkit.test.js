@@ -90,6 +90,22 @@ test("a bot check says what to do instead", async () => {
   await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out"), { command: fake }), /bot check.*ask for the logo file and the main colors/);
 });
 
+// The site an App Store listing names is no address the user gave: it is
+// handed to easybrandkit with the listing's address, so easybrandkit holds
+// it to its rule for a page it chose (store.js).
+test("a site another page named is handed to easybrandkit with --named-by and that page's address, and any other alone", async () => {
+  const dir = tmp();
+  const fake = path.join(dir, "easybrandkit.js");
+  const saw = path.join(dir, "argv.json");
+  fs.writeFileSync(fake, `const fs = require("fs"); fs.writeFileSync(${JSON.stringify(saw)}, JSON.stringify(process.argv.slice(2)));
+const out = process.argv[process.argv.indexOf("--out") + 1]; fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + "/brand.json", "{}");`);
+  const listing = "https://apps.apple.com/us/app/acme/id1234567890";
+  await runEasybrandkit("https://acme-notes.example/", path.join(dir, "named"), { command: fake, namedBy: listing });
+  assert.deepEqual(JSON.parse(fs.readFileSync(saw, "utf8")), ["https://acme-notes.example/", "--out", path.join(dir, "named"), "--named-by", listing]);
+  await runEasybrandkit("https://acme-notes.example/", path.join(dir, "given"), { command: fake });
+  assert.deepEqual(JSON.parse(fs.readFileSync(saw, "utf8")), ["https://acme-notes.example/", "--out", path.join(dir, "given")]);
+});
+
 test("an easybrandkit that writes brand.json resolves its path", async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");

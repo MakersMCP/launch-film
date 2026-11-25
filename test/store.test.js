@@ -14,6 +14,19 @@ test("App Store addresses are told apart from sites", () => {
   assert.ok(!isStoreUrl("https://example.com"));
 });
 
+// easybrandkit reads a listing at apps.apple.com and itunes.apple.com alone,
+// so another name under them is a site to it: a plan read Apple's lookup for
+// such an address when easybrandkit could not read it as a site, and had
+// easybrandkit read the site the listing names as the address given.
+test("an App Store page is one at apps.apple.com or itunes.apple.com, the hosts easybrandkit reads a listing at, and no other name under them", () => {
+  assert.deepEqual(appStoreId("https://itunes.apple.com/us/app/acme/id123456789"), { id: "123456789", country: "us" });
+  assert.deepEqual(appStoreId("HTTPS://APPS.APPLE.COM/tr/app/acme/id123456789"), { id: "123456789", country: "tr" });
+  for (const url of ["https://x.apps.apple.com/us/app/acme/id123456789", "https://beta.itunes.apple.com/app/id123456789", "https://apps.apple.com.acme.example/us/app/acme/id123456789"]) {
+    assert.equal(appStoreId(url), null, url);
+    assert.ok(!isStoreUrl(url), url);
+  }
+});
+
 const LISTING = {
   name: "Acme Notes",
   description: [

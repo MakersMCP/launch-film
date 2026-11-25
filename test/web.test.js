@@ -225,6 +225,37 @@ test("an App Store listing's icon and screenshots are held to the run's rule: on
   assert.deepEqual(other.asked, []);
 });
 
+// The maker's site an App Store listing names is no address the user gave.
+test("the maker's site an App Store listing names is judged by the run's rule before easybrandkit reads it, which is told the listing named it, and one the rule refuses leaves the film to the listing alone", async (t) => {
+  names(t, { "acme-notes.example": ["93.184.216.34"] });
+  let answer = null;
+  t.mock.method(web, "get", async (url) => {
+    if (/^https:\/\/itunes\.apple\.com\/lookup\?/.test(url)) return { status: 200, ok: true, url, headers: {}, body: Buffer.from(JSON.stringify(answer)) };
+    throw new Error(`asked for ${url}`);
+  });
+  const ran = [];
+  const runEasybrandkit = async (url, dir, options) => {
+    ran.push([url, options.namedBy]);
+    throw new Error("not run here");
+  };
+  const listing = "https://apps.apple.com/us/app/acme-notes/id1234567890";
+  for (const [seller, why] of [["https://acme-notes.example:8443/", "is on port 8443, not 80 or 443"], ["http://10.0.0.5/", "is not on the public internet"]]) {
+    answer = lookup(seller, []);
+    delete answer.results[0].artworkUrl512;
+    const said = [];
+    await storeBrand(listing, path.join(tmp(), "brand"), { runEasybrandkit, log: (text) => said.push(text) });
+    assert.deepEqual(said, [`The maker's site ${seller} ${why}, so it was not read; the film is made from the App Store listing alone.\n`]);
+  }
+  assert.deepEqual(ran, [], "easybrandkit read a site the rule refuses");
+  // A site the rule takes is read by easybrandkit as one the listing named.
+  answer = lookup("https://acme-notes.example/", []);
+  delete answer.results[0].artworkUrl512;
+  const said = [];
+  await storeBrand(listing, path.join(tmp(), "brand"), { runEasybrandkit, log: (text) => said.push(text) });
+  assert.deepEqual(ran, [["https://acme-notes.example/", listing]]);
+  assert.deepEqual(said, ["Reading the maker's site https://acme-notes.example/ with easybrandkit...\n", "The maker's site could not be read (not run here); the film is made from the App Store listing alone.\n"]);
+});
+
 test("an answer is read as fetch() reads one: gzip, deflate and br taken off, and the byte order mark left off its text", async (t) => {
   const body = Buffer.from("﻿<!doctype html><h1>Acme</h1>");
   const site = await server(t, {

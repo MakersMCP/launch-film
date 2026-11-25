@@ -83,11 +83,15 @@ const HOW = "Install easybrandkit (npm install -g easybrandkit), or point LAUNCH
 // Runs easybrandkit for a URL into a folder. Resolves the path of brand.json.
 // The next command is tried only when npx could not fetch easybrandkit; when
 // easybrandkit ran and failed, running it again would fail the same way.
-async function runEasybrandkit(url, dir, { log = () => {}, command = "" } = {}) {
+// namedBy: the address of the page that named the site, as an App Store
+// listing names the maker's site (store.js), which easybrandkit then reads
+// as a page it chose, held to its rule for one, and not as the address
+// given (--named-by).
+async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy = "" } = {}) {
   const commands = easybrandkitCommands(command);
   for (const [i, cmd] of commands.entries()) {
     try {
-      return await runOnce(cmd, url, dir, log);
+      return await runOnce(cmd, url, dir, log, namedBy);
     } catch (err) {
       if (!err.unfetched || i === commands.length - 1) throw err;
       log(`${err.message.split(". ")[0]}; trying ${commands[i + 1].join(" ")}\n`);
@@ -122,7 +126,7 @@ function downloadsIn(temp, env) {
 // A stop removes the temp folder itself once what uses it has been killed:
 // removed here while Chrome still writes there, the removal's retries would
 // hold the stop up past the moment a supervisor kills the run.
-function runOnce([cmd, ...pre], url, dir, log) {
+function runOnce([cmd, ...pre], url, dir, log, namedBy = "") {
   return new Promise((resolve, reject) => {
     const temp = process.platform === "linux" ? tempDir("launch-film-brand-") : null;
     const done = () => temp && !stopping() && release(temp);
@@ -145,7 +149,7 @@ function runOnce([cmd, ...pre], url, dir, log) {
     }
     let child;
     try {
-      child = track(spawn(cmd, [...pre, url, "--out", dir], { stdio: ["ignore", "pipe", "pipe"], env }), { watch: true });
+      child = track(spawn(cmd, [...pre, url, "--out", dir, ...(namedBy ? ["--named-by", namedBy] : [])], { stdio: ["ignore", "pipe", "pipe"], env }), { watch: true });
     } catch (e) {
       // A .cmd file on Windows, given without a shell.
       return unstarted(e);
