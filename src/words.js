@@ -8,8 +8,8 @@
 //
 // The page, each hop of its redirects and every request of that Chrome are
 // held to the run's rule for the addresses it opens (web.js): a page the
-// rule refuses, or that leads to an address it refuses, is not read, and
-// the reason names that address and why.
+// rule refuses is not read, and an address it refuses that a page leads to
+// is not opened, the reason naming that address and why.
 
 const { launch, evaluate, proxyFailure, PROXY_SAID } = require("./chrome");
 const web = require("./web");
