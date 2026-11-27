@@ -370,3 +370,28 @@ setTimeout(() => {
     opened();
   }
 });
+
+// A server that takes the connection and never answers: the fetch gives up
+// at its 15 s, which Node words as an abort that names nothing.
+test("a page that gives no answer in 15 s is said so, not in Node's words for an abort", { timeout: 60_000 }, async (t) => {
+  const sockets = new Set();
+  const mute = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+  });
+  await new Promise((resolve) => mute.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    mute.close();
+  });
+  const saved = process.env.LAUNCH_FILM_CHROME;
+  process.env.LAUNCH_FILM_CHROME = "/nonexistent";
+  t.after(() => {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CHROME;
+    else process.env.LAUNCH_FILM_CHROME = saved;
+  });
+  const url = `http://127.0.0.1:${mute.address().port}/`;
+  const said = [];
+  await assert.rejects(readWords(url, { log: (text) => said.push(text) }), { message: `the page ${url} could not be read (it gave no answer in 15 s): check the address and the network, or give a words.json with --words` });
+  assert.equal(said[0], "The page could not be fetched (it gave no answer in 15 s); reading it in Chrome.\n");
+});

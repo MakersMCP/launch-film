@@ -228,9 +228,11 @@ async function readWords(url, { log = () => {}, guard = null } = {}) {
     if (res.ok && /html/i.test(type)) words = fromHtml(web.textOf(res.body));
     else why = res.ok ? `${type || "a file of no type"}, not HTML` : `HTTP ${res.status}`;
   } catch (err) {
-    // An address the rule refused, said by where it is; else Node's own
-    // words, of a cause where it gives one.
-    why = err.refused ? web.refusedWords(err.refused) : (err.cause && err.cause.message) || err.message;
+    // An address the rule refused, said by where it is; a page that gave no
+    // answer in its time, said so, where Node's words for it name nothing;
+    // else Node's own words, of a cause where it gives one.
+    const late = err.name === "TimeoutError" || (err.cause && err.cause.name === "TimeoutError");
+    why = err.refused ? web.refusedWords(err.refused) : late ? "it gave no answer in 15 s" : (err.cause && err.cause.message) || err.message;
     log(`The page could not be fetched (${why}); reading it in Chrome.\n`);
   }
   const enough = (w) => w && w.headings.some((h) => h.level === 1) && w.headings.length >= 3;
