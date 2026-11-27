@@ -441,7 +441,12 @@ test("with LAUNCH_FILM_CONFINE set, a list of other files behind ID3v2 tags is r
     }
     film("music/tagged.wav", "brand/screenshot-1.png");
     assert.deepEqual(loadFilm(file).problems, []);
-    if (available()) assert.deepEqual((await checkMusic(loadFilm(file))).problems, []);
+    // ffmpeg 9.0.2 reads a WAV that starts with an ID3v2 tag as having no
+    // sound, as the README's Limits and SKILL.md say; 4.4.2 and 8.0.1 read
+    // its sound.
+    const version = available();
+    const unread = ['"music" "music/tagged.wav" has no sound ffmpeg can read: give an audio file, such as a WAV, MP3, M4A or FLAC file, or a video with sound'];
+    if (version) assert.deepEqual((await checkMusic(loadFilm(file))).problems, /^n?9\.0\.2(?!\d)/.test(version) ? unread : [], version);
     delete process.env.LAUNCH_FILM_CONFINE;
     film("music/dash.wav", "brand/dash.png");
     assert.deepEqual(loadFilm(file).problems, []);
