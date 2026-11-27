@@ -59,10 +59,13 @@ async function appStoreListing(url, guard = null) {
   const data = await getJson(`https://itunes.apple.com/lookup?id=${at.id}&country=${at.country}&entity=software`, guard || web.ruleFor(url));
   const app = (data.results || []).find((r) => r.kind === "software" || r.trackName);
   if (!app) throw new Error(`the App Store has no app ${at.id} in ${at.country.toUpperCase()}`);
+  // The maker's own site: an http or https address alone, kept as the URL
+  // parser writes it, which writes no control character and no line break,
+  // so it is said on one line and easybrandkit is given a web address.
   let seller = "";
   try {
-    const host = new URL(app.sellerUrl).hostname;
-    if (!STORE_HOSTS.test(host)) seller = app.sellerUrl;
+    const site = new URL(app.sellerUrl);
+    if (/^https?:$/.test(site.protocol) && !STORE_HOSTS.test(site.hostname)) seller = site.href;
   } catch {
     // No site of its own.
   }

@@ -18,7 +18,7 @@ const web = require("../src/web");
 const dialLib = require("../src/dial");
 const { readWords } = require("../src/words");
 const { loadFont } = require("../src/fonts");
-const { storeBrand } = require("../src/store");
+const { storeBrand, appStoreListing } = require("../src/store");
 const { tmp } = require("./tmp");
 
 const root = path.join(__dirname, "..");
@@ -514,5 +514,70 @@ test("the README's Limits, SKILL.md and --help say once each that a name whose a
     assert.equal(flat.split(general).length, 2, where);
     assert.match(flat.slice(flat.indexOf(general) + general.length), /^[^.]*have the machine answer that name with the address (?:you|they|meant) (?:mean )?alone, as a line in its hosts file does\./, where);
     assert.ok(flat.includes("MAKERSMCP_REFUSE_ADDRESSES"), where);
+  }
+});
+
+// A small answer can unpack to gigabytes, which a plan would hold in memory:
+// no body is read past 64 MB, as it came or once unpacked.
+test("an answer whose body comes to more than 64 MB, once unpacked or as it came, fails the request, naming where it came from, and one of 64 MB is read", async (t) => {
+  const most = 64 * 1024 * 1024;
+  const bytes = "application/octet-stream";
+  const site = await server(t, {
+    "/packed": [200, { "content-type": bytes, "content-encoding": "gzip" }, zlib.gzipSync(Buffer.alloc(most + 1))],
+    "/plain": [200, { "content-type": bytes }, Buffer.alloc(most + 1)],
+    "/whole": [200, { "content-type": bytes, "content-encoding": "gzip" }, zlib.gzipSync(Buffer.alloc(most))],
+  });
+  const guard = web.ruleFor(`${site.base}/`);
+  await assert.rejects(web.get(`${site.base}/packed`, { guard }), { message: `${site.base}/packed answered with more than 64 MB once unpacked, which launch-film does not read` });
+  await assert.rejects(web.get(`${site.base}/plain`, { guard }), { message: `${site.base}/plain answered with more than 64 MB, which launch-film does not read` });
+  assert.equal((await web.get(`${site.base}/whole`, { guard })).body.length, most);
+});
+
+// A request launch-film makes itself is made as fetch() made it in 0.3.1, so
+// a site answers it as it answered fetch().
+test("a request launch-film makes itself asks as fetch() does, for any type and language, with the encodings it takes off, and follows 20 redirects, not 21", async (t) => {
+  let headers = null;
+  let loops = 0;
+  const one = http.createServer((req, res) => {
+    if (req.url === "/loop") {
+      loops++;
+      return res.writeHead(302, { location: "/loop" }).end();
+    }
+    headers = req.headers;
+    res.writeHead(200, HTML).end(PAGE);
+  });
+  one.listen(0, "127.0.0.1");
+  await once(one, "listening");
+  t.after(() => one.close());
+  const base = `http://127.0.0.1:${one.address().port}`;
+  const guard = web.ruleFor(`${base}/`);
+  await web.get(`${base}/`, { guard });
+  assert.deepEqual([headers.accept, headers["accept-language"], headers["sec-fetch-mode"], headers["accept-encoding"]], ["*/*", "*", "cors", "gzip, deflate"]);
+  await assert.rejects(web.get(`${base}/loop`, { guard }), { message: `${base}/loop was redirected more than 20 times` });
+  assert.equal(loops, 21);
+});
+
+// The maker's site is said in two lines of a plan and handed to easybrandkit:
+// only a web address is kept, as the URL parser writes it, which writes no
+// control character and no line break.
+test("the maker's site an App Store listing names is kept only when it is an http or https address, as the URL parser writes it", async (t) => {
+  let answer = null;
+  t.mock.method(web, "get", async (url) => {
+    if (/^https:\/\/itunes\.apple\.com\/lookup\?/.test(url)) return { status: 200, ok: true, url, headers: {}, body: Buffer.from(JSON.stringify(answer)) };
+    throw new Error(`asked for ${url}`);
+  });
+  const listing = "https://apps.apple.com/us/app/acme-notes/id1234567890";
+  for (const [seller, kept] of [
+    ["https://acme-notes.example", "https://acme-notes.example/"],
+    [" HTTPS://Acme-Notes.example/start ", "https://acme-notes.example/start"],
+    ["https://acme-notes.example/\n\tne\u0007xt", "https://acme-notes.example/ne%07xt"],
+    ["javascript:alert(1)", ""],
+    ["ftp://acme-notes.example/", ""],
+    ["file:///etc/passwd", ""],
+    ["acme-notes.example", ""],
+    ["https://apps.apple.com/us/developer/acme/id1", ""],
+  ]) {
+    answer = lookup(seller, []);
+    assert.equal((await appStoreListing(listing)).seller, kept, JSON.stringify(seller));
   }
 });

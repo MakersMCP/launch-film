@@ -79,9 +79,15 @@ function answerOf(url, { headers, signal, addressesOf }) {
   });
 }
 
+// The most bytes an answer's body may come to, as it came or once
+// decompressed: past it the request fails, as a small answer can unpack to
+// gigabytes.
+const BODY_MOST = 64 * 1024 * 1024;
+
 // An answer's body, decompressed as fetch() decompresses one: gzip, deflate
-// and br, and one in an encoding it does not know as it came.
-async function bodyOf(res) {
+// and br, and one in an encoding it does not know as it came; one of more
+// than BODY_MOST fails the request, naming where it came from (at).
+async function bodyOf(res, at) {
   const codings = String(res.headers["content-encoding"] || "").toLowerCase().split(",").map((one) => one.trim()).filter((one) => one && one !== "identity");
   const flush = { flush: zlib.constants.Z_SYNC_FLUSH, finishFlush: zlib.constants.Z_SYNC_FLUSH };
   const decoders = [];
@@ -100,8 +106,13 @@ async function bodyOf(res) {
     stream = from.pipe(decoder);
   }
   const chunks = [];
+  let size = 0;
   try {
-    for await (const chunk of stream) chunks.push(chunk);
+    for await (const chunk of stream) {
+      size += chunk.length;
+      if (size > BODY_MOST) throw new Error(`${at} answered with more than ${BODY_MOST / 1024 / 1024} MB${decoders.length ? " once unpacked" : ""}, which launch-film does not read`);
+      chunks.push(chunk);
+    }
   } finally {
     res.destroy();
     for (const decoder of decoders) decoder.destroy();
@@ -138,7 +149,7 @@ async function get(raw, { headers = {}, signal = null, guard = run() } = {}) {
     }
     const location = MOVES.has(res.statusCode) ? res.headers.location : undefined;
     if (location === undefined) {
-      const body = await bodyOf(res);
+      const body = await bodyOf(res, at);
       return { status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, url: url.href, headers: res.headers, body };
     }
     res.destroy();
