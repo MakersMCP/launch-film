@@ -598,3 +598,62 @@ test("no Chrome starts where the stand-ins for xdg-open and the like cannot be r
   assert.equal(given.status, 0, given.stderr);
   assert.ok(fs.existsSync(path.join(out, "film.json")));
 });
+
+// On Linux, Chrome's crash handler keeps its database in the config folder
+// of the user's own browser of its kind (~/.config/google-chrome/Crash
+// Reports), whatever profile it is given, --disable-breakpad or not, and a
+// Chrome that crashed left a report there with its memory and its command
+// line, which nothing removed.
+test("a Chrome of launch-film's that crashes leaves its crash report in its profile, which goes with it, and nothing in the user's own config folder, in the browser that renders and in the one that reads a site", { skip: (process.platform !== "linux" && "CHROME_CONFIG_HOME is Linux's") || (!findChrome() && "Chrome not found") || tooLongForChrome, timeout: 120_000 }, async (t) => {
+  const home = tmp();
+  // A program standing in for Chrome that keeps the profile it is given.
+  const kept = path.join(tmp(), "profiles");
+  const stand = path.join(tmp(), "chrome");
+  fs.writeFileSync(stand, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) printf '%s\\n' "\${a#--user-data-dir=}" >> ${JSON.stringify(kept)};; esac; done\nexec ${JSON.stringify(findChrome())} "$@"\n`, { mode: 0o755 });
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, LAUNCH_FILM_CHROME: process.env.LAUNCH_FILM_CHROME };
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.LAUNCH_FILM_CHROME = stand;
+  process.env.HOME = home;
+  delete process.env.XDG_CONFIG_HOME;
+  const files = (dir) => {
+    try {
+      return fs.readdirSync(dir, { recursive: true }).map(String);
+    } catch {
+      return [];
+    }
+  };
+  const dumps = (dir) => files(dir).filter((file) => file.endsWith(".dmp"));
+  // The processes that name a folder, as the crash handler names its
+  // database's.
+  const naming = (dir) => fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name)).filter((name) => {
+    try {
+      return fs.readFileSync(`/proc/${name}/cmdline`, "utf8").includes(dir);
+    } catch {
+      return false;
+    }
+  });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  for (const network of [false, true]) {
+    const browser = await launch({ W: 400, H: 300, network });
+    const profile = fs.readFileSync(kept, "utf8").trim().split("\n").pop();
+    await browser.send("Browser.crash").catch(() => {});
+    // The crash handler writes the report once the browser has gone, and
+    // ends on its own.
+    let found = [];
+    for (let i = 0; i < 150 && !found.length; i++) {
+      await wait(100);
+      found = [...dumps(profile), ...dumps(home)];
+    }
+    for (let i = 0; i < 100 && naming(profile).length; i++) await wait(100);
+    browser.close();
+    for (let i = 0; i < 100 && fs.existsSync(profile); i++) await wait(100);
+    assert.ok(!fs.existsSync(profile), `network ${network}: the profile is still there`);
+    assert.deepEqual(files(home).filter((file) => /Crash Reports|google-chrome|chromium/.test(file)), [], `network ${network}`);
+    if (!found.length) return t.skip("this Chrome writes no crash report");
+  }
+});

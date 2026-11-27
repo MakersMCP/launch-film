@@ -233,11 +233,15 @@ function withoutOpeners(env = process.env) {
 // takes as the display's socket itself. Left unset, that display too is
 // looked for in XDG_RUNTIME_DIR, as wayland-0, which a Wayland desktop's
 // is, so a program Chrome starts could open a window there. A display
-// handed down already open (WAYLAND_SOCKET) goes as well.
+// handed down already open (WAYLAND_SOCKET) goes as well. Chrome's own
+// config folder is that folder too (CHROME_CONFIG_HOME), where its crash
+// handler keeps its database and the dumps of a Chrome that crashes, which
+// went into the user's own ~/.config/google-chrome/Crash Reports, holding
+// Chrome's command line, and stayed there, --disable-breakpad or not.
 function offTheDesktop(env, folder) {
   if (process.platform !== "linux") return env;
   const { DISPLAY, WAYLAND_DISPLAY, WAYLAND_SOCKET, ...rest } = env;
-  return { ...rest, DBUS_SESSION_BUS_ADDRESS: `unix:path=${busPath(path.join(folder, "no-bus"))}`, WAYLAND_DISPLAY: path.join(folder, "no-display") };
+  return { ...rest, DBUS_SESSION_BUS_ADDRESS: `unix:path=${busPath(path.join(folder, "no-bus"))}`, WAYLAND_DISPLAY: path.join(folder, "no-display"), CHROME_CONFIG_HOME: folder };
 }
 
 // A path as a bus address holds it: every byte but a letter, a digit and
