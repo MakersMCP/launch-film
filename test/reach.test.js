@@ -13,9 +13,9 @@ const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
-const { findChrome, chromeArgs, proxyNotes } = require("../src/chrome");
+const { findChrome, chromeArgs, launch, proxyNotes } = require("../src/chrome");
 const { UNRESOLVED } = require("../src/address");
 const { readWords, fromChrome } = require("../src/words");
 const web = require("../src/web");
@@ -316,4 +316,105 @@ test("a plan's notes name what the Chrome that read the page was refused, and pa
   assert.deepEqual(notes, [`note: ${theirs}`, "note: 1 more address the browser asked for was not reached either.",
     `note: While launch-film read ${own.base}/, the browser asked for http://127.0.0.1:${port}/pic.png, which is on port ${port}, not 80 or 443: it was not reached.`], said);
   assert.equal(other.connections, 0, "another program of this machine was reached");
+});
+
+// The Preferences launch writes into the profile before Chrome starts, which
+// a program standing in for Chrome copies out before it starts Chrome.
+test("the Chrome that reads a site starts with a profile that has it predict no address and its WebRTC send UDP through a proxy alone, and the Chrome that renders with one that names its downloads alone", { skip: noChrome || (process.platform === "win32" && "a shell script stands in for Chrome"), timeout: 120_000 }, async (t) => {
+  const kept = path.join(tmp(), "Preferences");
+  const stand = path.join(tmp(), "chrome");
+  fs.writeFileSync(stand, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) cp "\${a#--user-data-dir=}/Default/Preferences" ${JSON.stringify(kept)};; esac; done\nexec ${JSON.stringify(chrome)} "$@"\n`, { mode: 0o755 });
+  restoring(t, ["LAUNCH_FILM_CHROME"]);
+  process.env.LAUNCH_FILM_CHROME = stand;
+  const seen = {};
+  for (const network of [true, false]) {
+    const browser = await launch({ W: 400, H: 300, network });
+    browser.close();
+    seen[network] = JSON.parse(fs.readFileSync(kept, "utf8"));
+  }
+  assert.deepEqual(seen.true.net, { network_prediction_options: 2 });
+  assert.deepEqual(seen.true.webrtc, { ip_handling_policy: "disable_non_proxied_udp", ip_handling_url: [] });
+  assert.deepEqual(Object.keys(seen.false), ["download"]);
+});
+
+// The check of the browser's WebRTC hears only what reaches its port: where
+// a datagram of launch-film's own does not come there, as behind a firewall
+// that drops UDP to 127.0.0.1, it would hear none of the browser's either.
+test("a Chrome whose WebRTC cannot be checked, as where launch-film's own datagram to a port of its own on 127.0.0.1 does not come, is not used to read a site, and the plan goes on with the words of the page's HTML", { skip: noChrome, timeout: 120_000 }, async (t) => {
+  const own = await site(t, { "/": `<!doctype html><html lang="en"><title>Acme Notes</title><h1>Notes that think with you</h1><p>Write once.</p><script>${BUILT}</script>` });
+  const send = dgram.Socket.prototype.send;
+  // launch-film's own mark is 16 bytes: it goes nowhere.
+  t.mock.method(dgram.Socket.prototype, "send", function (message, ...rest) {
+    if (Buffer.isBuffer(message) && message.length === 16) return undefined;
+    return send.call(this, message, ...rest);
+  });
+  const said = [];
+  const words = await readWords(`${own.base}/`, { log: (text) => said.push(text) });
+  assert.deepEqual(said, ["Chrome could not read the page (launch-film could not check that Chrome's WebRTC sends no UDP past its proxy, as a datagram it sent to a port of its own on 127.0.0.1 did not come there, " +
+    "as a firewall of this machine that drops UDP to 127.0.0.1 makes it do, so Chrome was not used: one whose WebRTC sends UDP could have a page send UDP to an address launch-film does not open. Let this machine's programs send UDP to 127.0.0.1).\n"]);
+  assert.deepEqual(words.headings.map((h) => h.text), ["Notes that think with you"]);
+});
+
+// Certificates of a test site's own, made with openssl.
+const openssl = spawnSync("openssl", ["version"], { encoding: "utf8" }).status === 0;
+function openssls(dir, ...runs) {
+  for (const args of runs) {
+    const made = spawnSync("openssl", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(made.status, 0, made.stderr);
+  }
+}
+
+test("the fetch of a site certificate's issuer, from the address the certificate names on a port of this machine, reaches nothing but launch-film's proxy, which refuses it, and the notes name it", { skip: noChrome || (!openssl && "no openssl to make the test site's certificates"), timeout: 120_000 }, async (t) => {
+  const https = require("node:https");
+  const other = await listener(t);
+  const port = other.address().port;
+  // A site whose certificate an issuer of its own signed, which it does not
+  // send, so the browser fetches it from the address the certificate names.
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "ext.cnf"), `[inter]\nbasicConstraints = critical,CA:true\nkeyUsage = critical,keyCertSign,cRLSign\n[leaf]\nbasicConstraints = CA:false\nkeyUsage = critical,digitalSignature\nextendedKeyUsage = serverAuth\nsubjectAltName = IP:127.0.0.1\nauthorityInfoAccess = caIssuers;URI:http://127.0.0.1:${port}/issuer.crt\n`);
+  const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"];
+  openssls(dir,
+    ["req", "-x509", ...key, "-keyout", "root-key.pem", "-out", "root.pem", "-days", "2", "-subj", "/CN=Root"],
+    ["req", ...key, "-keyout", "inter-key.pem", "-out", "inter.csr", "-subj", "/CN=Issuer"],
+    ["x509", "-req", "-in", "inter.csr", "-CA", "root.pem", "-CAkey", "root-key.pem", "-CAcreateserial", "-out", "inter.pem", "-days", "2", "-extfile", "ext.cnf", "-extensions", "inter"],
+    ["req", ...key, "-keyout", "leaf-key.pem", "-out", "leaf.csr", "-subj", "/CN=127.0.0.1"],
+    ["x509", "-req", "-in", "leaf.csr", "-CA", "inter.pem", "-CAkey", "inter-key.pem", "-CAcreateserial", "-out", "leaf.pem", "-days", "2", "-extfile", "ext.cnf", "-extensions", "leaf"]);
+  const one = https.createServer({ key: fs.readFileSync(path.join(dir, "leaf-key.pem")), cert: fs.readFileSync(path.join(dir, "leaf.pem")) }, (req, res) => res.writeHead(200, HTML).end(`<!doctype html><title>Acme Notes</title><body><script>${BUILT}</script></body>`));
+  one.listen(0, "127.0.0.1");
+  await once(one, "listening");
+  t.after(() => one.close());
+  const given = `https://127.0.0.1:${one.address().port}/`;
+  const notes = [];
+  await assert.rejects(fromChrome(given, { guard: web.ruleFor(given), notes }), { message: "net::ERR_CERT_AUTHORITY_INVALID", unread: true });
+  assert.deepEqual(notes, [`While launch-film read ${given}, the browser asked for http://127.0.0.1:${port}/issuer.crt, which is on port ${port}, not 80 or 443: it was not reached.`]);
+  assert.equal(other.connections, 0, "nothing reached the program the certificate's address names");
+});
+
+test("a page's WebAuthn check of another name, which Chrome asks for at its well-known address, goes through launch-film's proxy, which refuses a name that answers 127.0.0.1, and the notes name it", { skip: noChrome || (process.platform === "win32" && "a shell script stands in for Chrome") || (!openssl && "no openssl to make the test site's certificate"), timeout: 120_000 }, async (t) => {
+  const https = require("node:https");
+  const dir = tmp();
+  openssls(dir, ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "2", "-subj", "/CN=site.test", "-addext", "subjectAltName=DNS:site.test"]);
+  const one = https.createServer({ key: fs.readFileSync(path.join(dir, "key.pem")), cert: fs.readFileSync(path.join(dir, "cert.pem")) }, (req, res) => res.writeHead(200, HTML).end(`<!doctype html><html lang="en"><title>Acme Notes</title><body><script>
+navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16), rpId: "rp.test", timeout: 5000 } }).catch(() => {});
+${BUILT}
+</script></body></html>`));
+  one.listen(0, "127.0.0.1");
+  await once(one, "listening");
+  t.after(() => one.close());
+  // The site on the public internet, which the proxy reaches here, and
+  // rp.test at this machine's address. Chrome takes the site's certificate
+  // as a machine that trusts it would.
+  t.mock.method(dns.promises, "lookup", async (host) => {
+    if (host === "site.test") return [{ address: "93.184.216.34", family: 4 }];
+    if (host === "rp.test") return [{ address: "127.0.0.1", family: 4 }];
+    throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: "ENOTFOUND" });
+  });
+  t.mock.method(dialLib.wire, "dial", () => net.connect({ host: "127.0.0.1", port: one.address().port }));
+  restoring(t, ["LAUNCH_FILM_CHROME"]);
+  process.env.LAUNCH_FILM_CHROME = wrapped("--ignore-certificate-errors");
+  const given = `https://site.test:${one.address().port}/`;
+  const notes = [];
+  const words = await fromChrome(given, { guard: web.ruleFor(given), notes });
+  assert.equal(words.headings[0].text, "Notes that think with you");
+  assert.deepEqual(notes, [`While launch-film read ${given}, the browser asked for rp.test:443, which is at 127.0.0.1, an address not on the public internet: it was not reached.`]);
 });
