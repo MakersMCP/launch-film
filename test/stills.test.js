@@ -5,7 +5,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const http = require("http");
+const { spawn, spawnSync } = require("child_process");
+const { once } = require("events");
 const { findChrome } = require("../src/chrome");
 const { available, probe, readPixels } = require("../src/ffmpeg");
 const { makeStills, parseTargets, galleryClips, TARGETS } = require("../src/stills");
@@ -286,4 +288,33 @@ test("stills whose typefaces could not be had from Google Fonts say so, and that
   const { filmFile } = plannedFolder();
   const r = await makeStills(filmFile, { targets: "og" });
   assert.ok(r.notes.some((note) => /^Could not be had from Google Fonts, so the look's own typeface stood in: Inter(, [^,]+)*\.$/.test(note)), r.notes.join(" | "));
+});
+
+// The address given to `stills` is the run's own, as it is a plan's, so a
+// site under development on a port of this machine is read.
+test("stills of a site under development, at an address of this machine and a port of its own, read its page and are made", { skip, timeout: 240_000 }, async (t) => {
+  const asked = [];
+  const site = http.createServer((req, res) => {
+    asked.push(req.url);
+    if (req.url !== "/") return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<!doctype html><title>Acme Notes</title><h1>Notes that think with you</h1><h2>Instant search</h2><p>Find any note.</p><h2>Private by design</h2><p>Encrypted end to end.</p>");
+  });
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => site.close());
+  const base = `http://127.0.0.1:${site.address().port}/`;
+  const kit = path.join(tmp(), "kit");
+  fs.cpSync(fixture, kit, { recursive: true });
+  const kitFile = path.join(kit, "brand.json");
+  fs.writeFileSync(kitFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(kitFile, "utf8")), url: base }));
+  const out = path.join(tmp(), "film");
+  const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "stills", base, "--brand", kit, "--out", out, "--for", "og"], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stdout.on("data", (d) => (said += d));
+  child.stderr.on("data", (d) => (said += d));
+  const [code] = await once(child, "close");
+  assert.equal(code, 0, said);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, "words.json"), "utf8")).headings[0].text, "Notes that think with you");
+  assert.deepEqual(asked, ["/"]);
+  assert.ok(fs.existsSync(path.join(out, "stills", "og.png")), fs.readdirSync(out).join(" "));
 });
