@@ -11,7 +11,7 @@
 // rule refuses is not read, and an address it refuses that a page leads to
 // is not opened, the reason naming that address and why.
 
-const { launch, evaluate, proxyFailure, PROXY_SAID } = require("./chrome");
+const { launch, evaluate, proxyFailure, proxyNotes, PROXY_SAID } = require("./chrome");
 const web = require("./web");
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "\u2019", lsquo: "\u2018", rdquo: "\u201d", ldquo: "\u201c",
@@ -135,11 +135,13 @@ function webPage(address) {
 // default takes url for the address given. A page it refuses is not opened.
 // Every request of the Chrome goes through a proxy that holds it to the rule
 // (chrome.js), so a page that leads to an address the rule refuses, by a
-// redirect or a move of its own, ends on Chrome's error page, or on the
-// proxy's empty answer for a plain http address, and is not read: the
-// reason names where it led and why. One the proxy could not reach is told
-// in the words Chrome has for a page it could not reach by itself.
-async function fromChrome(url, { guard = null } = {}) {
+// redirect or a move of its own, ends on Chrome's error page and is not
+// read: the reason names where it led and why. One the proxy could not
+// reach is told in the words Chrome has for a page it could not reach by
+// itself. notes, where given, takes the notes on what the proxy refused
+// while the page was read, as a site's scripts or data on another port
+// (chrome.js proxyNotes).
+async function fromChrome(url, { guard = null, notes = null } = {}) {
   const unread = (why) => Object.assign(new Error(why), { unread: true });
   if (!webPage(url)) throw unread("it is not an http or https address");
   guard = guard || web.ruleFor(url);
@@ -149,11 +151,9 @@ async function fromChrome(url, { guard = null } = {}) {
   if (chrome.problem) throw new Error(chrome.problem);
   const browser = await launch({ W: 1440, H: 900, network: true, guard });
   try {
-    // What the proxy refuses from here on is the page's, and the
-    // connections it could not make are counted from here.
+    // What the proxy refuses from here on is the page's (proxyNotes).
     const { proxy } = browser;
     proxy.reading = url;
-    const made = proxy.failedCount;
     // Why a page that ended on Chrome's error page was not read: the
     // address that failed, as the frame tells it, when the rule refuses it,
     // else what Chrome said of it (said), told by why the proxy could not
@@ -163,7 +163,7 @@ async function fromChrome(url, { guard = null } = {}) {
       const at = (frameTree && frameTree.frame && frameTree.frame.unreachableUrl) || url;
       const why = await guard.judge(at);
       if (why) return at === url ? `it ${why}` : `it led to ${at}, which ${why}`;
-      return (said && PROXY_SAID.has(said) && proxyFailure(proxy, at, made)) || said;
+      return (said && PROXY_SAID.has(said) && proxyFailure(proxy, at)) || said;
     };
     const page = await browser.page();
     await page.call("Page.enable");
@@ -192,12 +192,9 @@ async function fromChrome(url, { guard = null } = {}) {
       throw unread(why || "it led to an address that could not be opened");
     }
     if (!webPage(at)) throw unread(`it went on to ${at.length > 80 ? `${at.slice(0, 80)}...` : at}, which is not a web page`);
-    // A plain http address the rule refuses, which the proxy answered
-    // itself with no page.
-    const left = at === url ? "" : await guard.judge(at);
-    if (left) throw unread(`it led to ${at}, which ${left}`);
     return seen.words;
   } finally {
+    if (notes) notes.push(...proxyNotes(browser.proxy.refused, browser.proxy.refusedMore));
     browser.close();
   }
 }
@@ -208,8 +205,9 @@ async function fromChrome(url, { guard = null } = {}) {
 // address that is not a web page's is refused before either is tried, and
 // so is one the run's rule refuses (guard, web.js, which by default takes
 // url for the address given). The fetch, its redirects and every request of
-// the Chrome are held to that rule.
-async function readWords(url, { log = () => {}, guard = null } = {}) {
+// the Chrome are held to that rule; notes, where given, takes the notes on
+// what that Chrome's proxy refused (fromChrome).
+async function readWords(url, { log = () => {}, guard = null, notes = null } = {}) {
   if (!webPage(url)) throw new Error(`the page ${url} could not be read (it is not an http or https address): give the site's address, or a words.json with --words`);
   guard = guard || web.ruleFor(url);
   const barred = await guard.judge(url);
@@ -238,7 +236,7 @@ async function readWords(url, { log = () => {}, guard = null } = {}) {
   const enough = (w) => w && w.headings.some((h) => h.level === 1) && w.headings.length >= 3;
   if (!enough(words)) {
     try {
-      const seen = await fromChrome(url, { guard });
+      const seen = await fromChrome(url, { guard, notes });
       if (seen && (!words || seen.headings.length > words.headings.length)) words = { ...(words || {}), ...seen, jsonld: (words && words.jsonld) || [] };
     } catch (err) {
       if (err.unread) why = err.message;

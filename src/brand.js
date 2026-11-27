@@ -204,6 +204,22 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
+// Whether a note of a kit is one easybrandkit 0.4.3 gives an address its
+// browser asked for and its proxy did not reach, or how many more there
+// were, by its fixed words on one line. The words are looked for with
+// indexOf, in a time that grows as the note does, as a kit can hold any
+// note: a pattern with three open parts took 6 s on a note of 27 kB built
+// for it, and that time grows as the cube of the note's length.
+function unreachedNote(note) {
+  if (typeof note !== "string" || /[\n\r\u2028\u2029]/.test(note)) return false;
+  if (/^(?:At least )?\d{1,9} more address(?:es)? the browser asked for (?:was|were) not reached either\.$/.test(note)) return true;
+  const [start, asked, which, end] = ["While easybrandkit read ", ", the browser asked for ", ", which ", ": it was not reached."];
+  if (!note.startsWith(start) || !note.endsWith(end)) return false;
+  const at = note.indexOf(asked, start.length + 1);
+  const why = at < 0 ? -1 : note.indexOf(which, at + asked.length + 1);
+  return why >= 0 && why + which.length < note.length - end.length;
+}
+
 // brand.json read and put in the shape the film uses. Files that are
 // missing are left out with a note. With LAUNCH_FILM_CONFINE set, a file
 // named outside the kit's folder makes the kit one that cannot be read
@@ -267,6 +283,12 @@ function readBrand(file) {
     assets: (Array.isArray(s.assets) ? s.assets : []).map((a, k) => ({ file: fileOf(a && a.file, `stores[${i}].assets[${k}].file`), kind: String((a && a.kind) || ""), width: Number(a && a.width) || 0, height: Number(a && a.height) || 0 })).filter((a) => a.file),
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
+  // The kit's own notes that name an address its browser asked for and did
+  // not reach, as easybrandkit 0.4.3 writes them, as what its page takes from
+  // another port of a site under development: passed on, so a plan says why
+  // the kit lacks what that address held, cut when long, and no more of them
+  // than easybrandkit writes (three and how many more).
+  notes.push(...(Array.isArray(raw.notes) ? raw.notes : []).filter(unreachedNote).slice(0, 4).map((note) => confine.said(note, 600)));
   if (lists.length) throw new Error(`${path.basename(file)} names lists of other files where pictures go, whose files ffmpeg would open wherever they are, which LAUNCH_FILM_CONFINE does not allow: ${lists.join(", ")}`);
   const appStores = stores.filter((s) => /appstore|googleplay|play/i.test(s.type));
   const phoneScreens = appStores.flatMap((s) => s.assets.filter((a) => /screen/i.test(a.kind) && a.height > a.width));

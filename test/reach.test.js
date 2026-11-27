@@ -13,8 +13,10 @@ const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 const { once } = require("node:events");
-const { findChrome, chromeArgs } = require("../src/chrome");
+const { findChrome, chromeArgs, proxyNotes } = require("../src/chrome");
+const { UNRESOLVED } = require("../src/address");
 const { readWords, fromChrome } = require("../src/words");
 const web = require("../src/web");
 const dialLib = require("../src/dial");
@@ -235,4 +237,83 @@ test("a Chrome that sends a request past launch-film's proxy, or whose WebRTC se
   }
   assert.equal(other.connections, 0, "another program of this machine was reached");
   assert.deepEqual(own.asked, ["/", "/", "/"], "the page was opened in Chrome");
+});
+
+// The run's environment as it was, once a test that changes it has run.
+function restoring(t, names) {
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+}
+
+// fromChrome judges the address itself before any Chrome is looked at, as
+// a caller of its own may hand it one no rule judged.
+test("an address the rule refuses is not opened in Chrome, which is not even started", { skip: process.platform === "win32" && "a shell script stands in for Chrome" }, async (t) => {
+  const started = path.join(tmp(), "started");
+  const stand = path.join(tmp(), "chrome");
+  fs.writeFileSync(stand, `#!/bin/sh\n: > ${JSON.stringify(started)}\nexit 1\n`, { mode: 0o755 });
+  restoring(t, ["LAUNCH_FILM_CHROME"]);
+  process.env.LAUNCH_FILM_CHROME = stand;
+  await assert.rejects(fromChrome("http://10.0.0.5/", { guard: web.ruleFor("https://acme-notes.example/") }), { message: "it is not on the public internet", unread: true });
+  assert.ok(!fs.existsSync(started), "Chrome was started");
+});
+
+test("the notes on what the proxy refused name each address once, the first three and how many more, each on one line, and leave out a name not found, what Chrome asked for before a page was read and its own push channel", () => {
+  const page = "http://127.0.0.1:3000/";
+  assert.deepEqual(proxyNotes([
+    { what: "update.example:443", why: "is at 10.0.0.1, an address not on the public internet", page: "" },
+    { what: "mtalk.google.com:5228", why: "is on port 5228, not 80 or 443", page },
+    { what: "nowhere.example:443", why: UNRESOLVED, page },
+    { what: "http://127.0.0.1:5173/src/app.js", why: "is on port 5173, not 80 or 443", page },
+  ]), [`While launch-film read ${page}, the browser asked for http://127.0.0.1:5173/src/app.js, which is on port 5173, not 80 or 443: it was not reached.`]);
+  const five = [1, 2, 3, 4, 5].map((n) => ({ what: `http://127.0.0.1:${5170 + n}/`, why: `is on port ${5170 + n}, not 80 or 443`, page: `${page}?\n${"x".repeat(400)}` }));
+  const notes = proxyNotes(five);
+  assert.equal(notes.length, 4, notes.join("\n"));
+  assert.ok(notes.slice(0, 3).every((note) => /^While launch-film read http:\/\/127\.0\.0\.1:3000\/\?.*\.\.\.x+, the browser asked for /.test(note) && note.length < 450), notes.join("\n"));
+  assert.equal(notes[3], "2 more addresses the browser asked for were not reached either.");
+  assert.deepEqual(proxyNotes(five.slice(0, 3), true).slice(3), ["At least 1 more address the browser asked for was not reached either."]);
+  assert.deepEqual(proxyNotes(five.slice(0, 4), true).slice(3), ["At least 2 more addresses the browser asked for were not reached either."]);
+  assert.deepEqual(proxyNotes([]), []);
+});
+
+test("the notes of the Chrome that reads a site name what its page took from an address launch-film does not open, the first three and how many more", { skip: noChrome, timeout: 120_000 }, async (t) => {
+  const other = await listener(t);
+  const port = other.address().port;
+  const far = `127.0.0.1:${port}`;
+  const own = await site(t, { "/": `<!doctype html><html lang="en"><title>Acme Notes</title><body>${["a", "b", "c", "d", "e"].map((n) => `<img src="http://${far}/${n}.png">`).join("")}<script>${BUILT}</script></body></html>` });
+  const notes = [];
+  const words = await readWords(`${own.base}/`, { notes });
+  assert.equal(words.headings[0].text, "Notes that think with you");
+  const of = (n) => `While launch-film read ${own.base}/, the browser asked for http://${far}/${n}.png, which is on port ${port}, not 80 or 443: it was not reached.`;
+  assert.equal(notes.length, 4, notes.join("\n"));
+  assert.equal(new Set(notes.slice(0, 3)).size, 3, notes.join("\n"));
+  assert.ok(notes.slice(0, 3).every((note) => ["a", "b", "c", "d", "e"].some((n) => note === of(n))), notes.join("\n"));
+  assert.equal(notes[3], "2 more addresses the browser asked for were not reached either.");
+  assert.equal(other.connections, 0, "another program of this machine was reached");
+});
+
+test("a plan's notes name what the Chrome that read the page was refused, and pass on the notes of a kit's own on what easybrandkit's browser did not reach, and no other of its notes", { skip: noChrome, timeout: 180_000 }, async (t) => {
+  const other = await listener(t);
+  const port = other.address().port;
+  const own = await site(t, { "/": `<!doctype html><html lang="en"><title>Acme Notes</title><body><img src="http://127.0.0.1:${port}/pic.png"><script>${BUILT}</script></body></html>` });
+  const kit = path.join(tmp(), "kit");
+  fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
+  const brandFile = path.join(kit, "brand.json");
+  const theirs = `While easybrandkit read ${own.base}/, the browser asked for http://127.0.0.1:5173/src/app.js, which is on port 5173, not 80 or 443: it was not reached.`;
+  fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: `${own.base}/`, notes: [theirs, "No logo was found on the page itself.", `${theirs}\nlaunch-film: done`, "1 more address the browser asked for was not reached either."] }));
+  const out = path.join(tmp(), "film");
+  const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `${own.base}/`, "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  child.stderr.on("data", (d) => (said += d));
+  child.stdout.on("data", (d) => (said += d));
+  const [code] = await once(child, "close");
+  assert.equal(code, 0, said);
+  const notes = said.split("\n").filter((line) => line.startsWith("note: "));
+  assert.deepEqual(notes, [`note: ${theirs}`, "note: 1 more address the browser asked for was not reached either.",
+    `note: While launch-film read ${own.base}/, the browser asked for http://127.0.0.1:${port}/pic.png, which is on port ${port}, not 80 or 443: it was not reached.`], said);
+  assert.equal(other.connections, 0, "another program of this machine was reached");
 });

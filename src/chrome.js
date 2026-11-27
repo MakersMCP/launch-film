@@ -33,6 +33,8 @@ const dgram = require("dgram");
 const crypto = require("crypto");
 const { spawn } = require("child_process");
 const { startProxy, keyOf, OWN_NAME } = require("./proxy");
+const { UNRESOLVED } = require("./address");
+const confine = require("./confine");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
 const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM } = require("./out");
@@ -721,6 +723,22 @@ function missedProxy({ n, errorText, udp, deaf, unanswered }, proxy) {
   return `Chrome sends its requests for this machine's own addresses past launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${risk}: ${helps}`;
 }
 
+// The notes on the requests the proxy refused while launch-film read a page
+// (proxy.refused, proxy.js): each address once, the first three of them, and
+// how many more there were, at least that many when the proxy did not keep
+// them all (past), as easybrandkit says them. One refused because its name
+// was not found is left out, as a browser of its own would not have reached
+// it either, and so are those Chrome asked for before a page was read, and
+// its own push channel at mtalk.google.com:5228, which no page asks for. The
+// page is said on one line, as a kit's address can hold anything.
+function proxyNotes(refused = [], past = false) {
+  const list = refused.filter(({ why, page, what }) => page && why !== UNRESOLVED && what !== "mtalk.google.com:5228");
+  const notes = list.slice(0, 3).map(({ page, what, why }) => `While launch-film read ${confine.said(page, 300)}, the browser asked for ${what}, which ${why}: it was not reached.`);
+  const more = Math.max(0, list.length - 3) + (past ? 1 : 0);
+  if (more > 0) notes.push(`${past ? "At least " : ""}${more} more ${more === 1 ? "address the browser asked for was" : "addresses the browser asked for were"} not reached either.`);
+  return notes;
+}
+
 // What Chrome says of a connection that cannot be made, by the system's
 // word for it, as it says it of one of its own: the proxy makes the
 // browser's connections (proxy.js), and the browser tells one the proxy
@@ -741,19 +759,18 @@ const NET_WORDS = {
 // What the browser says of a page the proxy could not reach.
 const PROXY_SAID = new Set(["net::ERR_EMPTY_RESPONSE", "net::ERR_TUNNEL_CONNECTION_FAILED"]);
 
-// Chrome's word for the connection to `at` that the proxy could not make
-// since it had failed `made` ones, "" when it made it. An answer that is not
-// HTTP as the proxy reads one (an error of Node's parser, HPE_...), which
-// the browser was told nothing of, is told as Chrome tells such an answer
-// of its own.
-function proxyFailure(proxy, at, made) {
+// Chrome's word for the last connection to `at` that the proxy could not
+// make, "" when it made it. An answer that is not HTTP as the proxy reads
+// one (an error of Node's parser, HPE_...), which the browser was told
+// nothing of, is told as Chrome tells such an answer of its own.
+function proxyFailure(proxy, at) {
   let key;
   try {
     key = keyOf(new URL(at));
   } catch {
     return "";
   }
-  const one = proxy.failed.filter((failed) => failed.n > made && failed.key === key).pop();
+  const one = proxy.failed.filter((failed) => failed.key === key).pop();
   if (!one) return "";
   return NET_WORDS[one.code] || (/^HPE_/.test(one.code) ? "net::ERR_INVALID_HTTP_RESPONSE" : "net::ERR_CONNECTION_FAILED");
 }
@@ -1045,4 +1062,4 @@ async function snapshots(pages) {
   return out;
 }
 
-module.exports = { findChrome, onPath, chromeArgs, launch, openPage, renderPage, stillOf, snapshots, evaluate, standIns: openerFolder, withoutOpeners, offTheDesktop, busPath, opened, proxyFailure, CLOCK, PAGE_FILE_MAX, OPENERS, PROXY_SAID };
+module.exports = { findChrome, onPath, chromeArgs, launch, openPage, renderPage, stillOf, snapshots, evaluate, standIns: openerFolder, withoutOpeners, offTheDesktop, busPath, opened, proxyFailure, proxyNotes, CLOCK, PAGE_FILE_MAX, OPENERS, PROXY_SAID };

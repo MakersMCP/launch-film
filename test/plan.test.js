@@ -664,3 +664,32 @@ test("a track the user may not read is refused for that, not as a file with no s
   fs.chmodSync(file, 0o000);
   assert.deepEqual((await checkMusic(load("noread.wav"))).problems, ['"music" "noread.wav" cannot be read: permission denied (EACCES). Make it readable, or give a copy of it you can read']);
 });
+
+// easybrandkit 0.4.3 notes each address its browser asked for and did not
+// reach, as what a page takes from another port of a site under
+// development: a plan passes those notes on, and no other of the kit's.
+test("a kit's notes on what easybrandkit's browser did not reach are passed on, cut when long, no more than easybrandkit writes, and no other note of the kit's, nor one on more than a line", () => {
+  const dir = tmp();
+  fs.cpSync(fixture, dir, { recursive: true });
+  const file = path.join(dir, "brand.json");
+  const kit = JSON.parse(fs.readFileSync(file, "utf8"));
+  const note = (n) => `While easybrandkit read https://acme-notes.example/, the browser asked for http://127.0.0.1:${5170 + n}/app.js, which is on port ${5170 + n}, not 80 or 443: it was not reached.`;
+  const long = `While easybrandkit read https://acme-notes.example/${"x".repeat(900)}, the browser asked for rp.example:443, which is at 127.0.0.1, an address not on the public internet: it was not reached.`;
+  const write = (notes) => {
+    fs.writeFileSync(file, JSON.stringify({ ...kit, notes }));
+    return readBrand(file).notes;
+  };
+  assert.deepEqual(write([note(1), "No logo was found on the page itself.", `${note(2)}\nlaunch-film: done`, 7, null, "2 more addresses the browser asked for were not reached either.", "While easybrandkit read x, the browser asked for y: it was not reached."]),
+    [note(1), "2 more addresses the browser asked for were not reached either."]);
+  const [cut] = write([long]);
+  assert.ok(cut.length <= 600 && cut.includes("...") && cut.endsWith(": it was not reached."), cut);
+  assert.deepEqual(write([1, 2, 3, 4, 5].map(note)), [1, 2, 3, 4].map(note));
+  assert.deepEqual(write("not a list"), []);
+  // One built to slow a pattern that has three open parts is told apart at
+  // once: 6 s for such a pattern on this one, and growing as its cube.
+  const built = `While easybrandkit read x${", the browser asked for y, which z".repeat(800)}: it was not reached`;
+  const start = process.hrtime.bigint();
+  assert.deepEqual(write([built, `${built}.`]), [confineSaid(`${built}.`)]);
+  assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 1000, "the notes took a second or more to read");
+});
+const confineSaid = (text) => require("../src/confine").said(text, 600);

@@ -375,6 +375,8 @@ async function makePlan(url, flags, run, inputs) {
   // A kit made from an App Store page carries the listing's description.
   if (!storeWords && brand.app && brand.stores[0]) storeWords = require("../src/store").wordsFromListing({ name: brand.name, description: brand.stores[0].description });
   let words;
+  // What the Chrome that reads the page's words was refused (words.js).
+  const unreached = [];
   if (flags.words) words = inputs.words;
   else if (storeWords) words = storeWords;
   else {
@@ -385,7 +387,7 @@ async function makePlan(url, flags, run, inputs) {
       throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(brand.url, 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
     }
     say(`Reading the words on the page...\n`);
-    words = await readWords(brand.url || url, { log: say, guard: require("../src/web").run() });
+    words = await readWords(brand.url || url, { log: say, guard: require("../src/web").run(), notes: unreached });
   }
   save(run.out("words.json"), JSON.stringify(words, null, 2) + "\n");
   const seconds = Math.min(40, Math.max(20, Number(flags.seconds) || 30));
@@ -404,7 +406,7 @@ async function makePlan(url, flags, run, inputs) {
   const tried = list.map((a) => `The page tried to open ${a.length > 120 ? `${a.slice(0, 120)}...` : a}, which is not a web address: ` +
     `${linux ? "it was not opened." : "Chrome hands such an address to the system, which may have opened a program for it."}`);
   if (more) tried.push(`The page tried to open such an address ${more} more time${more > 1 ? "s" : ""}: ${linux ? "none was opened." : "Chrome hands each to the system, which may have opened a program for it."}`);
-  for (const note of [...brand.notes, ...tried]) say(`note: ${note}\n`);
+  for (const note of [...brand.notes, ...unreached, ...tried]) say(`note: ${note}\n`);
   say(`Planned ${film.clips.length} clips in the ${film.look} look: ${where(filmFile)}\n`);
   return { filmFile, film };
 }
