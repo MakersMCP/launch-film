@@ -158,3 +158,10 @@ test("a test", { skip: tooLongForChrome }, () => {
   const why = /^launch-film cannot start Chrome from the temp folder .+?, (as the socket .+?): set TMPDIR /.exec(kit.stdout);
   assert.ok(why && line.includes(`, ${why[1]}: run the tests with`), kit.stdout + kit.stderr);
 });
+
+test("a test file's typefaces are cached in a folder of its own, which goes with its folders", (t) => {
+  const { status, said, temp, made } = runFile(t, `made.cache = require(${JSON.stringify(path.join(__dirname, "..", "src", "fonts.js"))}).cacheDir();`);
+  assert.equal(status, 0, said);
+  assert.ok(made.cache.startsWith(`${temp}${path.sep}`), made.cache);
+  assert.ok(!fs.existsSync(made.cache), "the cache is still there");
+});

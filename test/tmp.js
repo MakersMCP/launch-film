@@ -44,6 +44,11 @@ process.env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${busPath(path.join(runtime, "
 delete process.env.DISPLAY;
 delete process.env.WAYLAND_DISPLAY;
 
+// Every process the tests start keeps the typefaces it fetches in a cache of
+// the file's own, which goes with its folders, so a run of the tests writes
+// nothing into the user's own cache and finds nothing an earlier run left.
+process.env.LAUNCH_FILM_CACHE = path.join(root, "cache");
+
 function stillRunning() {
   let names = [];
   try {
