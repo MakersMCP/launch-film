@@ -134,7 +134,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   const look = film.look;
   const colours = brandColours(brand);
   const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" });
-  if (fonts.missing.length) notes.push(`Not on Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
+  if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
 
   // The words: the opener's name and promise, else the headline, else the
   // brand's own name and description.

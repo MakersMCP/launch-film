@@ -795,3 +795,11 @@ test("a render stopped with SIGTERM leaves the folder and the temp folder as the
     assert.deepEqual(running, []);
   }
 });
+
+// Offline, every typeface is the system's, though Google Fonts may well have
+// the brand's: the note says it could not be had.
+test("a film rendered offline says its typefaces could not be had from Google Fonts, and that the look's own stood in", { skip, timeout: 240_000 }, async () => {
+  const dir = filmFolder();
+  const result = await renderFilm(path.join(dir, "film.json"), { jobs: 2, offline: true });
+  assert.ok(result.notes.some((note) => /^Could not be had from Google Fonts, so the look's own typeface stood in: Inter(, [^,]+)*\.$/.test(note)), result.notes.join(" | "));
+});

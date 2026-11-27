@@ -267,3 +267,23 @@ test("a tall screen larger than Chrome takes in one file goes to the stills as t
   const drawn = Number(/class="st-win" style="[^"]*width:(\d+)px/.exec(html)[1]);
   assert.ok(width >= drawn * 1.25, `the copy is ${width} px wide and the window ${drawn}`);
 });
+
+// A typeface Google Fonts did not give, as where it cannot be reached, may
+// well be there: the note says it could not be had.
+test("stills whose typefaces could not be had from Google Fonts say so, and that the look's own stood in", { skip, timeout: 240_000 }, async (t) => {
+  const web = require("../src/web");
+  const get = web.get;
+  t.mock.method(web, "get", async (url, options) => {
+    if (/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) throw new Error("getaddrinfo ENOTFOUND fonts.googleapis.com");
+    return get(url, options);
+  });
+  const saved = process.env.LAUNCH_FILM_CACHE;
+  process.env.LAUNCH_FILM_CACHE = tmp();
+  t.after(() => {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CACHE;
+    else process.env.LAUNCH_FILM_CACHE = saved;
+  });
+  const { filmFile } = plannedFolder();
+  const r = await makeStills(filmFile, { targets: "og" });
+  assert.ok(r.notes.some((note) => /^Could not be had from Google Fonts, so the look's own typeface stood in: Inter(, [^,]+)*\.$/.test(note)), r.notes.join(" | "));
+});

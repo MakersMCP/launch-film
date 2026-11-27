@@ -651,7 +651,7 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
   const notes = [...(brand ? brand.notes : [])];
   try {
     const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" }, { offline });
-    if (fonts.missing.length) notes.push(`Not on Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
+    if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
     // Every clip but the last runs on under the next one's crossfade.
     let at = 0;
     clips.forEach((c, i) => {
