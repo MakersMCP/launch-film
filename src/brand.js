@@ -41,8 +41,9 @@ const normHex = (v) => {
 // one given (a command, or the path of easybrandkit's script), else
 // LAUNCH_FILM_EASYBRANDKIT, else an easybrandkit installed on PATH, else
 // easybrandkit 0.4.3 from npm through npx, then the same release from its
-// GitHub repository when npm cannot give it. The version is pinned, so a run
-// never picks up a newer easybrandkit on its own.
+// GitHub repository when npm cannot give it, by the commit 0.4.3 was
+// published from, which no one can move as a tag can be moved. The version
+// is pinned, so a run never picks up another easybrandkit on its own.
 function easybrandkitCommands(given = "") {
   const raw = String(given || process.env.LAUNCH_FILM_EASYBRANDKIT || "").trim();
   if (raw) {
@@ -53,7 +54,7 @@ function easybrandkitCommands(given = "") {
   const installed = onPath(windows ? "easybrandkit.cmd" : "easybrandkit");
   if (installed) return [windows ? scriptOfInstalled(installed) : [installed]];
   const npx = windows ? scriptOfNpx() : ["npx"];
-  return [[...npx, "-y", "easybrandkit@0.4.3"], [...npx, "-y", "github:MakersMCP/easybrandkit#v0.4.3"]];
+  return [[...npx, "-y", "easybrandkit@0.4.3"], [...npx, "-y", "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53"]];
 }
 
 // On Windows npx and an installed easybrandkit are .cmd files. Node starts
