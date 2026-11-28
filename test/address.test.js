@@ -1008,7 +1008,9 @@ test("an address the run was not given is opened only on the public internet, by
     if (host === "nat64-inside.acme.com") return [{ address: "64:ff9b::a00:5", family: 6 }];
     if (host === "gone.acme.com") throw Object.assign(new Error("getaddrinfo ENOTFOUND gone.acme.com"), { code: "ENOTFOUND" });
     if (host === "empty.acme.com") return [];
-    if (host === "slow.acme.com") return new Promise(() => {});
+    // No answer until the test has ended, when the system has given up on
+    // it, so that it holds no turn of the lookups past the test.
+    if (host === "slow.acme.com") return new Promise((resolve, reject) => t.after(() => reject(Object.assign(new Error("getaddrinfo EAI_AGAIN slow.acme.com"), { code: "EAI_AGAIN" }))));
     return [{ address: "93.184.216.34", family: 4 }];
   });
   const guard = guardFor("https://acme.com/");
@@ -1058,10 +1060,10 @@ test("an address the run was not given is opened only on the public internet, by
   // https on port 443 of a host given on port 80 is another program, held
   // to the rule as any address the run was not given.
   assert.equal(await guardFor("http://intranet.acme.com/").judge("https://intranet.acme.com/"), "is at 10.0.0.5, an address not on the public internet");
-  // A name that gives no answer in 5 s is not opened.
+  // A name that gives no answer in 10 s is not opened.
   const started = Date.now();
   assert.equal(await guard.judge("https://slow.acme.com/"), "is on a host whose name could not be looked up");
-  assert.ok(Date.now() - started >= 4_900, `${Date.now() - started} ms`);
+  assert.ok(Date.now() - started >= 9_900, `${Date.now() - started} ms`);
 });
 
 test("a name under .local or of one label that the run was not given is not on the public internet by its form and is not looked up, as the system can look it up on this machine's own networks; given, it is looked up", async (t) => {

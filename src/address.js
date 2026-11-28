@@ -738,9 +738,51 @@ function awayWhy(addresses) {
 
 // ---- The rule for a run ----
 
-// How long a name is looked up for: one that gives no answer in this time
-// is not opened.
-const LOOKUP_WAIT = 5_000;
+// How long a name is looked up for, counted from when its lookup starts: one
+// that gives no answer in this time is not opened. With glibc's own settings
+// the system waits 5 s for a nameserver that does not answer before it asks
+// the next one, so where the machine's first nameserver did not answer every
+// name came just past a wait of 5 s counted from when it was asked, and was
+// taken for one not found. The lookup runs on libuv's threads, at most half
+// of them at once (UV_THREADPOOL_SIZE, 4 unless it is set), and a name whose
+// DNS gives no answer holds a thread as long as the system waits: so the run
+// asks no more names at once than libuv looks up (atOnce), each waits its
+// turn before its time starts, and launch-film sets UV_THREADPOOL_SIZE to
+// 32, 16 names at once (bin/launch-film.js), as easyscreenshotkit 0.1.4
+// does. A lookup that has run out of time keeps its turn until the system
+// has given up on it, as its thread is busy till then.
+const LOOKUP_WAIT = 10_000;
+const waiting = [];
+let looking = 0;
+const atOnce = () => Math.max(1, Math.floor((Math.min(1024, Math.max(1, Number(process.env.UV_THREADPOOL_SIZE) || 4)) + 1) / 2));
+
+function nextLookups() {
+  while (waiting.length && looking < atOnce()) {
+    const { host, resolve } = waiting.shift();
+    looking++;
+    let over = false;
+    const timer = setTimeout(() => {
+      over = true;
+      resolve({ list: [] });
+    }, LOOKUP_WAIT);
+    new Promise((asked) => asked(dns.promises.lookup(host, { all: true, verbatim: true })))
+      .then((list) => ({ list: list.map((record) => record.address) }))
+      .catch(() => ({ list: [] }))
+      .then((answer) => {
+        looking--;
+        clearTimeout(timer);
+        if (!over) resolve(answer);
+        nextLookups();
+      });
+  }
+}
+
+// A name's addresses, { list }, by the system's lookup in its turn: [] for
+// a name not found or that gave no answer in its time.
+const lookUp = (host) => new Promise((resolve) => {
+  waiting.push({ host, resolve });
+  nextLookups();
+});
 
 // The rule for the addresses a run opens, for the address given (given, a
 // web address, whose scheme, host and port are the run's own; null for a
@@ -781,16 +823,7 @@ function guardFor(givenRaw, { refused = refusedAddresses("") } = {}) {
   const given = givenRaw ? new URL(givenRaw) : null;
   const answers = new Map();
   const lookup = (host) => {
-    if (!answers.has(host)) {
-      let timer;
-      const asked = Promise.race([
-        dns.promises.lookup(host, { all: true, verbatim: true }).then((list) => ({ list: list.map((record) => record.address) })),
-        new Promise((resolve) => (timer = setTimeout(resolve, LOOKUP_WAIT, { list: [] }))),
-      ])
-        .catch(() => ({ list: [] }))
-        .finally(() => clearTimeout(timer));
-      answers.set(host, asked);
-    }
+    if (!answers.has(host)) answers.set(host, lookUp(host));
     return answers.get(host);
   };
   const found = async (host) => {

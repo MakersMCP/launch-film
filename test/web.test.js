@@ -632,3 +632,74 @@ dns.promises.lookup = async (host, options) => (host === "mixed.lf.test" ? [{ ad
   assert.equal(ok.code, 0, ok.said);
   assert.equal(fs.readFileSync(started, "utf8"), given);
 });
+
+// Namespaces of a test's own, a network of the loopback alone and a mount
+// namespace in which /etc/resolv.conf and /etc/hosts are the test's.
+const namespaces = process.platform !== "linux" ? "the namespaces are Linux's"
+  : spawnSync("unshare", ["-rmn", "sh", "-c", 'ip link set lo up && mount --bind "$0" "$0"', __filename]).status !== 0 && "unshare -rmn cannot make the namespaces here";
+
+// A DNS server of the test's own, for a script to start in the namespaces:
+// on 127.0.0.1:53 it answers A for the names given with 93.184.216.34, and
+// takes any other question and answers none; on 127.0.0.2:53 it answers
+// nothing at all, as a nameserver that does not answer.
+const DNS_SERVER = `const dgram = require("dgram");
+function serve(names) {
+  const answer = dgram.createSocket("udp4");
+  answer.on("message", (query, from) => {
+    let at = 12;
+    const labels = [];
+    while (query[at]) {
+      labels.push(query.toString("latin1", at + 1, at + 1 + query[at]));
+      at += 1 + query[at];
+    }
+    const type = query.readUInt16BE(at + 1);
+    if (!names.includes(labels.join(".").toLowerCase())) return;
+    const head = Buffer.alloc(12);
+    query.copy(head, 0, 0, 2);
+    head.writeUInt16BE(0x8180, 2);
+    head.writeUInt16BE(1, 4);
+    head.writeUInt16BE(type === 1 ? 1 : 0, 6);
+    const record = type === 1 ? Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 93, 184, 216, 34]) : Buffer.alloc(0);
+    answer.send(Buffer.concat([head, query.subarray(12, at + 5), record]), from.port, from.address);
+  });
+  const silent = dgram.createSocket("udp4").on("message", () => {});
+  return Promise.all([new Promise((resolve) => answer.bind(53, "127.0.0.1", resolve)), new Promise((resolve) => silent.bind(53, "127.0.0.2", resolve))]);
+}
+`;
+
+// The system waits 6 s here for the first nameserver, which does not answer,
+// before it asks the second: a lookup has 10 s, counted from when it starts,
+// and waits its turn while those asked before it hold the threads it runs on.
+test("a name is looked up for 10 s, counted from when its lookup starts, so one answered past the first nameserver, which does not answer, is found, also after names that hold the lookups' turns", { skip: namespaces, timeout: 120_000 }, () => {
+  const dir = tmp();
+  const resolv = path.join(dir, "resolv.conf");
+  fs.writeFileSync(resolv, "nameserver 127.0.0.2\nnameserver 127.0.0.1\noptions timeout:6 attempts:1\n");
+  const script = path.join(dir, "lookups.js");
+  fs.writeFileSync(script, `${DNS_SERVER}
+const { guardFor } = require(${JSON.stringify(path.join(root, "src", "address.js"))});
+serve(["one.lf.test", "live.lf.test"]).then(async () => {
+  const guard = guardFor(null);
+  const time = async (host) => {
+    const at = Date.now();
+    const found = await guard.found(host);
+    return { found, ms: Date.now() - at };
+  };
+  const one = await time("one.lf.test");
+  // With 4 threads, two lookups at once: two names that get no answer, 12 s
+  // each here, hold both turns before live.lf.test is asked.
+  const held = [guard.found("a.lf.test"), guard.found("b.lf.test")];
+  const live = await time("live.lf.test");
+  await Promise.all(held);
+  process.stdout.write(JSON.stringify({ one, live }));
+  process.exit(0);
+});
+`);
+  const env = { ...process.env, UV_THREADPOOL_SIZE: "4" };
+  const r = spawnSync("unshare", ["-rmn", "sh", "-c", 'ip link set lo up && mount --bind "$1" /etc/resolv.conf && exec "$2" "$3"', "sh", resolv, process.execPath, script], { encoding: "utf8", timeout: 90_000, env });
+  assert.equal(r.status, 0, r.stderr);
+  const { one, live } = JSON.parse(r.stdout);
+  assert.deepEqual(one.found, ["93.184.216.34"], `${one.ms} ms`);
+  assert.ok(one.ms >= 5_500, `${one.ms} ms`);
+  assert.deepEqual(live.found, ["93.184.216.34"], `${live.ms} ms`);
+  assert.ok(live.ms >= 15_000, `${live.ms} ms: live.lf.test did not wait its turn`);
+});
