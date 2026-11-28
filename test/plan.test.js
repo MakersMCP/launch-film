@@ -693,3 +693,19 @@ test("a kit's notes on what easybrandkit's browser did not reach are passed on, 
   assert.ok(Number(process.hrtime.bigint() - start) / 1e6 < 1000, "the notes took a second or more to read");
 });
 const confineSaid = (text) => require("../src/confine").said(text, 600);
+
+// A kit can name anything: a character that shows nothing, turns the text
+// after it around or carries text no reader sees is written by its code
+// point in what a plan, a render or stills say of it.
+test("a kit's names and notes are said with each bidi control, zero-width character and tag character written by its code point", () => {
+  const dir = tmp();
+  fs.cpSync(fixture, dir, { recursive: true });
+  const file = path.join(dir, "brand.json");
+  const kit = JSON.parse(fs.readFileSync(file, "utf8"));
+  const odd = "l‮o​g\u{e0041}.png";
+  const note = "While easybrandkit read https://acme-notes.example/, the browser asked for http://127.0.0.1:5173/a‮.js\u{e0072}\u{e0075}\u{e006e}​, which is on port 5173, not 80 or 443: it was not reached.";
+  fs.writeFileSync(file, JSON.stringify({ ...kit, logos: [...kit.logos, { ...kit.logos[0], file: odd }], notes: [note] }));
+  const brand = readBrand(file);
+  assert.ok(brand.notes.includes("l\\u202eo\\u200bg\\u{e0041}.png is listed in brand.json but missing"), brand.notes.join(" | "));
+  assert.deepEqual(brand.unreached, ["While easybrandkit read https://acme-notes.example/, the browser asked for http://127.0.0.1:5173/a\\u202e.js\\u{e0072}\\u{e0075}\\u{e006e}\\u200b, which is on port 5173, not 80 or 443: it was not reached."]);
+});

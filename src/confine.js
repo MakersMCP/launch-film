@@ -143,10 +143,18 @@ function filmListed(file, named) {
 
 // A name as a message shows it, on one line: a line break or another
 // control character in it is written escaped, as a line of its own could
-// pass for one of launch-film's. A film.json, a brand.json or a cues.json can
-// name anything.
-const CONTROL = /[\p{Cc}\u2028\u2029]/u;
-const oneLine = (name) => String(name).replace(new RegExp(CONTROL.source, "gu"), (c) => ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" })[c] || `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+// pass for one of launch-film's, and so is a format character, a bidi
+// control, a zero-width one or a tag character (U+E0000 to U+E007F), which
+// shows nothing or turns what follows around, as text a reader does not see
+// could pass for none. Each is written by its code point, past U+FFFF as
+// \u{...}. A film.json, a brand.json or a cues.json can name anything.
+const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+const oneLine = (name) => String(name).replace(new RegExp(CONTROL.source, "gu"), (c) => {
+  const plain = { "\n": "\\n", "\r": "\\r", "\t": "\\t" }[c];
+  if (plain) return plain;
+  const code = c.codePointAt(0);
+  return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
+});
 
 // A name as it is said in a message: on one line (oneLine), and cut in the
 // middle when it is longer than `room`, as one made to slip past a check,
