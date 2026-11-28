@@ -216,10 +216,13 @@ async function readWords(url, { log = () => {}, guard = null, notes = null } = {
   // Why the page was not read: what Chrome said of an address it could not
   // open, else what the fetch said.
   let why = "";
+  // The fetch's time, its body's included: a page that sent its headers and
+  // then stopped is given up on by it too.
+  const signal = AbortSignal.timeout(15_000);
   try {
     const res = await web.get(url, {
       headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept-Language": "en;q=0.9,*;q=0.5" },
-      signal: AbortSignal.timeout(15_000),
+      signal,
       guard,
     });
     const type = String(res.headers["content-type"] || "");
@@ -227,9 +230,10 @@ async function readWords(url, { log = () => {}, guard = null, notes = null } = {
     else why = res.ok ? `${type || "a file of no type"}, not HTML` : `HTTP ${res.status}`;
   } catch (err) {
     // An address the rule refused, said by where it is; a page that gave no
-    // answer in its time, said so, where Node's words for it name nothing;
-    // else Node's own words, of a cause where it gives one.
-    const late = err.name === "TimeoutError" || (err.cause && err.cause.name === "TimeoutError");
+    // answer in its time, said so, where Node's words for it name nothing,
+    // as the plain "aborted" of a body cut off in the middle; else Node's own
+    // words, of a cause where it gives one.
+    const late = signal.aborted || err.name === "TimeoutError" || (err.cause && err.cause.name === "TimeoutError");
     why = err.refused ? web.refusedWords(err.refused) : late ? "it gave no answer in 15 s" : (err.cause && err.cause.message) || err.message;
     log(`The page could not be fetched (${why}); reading it in Chrome.\n`);
   }

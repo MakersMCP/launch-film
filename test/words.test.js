@@ -395,3 +395,30 @@ test("a page that gives no answer in 15 s is said so, not in Node's words for an
   await assert.rejects(readWords(url, { log: (text) => said.push(text) }), { message: `the page ${url} could not be read (it gave no answer in 15 s): check the address and the network, or give a words.json with --words` });
   assert.equal(said[0], "The page could not be fetched (it gave no answer in 15 s); reading it in Chrome.\n");
 });
+
+// A server that sends its headers and the start of its page, and then
+// stops: the fetch gives up at its 15 s in the middle of the body, which
+// Node words as a plain "aborted".
+test("a page that stops in the middle of its body and gives no more in 15 s is said to have given no answer in 15 s, not in Node's words for an abort", { timeout: 60_000 }, async (t) => {
+  const sockets = new Set();
+  const stalled = http.createServer((req, res) => {
+    sockets.add(res.socket);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": "100000" });
+    res.write("<!doctype html><title>Acme</title>");
+  });
+  await new Promise((resolve) => stalled.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    stalled.close();
+  });
+  const saved = process.env.LAUNCH_FILM_CHROME;
+  process.env.LAUNCH_FILM_CHROME = "/nonexistent";
+  t.after(() => {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CHROME;
+    else process.env.LAUNCH_FILM_CHROME = saved;
+  });
+  const url = `http://127.0.0.1:${stalled.address().port}/`;
+  const said = [];
+  await assert.rejects(readWords(url, { log: (text) => said.push(text) }), { message: `the page ${url} could not be read (it gave no answer in 15 s): check the address and the network, or give a words.json with --words` });
+  assert.equal(said[0], "The page could not be fetched (it gave no answer in 15 s); reading it in Chrome.\n");
+});
