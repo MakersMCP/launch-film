@@ -255,6 +255,23 @@ function normaliseUrl(raw) {
   }
 }
 
+// What to give for an address at localhost or [::1], which a run refuses
+// before any work, as it does every host without a dot: 127.0.0.1, or for a
+// server that listens on ::1 alone, as one started on localhost can, a name
+// under localhost. "" for any other address.
+function loopbackHint(raw) {
+  const s = String(raw || "").trim();
+  let u;
+  try {
+    u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+  } catch {
+    return "";
+  }
+  if (u.hostname !== "localhost" && u.hostname !== "[::1]") return "";
+  const at = (host) => `${u.protocol}//${host}${u.port ? `:${u.port}` : ""}/`;
+  return `: localhost and [::1] are refused before any work, so give ${at("127.0.0.1")}, or for a server that listens on ::1 alone a name under localhost, such as ${at("dev.localhost")}`;
+}
+
 // The film's folder: --out, else launch-film-<site> here.
 function folderFor(url, flags) {
   const host = new URL(url).hostname.replace(/^www\./, "");
@@ -585,7 +602,7 @@ async function main() {
       r = await makeStills(filmFile, { targets: flags.for, log: say });
     } else {
       const url = normaliseUrl(rest[0]);
-      if (!url) return fail(`"${rest[0]}" is not an address or a film.json`);
+      if (!url) return fail(`"${rest[0]}" is not an address or a film.json${loopbackHint(rest[0])}`);
       const inputs = planArgs(flags, url, [...PLANNED, "stills", ...stillsMade(flags.for).map((name) => path.join("stills", name))]);
       ready(url);
       // The address given is the run's own: its scheme, host and port are
@@ -607,7 +624,11 @@ async function main() {
   }
   const isPlan = command === "plan";
   const url = normaliseUrl(isPlan ? rest[0] : command);
-  if (!url) return fail(isPlan ? "give the site's address, e.g. launch-film plan example.com" : `"${command}" is not a command or an address. Run launch-film --help.`);
+  if (!url) {
+    const hint = loopbackHint(isPlan ? rest[0] : command);
+    if (isPlan) return fail(`give the site's address, e.g. launch-film plan example.com${hint}`);
+    return fail(hint ? `"${command}" is not a command or an address${hint}` : `"${command}" is not a command or an address. Run launch-film --help.`);
+  }
   const { framesMade } = require("../src/frames");
   const made = isPlan ? [] : ["film.mp4", "film.timeline.json", "frames", ...framesMade().map((name) => path.join("frames", name))];
   const inputs = planArgs(flags, url, [...PLANNED, ...made]);

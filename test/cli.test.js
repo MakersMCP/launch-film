@@ -1315,3 +1315,23 @@ test("doctor starts Chrome, and fails with what to do when Chrome cannot start i
     assert.deepEqual(fs.readdirSync(temp), []);
   }
 });
+
+// localhost and [::1] are no address a run takes, as no host without a dot
+// is: the refusal says what to give in their place, a name under localhost
+// for a server that listens on ::1 alone, as one started on localhost can.
+test("an address at localhost or [::1] is refused before any work with what to give in its place, and any other host without a dot as before", () => {
+  const hint = (scheme, port) => `: localhost and [::1] are refused before any work, so give ${scheme}//127.0.0.1${port}/, or for a server that listens on ::1 alone a name under localhost, such as ${scheme}//dev.localhost${port}/\n`;
+  for (const [args, message] of [
+    [["plan", "localhost:3000"], `launch-film: give the site's address, e.g. launch-film plan example.com${hint("http:", ":3000")}`],
+    [["plan", "http://[::1]:5173/app"], `launch-film: give the site's address, e.g. launch-film plan example.com${hint("http:", ":5173")}`],
+    [["plan", "https://LOCALHOST/"], `launch-film: give the site's address, e.g. launch-film plan example.com${hint("https:", "")}`],
+    [["stills", "http://localhost:4321/", "--for", "og"], `launch-film: "http://localhost:4321/" is not an address or a film.json${hint("http:", ":4321")}`],
+    [["localhost:3000"], `launch-film: "localhost:3000" is not a command or an address${hint("http:", ":3000")}`],
+    [["plan", "intranet"], "launch-film: give the site's address, e.g. launch-film plan example.com\n"],
+    [["intranet:3000"], 'launch-film: "intranet:3000" is not a command or an address. Run launch-film --help.\n'],
+  ]) {
+    const r = cli(...args);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.equal(r.stderr, message, args.join(" "));
+  }
+});
