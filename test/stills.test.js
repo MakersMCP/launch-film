@@ -314,6 +314,9 @@ test("stills of a site under development, at an address of this machine and a po
   child.stderr.on("data", (d) => (said += d));
   const [code] = await once(child, "close");
   assert.equal(code, 0, said);
+  // One picture is a still.
+  assert.match(said, /\nDrawing 1 still in the \w+ look\.\.\.\n/);
+  assert.match(said, /\nMade 1 still: /);
   assert.equal(JSON.parse(fs.readFileSync(path.join(out, "words.json"), "utf8")).headings[0].text, "Notes that think with you");
   assert.deepEqual(asked, ["/"]);
   assert.ok(fs.existsSync(path.join(out, "stills", "og.png")), fs.readdirSync(out).join(" "));

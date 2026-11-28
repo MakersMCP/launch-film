@@ -219,7 +219,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
       jobs.push({ name: target.name, W: target.W, H: target.H, use: target.use, page: { html: page.html, files, W: 1920, H, at: 0 } });
     }
   }
-  log(`Drawing ${jobs.length} stills in the ${look} look...\n`);
+  log(`Drawing ${jobs.length} ${jobs.length === 1 ? "still" : "stills"} in the ${look} look...\n`);
   const shot = await snapshots(jobs.map((j) => j.page));
   const made = [];
   for (const [i, j] of jobs.entries()) {

@@ -619,7 +619,7 @@ async function main() {
       });
     }
     for (const note of r.notes) say(`note: ${shown(note)}\n`);
-    say(`Made ${r.files.length} stills: ${where(path.join(r.dir, "STILLS.md"))}\n`);
+    say(`Made ${r.files.length} ${r.files.length === 1 ? "still" : "stills"}: ${where(path.join(r.dir, "STILLS.md"))}\n`);
     return;
   }
   const isPlan = command === "plan";
