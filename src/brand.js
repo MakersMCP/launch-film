@@ -290,10 +290,11 @@ function readBrand(file) {
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
   // not reach, as easybrandkit 0.4.3 writes them, as what its page takes from
-  // another port of a site under development: passed on, so a plan says why
-  // the kit lacks what that address held, cut when long, and no more of them
-  // than easybrandkit writes (three and how many more).
-  notes.push(...(Array.isArray(raw.notes) ? raw.notes : []).filter(unreachedNote).slice(0, 4).map((note) => confine.said(note, 600)));
+  // another port of a site under development: kept apart (unreached), so a
+  // plan passes them on to say why the kit lacks what that address held, and
+  // a render of its film does not say them again; cut when long, and no more
+  // of them than easybrandkit writes (three and how many more).
+  const unreached = (Array.isArray(raw.notes) ? raw.notes : []).filter(unreachedNote).slice(0, 4).map((note) => confine.said(note, 600));
   if (lists.length) throw new Error(`${path.basename(file)} names lists of other files where pictures go, whose files ffmpeg would open wherever they are, which LAUNCH_FILM_CONFINE does not allow: ${lists.join(", ")}`);
   const appStores = stores.filter((s) => /appstore|googleplay|play/i.test(s.type));
   const phoneScreens = appStores.flatMap((s) => s.assets.filter((a) => /screen/i.test(a.kind) && a.height > a.width));
@@ -328,6 +329,7 @@ function readBrand(file) {
     app: raw.app && typeof raw.app === "object" ? { name: String(raw.app.name || ""), by: String(raw.app.by || ""), site: String(raw.app.site || "") } : null,
     text: wordsOf(raw.text),
     notes,
+    unreached,
   };
 }
 

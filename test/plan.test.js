@@ -675,9 +675,12 @@ test("a kit's notes on what easybrandkit's browser did not reach are passed on, 
   const kit = JSON.parse(fs.readFileSync(file, "utf8"));
   const note = (n) => `While easybrandkit read https://acme-notes.example/, the browser asked for http://127.0.0.1:${5170 + n}/app.js, which is on port ${5170 + n}, not 80 or 443: it was not reached.`;
   const long = `While easybrandkit read https://acme-notes.example/${"x".repeat(900)}, the browser asked for rp.example:443, which is at 127.0.0.1, an address not on the public internet: it was not reached.`;
+  // Kept apart from the kit's other notes, which a render says again.
   const write = (notes) => {
     fs.writeFileSync(file, JSON.stringify({ ...kit, notes }));
-    return readBrand(file).notes;
+    const brand = readBrand(file);
+    assert.deepEqual(brand.notes, []);
+    return brand.unreached;
   };
   assert.deepEqual(write([note(1), "No logo was found on the page itself.", `${note(2)}\nlaunch-film: done`, 7, null, "2 more addresses the browser asked for were not reached either.", "While easybrandkit read x, the browser asked for y: it was not reached."]),
     [note(1), "2 more addresses the browser asked for were not reached either."]);
