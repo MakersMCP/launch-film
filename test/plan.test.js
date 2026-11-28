@@ -477,7 +477,7 @@ test("a track with no sound, a silent one and one shorter than the film are refu
   assert.deepEqual((await checkMusic(load("brand/brand.json"))).problems, ['"music" "brand/brand.json" has no sound ffmpeg can read: give an audio file, such as a WAV, MP3, M4A or FLAC file, or a video with sound']);
   const [short] = (await checkMusic(load(wav("short.wav", 1, 0.3)))).problems;
   assert.match(short, /^"music" "short\.wav" lasts 1\.00 s and the film 5\.00 s: give a track at least as long as the film\. musicfit makes one/);
-  assert.ok(short.endsWith(`npx musicfit@latest ${path.join(dir, "short.wav")} --length 5 --hit 2.5 --fps 25 --out ${path.join(dir, "music")}, then set "music" in film.json to "music/fitted.wav"`), short);
+  assert.ok(short.endsWith(`npx musicfit@latest ${shellWord(path.join(dir, "short.wav"))} --length 5 --hit 2.5 --fps 25 --out ${shellWord(path.join(dir, "music"))}, then set "music" in film.json to "music/fitted.wav"`), short);
   assert.deepEqual((await checkMusic(load(wav("silent.wav", 6, 0)))).problems, ['"music" "silent.wav" is silent over the film\'s 5.00 s: give a track with sound in it, or false for no music']);
   // A track as long as the film, give or take half a frame, is taken.
   for (const seconds of [6, 4.99]) {
@@ -527,12 +527,12 @@ test("the musicfit command for a short earlier fit names the track it was fitted
   const then = 'then set "music" in film.json to "music/fitted.wav"';
   const tail = `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at 2.50 s: npx musicfit@latest`;
   // Without a cues.json, by what it is.
-  assert.equal(await refusal(), `${lead}That track is an earlier fit, so fit the track it was made from again: ${tail} '<track>' --length 5 --hit 2.5 --fps 25 --out ${music}, ` +
+  assert.equal(await refusal(), `${lead}That track is an earlier fit, so fit the track it was made from again: ${tail} '<track>' --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ` +
     `<track> being the path of the track it was made from, ${then}`);
   // With musicfit's cues.json, by the track it names.
   fs.writeFileSync(path.join(music, "cues.json"), JSON.stringify({ musicfit: "0.2.1", track: "song.wav", file: "fitted.wav", fps: 25 }));
   const nameOnly = await refusal();
-  assert.equal(nameOnly, `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail} '<song.wav>' --length 5 --hit 2.5 --fps 25 --out ${music}, ` +
+  assert.equal(nameOnly, `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail} '<song.wav>' --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ` +
     `<song.wav> being the path of song.wav, ${then}`);
   // A shell that runs it as it is reads no < or > in it, so it makes no file.
   const here = tmp();
@@ -544,7 +544,7 @@ test("the musicfit command for a short earlier fit names the track it was fitted
   // Beside film.json, or beside the fit, by its whole path.
   for (const place of [dir, music]) {
     wav(path.join(place, "song.wav"), 8);
-    assert.equal(await refusal(), `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail} ${path.join(place, "song.wav")} --length 5 --hit 2.5 --fps 25 --out ${music}, ${then}`);
+    assert.equal(await refusal(), `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail} ${shellWord(path.join(place, "song.wav"))} --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ${then}`);
     fs.rmSync(path.join(place, "song.wav"));
   }
   // A fit kept elsewhere is one all the same, when its cues.json lists it.
@@ -555,7 +555,7 @@ test("the musicfit command for a short earlier fit names the track it was fitted
   assert.match((await checkMusic(load("fits/fitted.wav"))).problems[0], /That track is musicfit's earlier fit of song\.wav, so fit song\.wav again: .* '<song\.wav>' --length 5/);
   // A track of the user's in the music folder is fitted as it is.
   wav(path.join(music, "mine.wav"), 1);
-  assert.match((await checkMusic(load("music/mine.wav"))).problems[0], new RegExp(`5\\.00 s: give a track at least as long as the film\\. musicfit makes one .*: npx musicfit@latest ${path.join(music, "mine.wav").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} --length 5`));
+  assert.match((await checkMusic(load("music/mine.wav"))).problems[0], new RegExp(`5\\.00 s: give a track at least as long as the film\\. musicfit makes one .*: npx musicfit@latest ${shellWord(path.join(music, "mine.wav")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} --length 5`));
 });
 
 // A track's name in cues.json is anyone's: an apostrophe in a song's title

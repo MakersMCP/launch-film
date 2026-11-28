@@ -88,6 +88,10 @@ function stillRunning() {
   return [...parents.keys()].filter((pid) => marked.has(pid) || ours(pid));
 }
 
+// A path or a word as sh reads it in a stand-in: in single quotes, so that a
+// $, a backtick or a space in the temp folder's path is taken as it is.
+const sh = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
+
 // A new folder for a test.
 const tmp = (prefix = "t-") => fs.mkdtempSync(path.join(root, prefix));
 
@@ -257,4 +261,4 @@ function noisePicture(dir, name, W, H, { alpha = false } = {}) {
   return file;
 }
 
-module.exports = { tmp, root, tooLongForChrome, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath };
+module.exports = { tmp, root, tooLongForChrome, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh };

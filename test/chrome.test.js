@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require("child_process");
 const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath } = require("../src/chrome");
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh } = require("./tmp");
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -400,6 +400,9 @@ exit 3
       const [address, there, display, wayland, made, first, client] = fs.readFileSync(seen, "utf8").trim().split("\n");
       const profile = /^unix:path=(.+)\/no-bus$/.exec(address);
       assert.ok(profile, `network ${network}: ${address}`);
+      // The folder as the bus address holds it, a $ or a space in it as %xx.
+      profile[1] = decodeURIComponent(profile[1]);
+      assert.equal(address, `unix:path=${busPath(path.join(profile[1], "no-bus"))}`, `network ${network}`);
       assert.equal(path.dirname(profile[1]), temp);
       // The Chrome that reads a site has a profile named lf- where the temp
       // folder leaves no room for its socket under the usual name and does
@@ -609,7 +612,7 @@ test("a Chrome of launch-film's that crashes leaves its crash report in its prof
   // A program standing in for Chrome that keeps the profile it is given.
   const kept = path.join(tmp(), "profiles");
   const stand = path.join(tmp(), "chrome");
-  fs.writeFileSync(stand, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) printf '%s\\n' "\${a#--user-data-dir=}" >> ${JSON.stringify(kept)};; esac; done\nexec ${JSON.stringify(findChrome())} "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(stand, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) printf '%s\\n' "\${a#--user-data-dir=}" >> ${sh(kept)};; esac; done\nexec ${sh(findChrome())} "$@"\n`, { mode: 0o755 });
   const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, LAUNCH_FILM_CHROME: process.env.LAUNCH_FILM_CHROME };
   t.after(() => {
     for (const [name, value] of Object.entries(saved)) {
@@ -640,17 +643,22 @@ test("a Chrome of launch-film's that crashes leaves its crash report in its prof
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   for (const network of [false, true]) {
     const browser = await launch({ W: 400, H: 300, network });
-    const profile = fs.readFileSync(kept, "utf8").trim().split("\n").pop();
-    await browser.send("Browser.crash").catch(() => {});
-    // The crash handler writes the report once the browser has gone, and
-    // ends on its own.
+    // Closed whatever becomes of the checks, so that none leaves it running.
+    let profile;
     let found = [];
-    for (let i = 0; i < 150 && !found.length; i++) {
-      await wait(100);
-      found = [...dumps(profile), ...dumps(home)];
+    try {
+      profile = fs.readFileSync(kept, "utf8").trim().split("\n").pop();
+      await browser.send("Browser.crash").catch(() => {});
+      // The crash handler writes the report once the browser has gone, and
+      // ends on its own.
+      for (let i = 0; i < 150 && !found.length; i++) {
+        await wait(100);
+        found = [...dumps(profile), ...dumps(home)];
+      }
+      for (let i = 0; i < 100 && naming(profile).length; i++) await wait(100);
+    } finally {
+      browser.close();
     }
-    for (let i = 0; i < 100 && naming(profile).length; i++) await wait(100);
-    browser.close();
     for (let i = 0; i < 100 && fs.existsSync(profile); i++) await wait(100);
     assert.ok(!fs.existsSync(profile), `network ${network}: the profile is still there`);
     assert.deepEqual(files(home).filter((file) => /Crash Reports|google-chrome|chromium/.test(file)), [], `network ${network}`);

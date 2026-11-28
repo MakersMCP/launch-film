@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { tmp, tooLongForChrome, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh } = require("./tmp");
 const { available, FFMPEG } = require("../src/ffmpeg");
 
 const root = path.join(__dirname, "..");
@@ -443,7 +443,7 @@ test("a Ctrl-C that ends ffprobe as launch-film waits on it is told of as a stop
   // of the group at once, so it ends ffprobe while launch-film waits on it.
   const dir = tmp();
   const ffprobe = path.join(dir, "ffprobe");
-  fs.writeFileSync(ffprobe, `#!/bin/sh\ncase "$*" in *-version*) exec ffprobe "$@";; esac\n: > "${path.join(dir, "started")}"\nsleep 20\nexec ffprobe "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(ffprobe, `#!/bin/sh\ncase "$*" in *-version*) exec ffprobe "$@";; esac\n: > ${sh(path.join(dir, "started"))}\nsleep 20\nexec ffprobe "$@"\n`, { mode: 0o755 });
   const child = spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), "frames", path.join(dir, "film.mp4")], {
     detached: true, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, LAUNCH_FILM_FFPROBE: ffprobe } });
   let stderr = "";
@@ -697,7 +697,7 @@ test("a render stops on a track it refuses, before any Chrome is started", { ski
   fs.rmSync(path.join(dir, "film.mp4"));
   const started = path.join(tmp(), "chrome-started");
   const chrome = path.join(tmp(), "chrome");
-  fs.writeFileSync(chrome, `#!/bin/sh\n: > "${started}"\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(chrome, `#!/bin/sh\n: > ${sh(started)}\nexit 1\n`, { mode: 0o755 });
   const film = JSON.parse(fs.readFileSync(path.join(dir, "film.json"), "utf8"));
   const render = (music) => {
     fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ ...film, music }));
@@ -835,7 +835,7 @@ test("with LAUNCH_FILM_CONFINE set, check and frames refuse a film that is a lis
 function noteChrome() {
   const started = path.join(tmp(), "chrome-started");
   const chrome = path.join(tmp(), "chrome");
-  fs.writeFileSync(chrome, `#!/bin/sh\n: > "${started}"\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(chrome, `#!/bin/sh\n: > ${sh(started)}\nexit 1\n`, { mode: 0o755 });
   return { chrome, started: () => fs.existsSync(started) };
 }
 

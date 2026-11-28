@@ -338,6 +338,9 @@ fs.writeFileSync(path.join(out, "brand.json"), "{}");`);
     const got = JSON.parse(fs.readFileSync(seen, "utf8"));
     const folder = /^unix:path=(.+)\/no-bus$/.exec(got.address);
     assert.ok(folder, got.address);
+    // The folder as the bus address holds it, a $ or a space in it as %xx.
+    folder[1] = decodeURIComponent(folder[1]);
+    assert.equal(got.address, `unix:path=${require("../src/chrome").busPath(path.join(folder[1], "no-bus"))}`);
     assert.equal(path.dirname(folder[1]), temp);
     assert.match(path.basename(folder[1]), /^launch-film-brand-/);
     assert.equal(got.there, false, "the bus easybrandkit was given leads somewhere");

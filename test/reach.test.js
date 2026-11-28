@@ -20,7 +20,7 @@ const { UNRESOLVED } = require("../src/address");
 const { readWords, fromChrome } = require("../src/words");
 const web = require("../src/web");
 const dialLib = require("../src/dial");
-const { tmp } = require("./tmp");
+const { tmp, sh } = require("./tmp");
 
 const noChrome = !findChrome() && "Chrome not found";
 const HTML = { "content-type": "text/html; charset=utf-8" };
@@ -211,7 +211,7 @@ test("the pages of the Chrome that reads a site come through launch-film's proxy
 const chrome = findChrome();
 function wrapped(switches) {
   const file = path.join(tmp(), "chrome");
-  fs.writeFileSync(file, `#!/bin/sh\nexec ${JSON.stringify(chrome)} "$@" ${switches}\n`, { mode: 0o755 });
+  fs.writeFileSync(file, `#!/bin/sh\nexec ${sh(chrome)} "$@" ${switches}\n`, { mode: 0o755 });
   return file;
 }
 
@@ -255,7 +255,7 @@ function restoring(t, names) {
 test("an address the rule refuses is not opened in Chrome, which is not even started", { skip: process.platform === "win32" && "a shell script stands in for Chrome" }, async (t) => {
   const started = path.join(tmp(), "started");
   const stand = path.join(tmp(), "chrome");
-  fs.writeFileSync(stand, `#!/bin/sh\n: > ${JSON.stringify(started)}\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(stand, `#!/bin/sh\n: > ${sh(started)}\nexit 1\n`, { mode: 0o755 });
   restoring(t, ["LAUNCH_FILM_CHROME"]);
   process.env.LAUNCH_FILM_CHROME = stand;
   await assert.rejects(fromChrome("http://10.0.0.5/", { guard: web.ruleFor("https://acme-notes.example/") }), { message: "it is not on the public internet", unread: true });
@@ -323,7 +323,7 @@ test("a plan's notes name what the Chrome that read the page was refused, and pa
 test("the Chrome that reads a site starts with a profile that has it predict no address and its WebRTC send UDP through a proxy alone, and the Chrome that renders with one that names its downloads alone", { skip: noChrome || (process.platform === "win32" && "a shell script stands in for Chrome"), timeout: 120_000 }, async (t) => {
   const kept = path.join(tmp(), "Preferences");
   const stand = path.join(tmp(), "chrome");
-  fs.writeFileSync(stand, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) cp "\${a#--user-data-dir=}/Default/Preferences" ${JSON.stringify(kept)};; esac; done\nexec ${JSON.stringify(chrome)} "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(stand, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) cp "\${a#--user-data-dir=}/Default/Preferences" ${sh(kept)};; esac; done\nexec ${sh(chrome)} "$@"\n`, { mode: 0o755 });
   restoring(t, ["LAUNCH_FILM_CHROME"]);
   process.env.LAUNCH_FILM_CHROME = stand;
   const seen = {};
