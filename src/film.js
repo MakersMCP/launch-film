@@ -166,9 +166,13 @@ function musicOf(value, dir, problems) {
 // reads \\ there as one \. Inside double quotes cmd.exe, PowerShell and Git
 // Bash still expand %, $, ` and !, so a path that holds one gets null. So
 // does one with a line break or another control character in it, which
-// would break the line the command is printed on.
+// would break the line the command is printed on. A format character, as
+// the zero-width non-joiner of Persian spelling, breaks no line and is
+// quoted as any other (BREAKS), where a message writes it by its code point
+// (confine.js, CONTROL).
+const BREAKS = /[\p{Cc}\u2028\u2029]/u;
 function shellWord(file, platform = process.platform) {
-  if (CONTROL.test(file)) return null;
+  if (BREAKS.test(file)) return null;
   if (platform === "win32") {
     const name = String(file).replace(/\\/g, "/");
     if (/^[\w.:/-]+$/.test(name)) return name;
@@ -178,7 +182,7 @@ function shellWord(file, platform = process.platform) {
 }
 
 // A name as a message shows it, on one line (confine.js).
-const { CONTROL, oneLine } = confine;
+const { oneLine } = confine;
 
 // The musicfit command that fits a track to the film, `seconds` long with
 // its hit at `hit`, into `folder`, as the refusal of a short track gives it:

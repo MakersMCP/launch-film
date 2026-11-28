@@ -718,3 +718,22 @@ test("a kit's names and notes are said with each bidi control, zero-width charac
   assert.ok(brand.notes.includes("l\\u202eo\\u200bg\\u{e0041}.png is listed in brand.json but missing"), brand.notes.join(" | "));
   assert.deepEqual(brand.unreached, ["While easybrandkit read https://acme-notes.example/, the browser asked for http://127.0.0.1:5173/a\\u202e.js\\u{e0072}\\u{e0075}\\u{e006e}\\u200b, which is on port 5173, not 80 or 443: it was not reached."]);
 });
+
+// The zero-width non-joiner of Persian spelling, as in a track named
+// آهنگ‌ها ("songs"), breaks no line: the command names the track as it is,
+// quoted for the shell, where a message writes the character by its code
+// point.
+test("the musicfit command for a short track whose name holds a zero-width non-joiner names the track as it is, and runs as printed", { skip: (process.platform === "win32" || !available()) && "a POSIX shell, and ffmpeg" }, async () => {
+  const { dir, load } = filmWithMusic();
+  const name = "آهنگ‌ها.wav";
+  const bus = new Bus(1);
+  for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  writeWav(path.join(dir, name), bus);
+  const [short] = (await checkMusic(load(name))).problems;
+  assert.ok(short.startsWith('"music" "آهنگ\\u200cها.wav" lasts 1.00 s'), short);
+  const command = /: (npx musicfit@latest .*), then set "music" in film\.json to "music\/fitted\.wav"$/.exec(short);
+  assert.ok(command && !command[1].includes("<track>"), short);
+  const r = spawnSync("sh", ["-c", command[1].replace("npx musicfit@latest", "printf '%s\\n'")], { cwd: tmp(), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split("\n")[0], path.join(dir, name));
+});
