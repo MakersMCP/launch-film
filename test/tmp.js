@@ -49,6 +49,11 @@ delete process.env.WAYLAND_DISPLAY;
 // nothing into the user's own cache and finds nothing an earlier run left.
 process.env.LAUNCH_FILM_CACHE = path.join(root, "cache");
 
+// The processes the tests started that still run: each with the mark in
+// its environment, however it was started, and each whose parents lead to
+// this file's own process, as a Chrome a test started, which writes its
+// process title over its environment, and its helpers do. One that has
+// ended and waits to be reaped is not one.
 function stillRunning() {
   let names = [];
   try {
@@ -56,13 +61,31 @@ function stillRunning() {
   } catch {
     return [];
   }
-  return names.filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid).filter((name) => {
+  const parents = new Map();
+  const marked = new Set();
+  for (const name of names) {
+    if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
+    let stat;
     try {
-      return fs.readFileSync(`/proc/${name}/environ`, "latin1").split("\0").includes(`LAUNCH_FILM_TESTS=${root}`);
+      stat = fs.readFileSync(`/proc/${name}/stat`, "latin1");
     } catch {
-      return false;
+      continue;
     }
-  }).map(Number);
+    // pid (comm) state ppid ...: the name in brackets can hold anything.
+    const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    if (state === "Z") continue;
+    parents.set(Number(name), Number(ppid));
+    try {
+      if (fs.readFileSync(`/proc/${name}/environ`, "latin1").split("\0").includes(`LAUNCH_FILM_TESTS=${root}`)) marked.add(Number(name));
+    } catch {
+      // Not this user's to read: not the tests'.
+    }
+  }
+  const ours = (pid) => {
+    for (let at = parents.get(pid), n = 0; at && n < 1000; at = parents.get(at), n++) if (at === process.pid) return true;
+    return false;
+  };
+  return [...parents.keys()].filter((pid) => marked.has(pid) || ours(pid));
 }
 
 // A new folder for a test.

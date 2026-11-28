@@ -165,3 +165,20 @@ test("a test file's typefaces are cached in a folder of its own, which goes with
   assert.ok(made.cache.startsWith(`${temp}${path.sep}`), made.cache);
   assert.ok(!fs.existsSync(made.cache), "the cache is still there");
 });
+
+// A process whose environment does not show the mark, as Chrome's, which
+// writes its process title over it, is found by its parent, the test file.
+test("a test that leaves a helper whose environment holds no mark fails its file all the same, and the helper is ended", { skip: needsProc }, async (t) => {
+  const { status, said, made } = runFile(t, 'const helper = spawn(process.execPath, ["-e", WAITS], { stdio: "ignore", env: {} }); helper.unref(); made.helper = helper.pid;');
+  assert.equal(status, 1, said);
+  assert.match(said, new RegExp(`these tests left processes running:\\s+${made.helper} `));
+  const running = () => {
+    try {
+      return fs.readFileSync(`/proc/${made.helper}/cmdline`, "latin1") !== "";
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 50 && running(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(!running(), "the helper is gone");
+});
