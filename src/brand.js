@@ -159,12 +159,16 @@ function runOnce([cmd, ...pre], url, dir, log, namedBy = "") {
     child.on("error", unstarted);
     if (!child.stdout) return;
     let out = "";
+    // The start of what it said, where an easybrandkit older than 0.4.3,
+    // given --named-by, names that option before its usage text.
+    let start = "";
     child.stdout.on("data", (d) => {
       out = (out + d).slice(-3000);
       log(String(d));
     });
     child.stderr.on("data", (d) => {
       out = (out + d).slice(-3000);
+      if (start.length < 3000) start += d;
       log(String(d));
     });
     child.on("close", (code) => {
@@ -178,6 +182,7 @@ function runOnce([cmd, ...pre], url, dir, log, namedBy = "") {
       // package, no network) before it ran; easybrandkit never prints them.
       const npm = /^npm (?:error|ERR!) code \S+/m.exec(out) || /^npm (?:error|ERR!) .+/m.exec(out);
       if (npm) reject(Object.assign(new Error(`easybrandkit could not be fetched (${npm[0].trim()}). ${HOW}`), { unfetched: true }));
+      else if (namedBy && /Unknown option: --named-by/.test(start)) reject(Object.assign(new Error(`easybrandkit failed (exit ${code}): Unknown option: --named-by, which easybrandkit takes from 0.4.3 on`), { ownWords: true }));
       else if (/bot check/i.test(out)) reject(Object.assign(new Error(`${said} The brand could not be read: ask for the logo file and the main colors, or give a kit with --brand.`), { ownWords: true }));
       else reject(Object.assign(new Error(`easybrandkit failed (exit ${code})${said ? `: ${said}` : ""}`), { ownWords: true }));
     });

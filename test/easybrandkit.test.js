@@ -348,3 +348,22 @@ fs.writeFileSync(path.join(out, "brand.json"), "{}");`);
     listening.close();
   }
 });
+
+// easybrandkit 0.4.1 and 0.4.2 stop at --named-by, the option launch-film
+// hands the site an App Store listing names with, before their usage text,
+// whose last lines name nothing.
+test("an easybrandkit older than 0.4.3 that refuses --named-by is named as one, and the same failure of any other run in easybrandkit's last words", async () => {
+  const dir = tmp();
+  const old = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(old, `if (process.argv.includes("--named-by")) {
+  process.stderr.write("easybrandkit: Unknown option: --named-by\\n" + Array.from({ length: 59 }, (_, i) => "  usage line " + (i + 1) + " of what easybrandkit takes").join("\\n") + "\\n");
+  process.exit(2);
+}
+process.stderr.write("easybrandkit: Could not open " + process.argv[2] + ": net::ERR_NAME_NOT_RESOLVED\\n");
+process.exit(1);`);
+  const listing = "https://apps.apple.com/us/app/acme/id1234567890";
+  await assert.rejects(runEasybrandkit("https://acme-notes.example/", path.join(dir, "named"), { command: old, namedBy: listing }),
+    { message: "easybrandkit failed (exit 2): Unknown option: --named-by, which easybrandkit takes from 0.4.3 on" });
+  await assert.rejects(runEasybrandkit("https://acme-notes.example/", path.join(dir, "given"), { command: old }),
+    { message: "easybrandkit failed (exit 1): easybrandkit: Could not open https://acme-notes.example/: net::ERR_NAME_NOT_RESOLVED" });
+});
