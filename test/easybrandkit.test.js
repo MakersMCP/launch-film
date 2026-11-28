@@ -354,12 +354,13 @@ fs.writeFileSync(path.join(out, "brand.json"), "{}");`);
 
 // easybrandkit 0.4.1 and 0.4.2 stop at --named-by, the option launch-film
 // hands the site an App Store listing names with, before their usage text,
-// whose last lines name nothing.
+// whose last lines name nothing: 3,357 bytes of it, past the last 3,000 that
+// a failure's words are taken from, as the 80 lines here are.
 test("an easybrandkit older than 0.4.3 that refuses --named-by is named as one, and the same failure of any other run in easybrandkit's last words", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const old = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(old, `if (process.argv.includes("--named-by")) {
-  process.stderr.write("easybrandkit: Unknown option: --named-by\\n" + Array.from({ length: 59 }, (_, i) => "  usage line " + (i + 1) + " of what easybrandkit takes").join("\\n") + "\\n");
+  process.stderr.write("easybrandkit: Unknown option: --named-by\\n" + Array.from({ length: 80 }, (_, i) => "  usage line " + (i + 1) + " of what easybrandkit takes").join("\\n") + "\\n");
   process.exit(2);
 }
 process.stderr.write("easybrandkit: Could not open " + process.argv[2] + ": net::ERR_NAME_NOT_RESOLVED\\n");
