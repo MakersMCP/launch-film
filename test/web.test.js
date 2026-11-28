@@ -581,3 +581,54 @@ test("the maker's site an App Store listing names is kept only when it is an htt
     assert.equal((await appStoreListing(listing)).seller, kept, JSON.stringify(seller));
   }
 });
+
+// An easybrandkit older than 0.4.3, as one on PATH or given can be, refuses
+// neither an address MAKERSMCP_REFUSE_ADDRESSES names nor a name whose
+// answers mix: a plan, stills and the one-go command judge the address given
+// themselves before easybrandkit is started, as they judge a listing's site.
+test("a plan, stills and the one-go command refuse an address given that the run's rule refuses before easybrandkit starts, whatever easybrandkit judges, and point to --brand", { timeout: 120_000 }, async (t) => {
+  const site = await server(t, { "/": [200, HTML, PAGE] });
+  const dir = tmp();
+  const started = path.join(dir, "started");
+  // An easybrandkit that judges nothing: it notes the address it was given
+  // and makes a kit of it.
+  const standIn = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(standIn, `const fs = require("fs");
+fs.writeFileSync(process.env.STAND_IN_STARTED, process.argv[2]);
+const out = process.argv[process.argv.indexOf("--out") + 1];
+fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true });
+const file = out + "/brand.json";
+fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), url: process.argv[2] }));`);
+  // A name that answers both on the public internet and at this machine.
+  const lookups = path.join(dir, "lookups.js");
+  fs.writeFileSync(lookups, `const dns = require("dns");
+const lookup = dns.promises.lookup;
+dns.promises.lookup = async (host, options) => (host === "mixed.lf.test" ? [{ address: "93.184.216.34", family: 4 }, { address: "127.0.0.1", family: 4 }] : lookup.call(dns.promises, host, options));`);
+  const run = (args, env = {}) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args, "--easybrandkit", standIn, "--out", path.join(tmp(), "film")],
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, STAND_IN_STARTED: started, ...env } });
+    let said = "";
+    child.stderr.on("data", (d) => (said += d));
+    child.on("close", (code) => resolve({ code, said }));
+  });
+  const given = `${site.base}/`;
+  const refusal = (url, why) => `launch-film: the page ${url} could not be read (it ${why}): check the address and the network, or give a kit you already have with --brand\n`;
+  // Stills and the one-go command check for ffmpeg and Chrome first.
+  const renders = require("../src/ffmpeg").available() && require("../src/chrome").findChrome();
+  for (const args of [["plan", given], ["plan", given, "--words", path.join(__dirname, "fixtures", "acme", "words.json")], ...(renders ? [["stills", given, "--for", "og"], [given]] : [])]) {
+    const r = await run(args, { MAKERSMCP_REFUSE_ADDRESSES: "127.0.0.1" });
+    assert.equal(r.code, 1, r.said);
+    assert.ok(r.said.includes(refusal(given, "is at 127.0.0.1, an address MAKERSMCP_REFUSE_ADDRESSES refuses")), r.said);
+    assert.ok(!fs.existsSync(started), `easybrandkit was started: ${args.join(" ")}`);
+  }
+  const mixed = `http://mixed.lf.test:${site.address().port}/`;
+  const r = await run(["plan", mixed], { NODE_OPTIONS: `--require ${lookups}` });
+  assert.equal(r.code, 1, r.said);
+  assert.ok(r.said.includes(refusal(mixed, "is on a host whose name answers with an address on the public internet, 93.184.216.34, and with one that is not, 127.0.0.1")), r.said);
+  assert.ok(!fs.existsSync(started), "easybrandkit was started for a name whose answers mix");
+  assert.deepEqual(site.asked, []);
+  // The user's own site at 127.0.0.1 is read as ever, with easybrandkit.
+  const ok = await run(["plan", given]);
+  assert.equal(ok.code, 0, ok.said);
+  assert.equal(fs.readFileSync(started, "utf8"), given);
+});
