@@ -80,16 +80,17 @@ none of them a list of other files for ffmpeg to open, such as an HLS
 playlist, a kit may hold no link out of it, and check and frames refuse a
 film that is such a list.
 The address given, whose host has to be an IPv4 address or a name with a
-dot (localhost and [::1] are refused before any work: give 127.0.0.1), is
-opened on any port, and so are the pages on its scheme, host and port.
-Every other address launch-film or the Chrome that reads a page opens, a
-redirect, a page's move, a kit's page, a listing's pictures and the
-typefaces, is opened only on port 80 or 443 of the public internet, never
-at an address of this machine or on one of its networks, and through no
-proxy the environment names. A name whose answers mix is opened nowhere,
-refused "on a host whose name answers with an address on the public
-internet, <address>, and with one ...": have the machine answer that name
-with the address meant alone, as a line in its hosts file does.
+dot (localhost and [::1] are refused before any work: give 127.0.0.1, or
+for a server that listens on ::1 alone a name under localhost such as
+dev.localhost), is opened on any port, and so are the pages on its scheme,
+host and port. Every other address launch-film or the Chrome that reads a
+page opens, a redirect, a page's move, a kit's page, a listing's pictures
+and the typefaces, is opened only on port 80 or 443 of the public
+internet, never at an address of this machine or on one of its networks,
+and through no proxy the environment names. A name whose answers mix is
+opened nowhere, refused "on a host whose name answers with an address on
+the public internet, <address>, and with one ...": have the machine answer
+that name with the address meant alone, as a line in its hosts file does.
 MAKERSMCP_REFUSE_ADDRESSES, a comma list of IP addresses and ranges such
 as 10.0.0.0/8, names more addresses to refuse, the address given included.
 Everything renders on this machine with Chrome and ffmpeg. No account or key.
