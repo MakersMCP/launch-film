@@ -2,6 +2,17 @@
 "use strict";
 // launch-film: a launch film from a website or an App Store page.
 
+// launch-film looks names up with the system's lookup (src/address.js), on
+// libuv's threads, at most half of them at once, and the proxy of the
+// Chrome that reads a page looks up the name of every request it makes. A
+// name whose DNS gives no answer holds a thread for as long as the system
+// waits, 10 s with glibc's own settings: with the 4 threads Node starts
+// with, two such names on a page held up every name asked after them, and
+// the requests for those were refused as names that could not be looked
+// up. 32 threads look up 16 names at once, as easybrandkit's do. Set before
+// any of them starts; a number the caller set is kept.
+if (!process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = "32";
+
 const fs = require("fs");
 const path = require("path");
 const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain } = require("../src/out");

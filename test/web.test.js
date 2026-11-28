@@ -703,3 +703,55 @@ serve(["one.lf.test", "live.lf.test"]).then(async () => {
   assert.deepEqual(live.found, ["93.184.216.34"], `${live.ms} ms`);
   assert.ok(live.ms >= 15_000, `${live.ms} ms: live.lf.test did not wait its turn`);
 });
+
+// libuv runs at most half its threads' lookups at once, 2 of Node's 4: a
+// name whose DNS gives no answer holds one as long as the system waits. The
+// command starts with 32 threads, 16 lookups at once, where none is set.
+test("names whose DNS gives no answer do not hold up the lookup of another name, as the command starts with 32 threads to look names up on", { skip: (namespaces) || noChromeHere, timeout: 120_000 }, () => {
+  const dir = tmp();
+  const resolv = path.join(dir, "resolv.conf");
+  const hosts = path.join(dir, "hosts");
+  const asked = path.join(dir, "asked.txt");
+  const start = path.join(dir, "start.js");
+  fs.writeFileSync(resolv, "nameserver 127.0.0.1\noptions timeout:8 attempts:1\n");
+  fs.writeFileSync(hosts, "127.0.0.1 localhost\n93.184.216.34 site.example\n");
+  // At the first lookup of the command: a DNS server that takes every
+  // question and answers none, and three names a page asked for being
+  // looked up, by the system's lookup, as the proxy looks them up.
+  fs.writeFileSync(start, `const dgram = require("dgram");
+const dns = require("dns");
+const fs = require("fs");
+const lookup = dns.promises.lookup;
+let first = null;
+dns.promises.lookup = (host, options) => {
+  if (!first) {
+    first = new Promise((resolve) => dgram.createSocket("udp4").on("message", () => {}).bind(53, "127.0.0.1", resolve)).then(() => {
+      for (const name of ["a.nowhere.test", "b.nowhere.test", "c.nowhere.test"]) dns.lookup(name, { all: true }, () => {});
+    });
+  }
+  return first.then(() => {
+    const at = Date.now();
+    return lookup.call(dns.promises, host, options).then((found) => {
+      fs.appendFileSync(${JSON.stringify(asked)}, host + " " + found.map((one) => one.address).join(",") + " " + (Date.now() - at) + "\\n");
+      return found;
+    });
+  });
+};
+`);
+  const kit = path.join(dir, "kit");
+  fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
+  fs.writeFileSync(path.join(kit, "brand.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(kit, "brand.json"), "utf8")), url: "https://site.example/" }));
+  const env = { ...process.env, LAUNCH_FILM_CHROME: path.join(dir, "no-chrome") };
+  delete env.UV_THREADPOOL_SIZE;
+  const script = 'ip link set lo up && mount --bind "$1" /etc/resolv.conf && mount --bind "$2" /etc/hosts && exec "$3" --require "$4" "$5" plan https://site.example/ --brand "$6" --out "$7"';
+  const r = spawnSync("unshare", ["-rmn", "sh", "-c", script, "sh", resolv, hosts, process.execPath, start, path.join(root, "bin", "launch-film.js"), kit, path.join(dir, "film")], { encoding: "utf8", timeout: 90_000, env });
+  // The site's name was found at once; the page could not be fetched, as
+  // the namespaces have no network.
+  assert.equal(r.status, 1, r.stderr);
+  assert.doesNotMatch(r.stderr, /could not be looked up/);
+  const lines = (fs.existsSync(asked) ? fs.readFileSync(asked, "utf8") : "").trim().split("\n");
+  assert.equal(lines.length, 1, lines.join("\n"));
+  const [host, found, ms] = lines[0].split(" ");
+  assert.deepEqual([host, found], ["site.example", "93.184.216.34"]);
+  assert.ok(Number(ms) < 1_000, `the site's name was found in ${ms} ms`);
+});
