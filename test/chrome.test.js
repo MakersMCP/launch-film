@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require("child_process");
 const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath } = require("../src/chrome");
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere } = require("./tmp");
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -31,7 +31,7 @@ test("Chrome keeps its sandbox unless launch-film runs as root", () => {
 });
 
 // What Chrome says of itself on chrome://sandbox, for both browsers.
-test("Chrome says it is sandboxed, in the browser that renders and in the one that reads a site", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "chrome://sandbox is Linux's") || (root && "Chrome's sandbox does not start as root") }, async () => {
+test("Chrome says it is sandboxed, in the browser that renders and in the one that reads a site", { skip: ((!findChrome() && "Chrome not found") || (process.platform !== "linux" && "chrome://sandbox is Linux's") || (root && "Chrome's sandbox does not start as root")) || noChromeHere }, async () => {
   for (const network of [false, true]) {
     const browser = await launch({ W: 800, H: 600, network });
     try {
@@ -55,7 +55,7 @@ test("Chrome says it is sandboxed, in the browser that renders and in the one th
 // SIGTRAP elsewhere), and the run said no more than "Chrome was stopped by
 // SIGABRT". Chrome says why on its stderr, which Node can read only after
 // it has told of the exit.
-test("a Chrome that cannot start its sandbox is told of as that, with what to do", { skip: process.platform === "win32" && "the stand-in Chrome is a shell script" }, async () => {
+test("a Chrome that cannot start its sandbox is told of as that, with what to do", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || noChromeHere }, async () => {
   const lines = {
     ABRT: "[14:14:1110/174151.699093:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:242] Zygote process exited prematurely with exit code 82 (setuid sandbox: failed to move to new namespaces)",
     TRAP: "[22:22:1110/180000.000000:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:132] No usable sandbox! If you are running on Ubuntu 23.10+ or another Linux distro that has disabled unprivileged user namespaces with AppArmor, see https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md.",
@@ -84,7 +84,7 @@ test("a Chrome that cannot start its sandbox is told of as that, with what to do
 // offline: a script in a page could read the machine's files and send them
 // out. Now a page gets the files of its own folder, served by launch-film,
 // and nothing else.
-test("a clip's page gets its own files and nothing else: no file of the machine's, no address and no UDP", { skip: !findChrome() && "Chrome not found" }, async () => {
+test("a clip's page gets its own files and nothing else: no file of the machine's, no address and no UDP", { skip: (!findChrome() && "Chrome not found") || noChromeHere }, async (t) => {
   const dir = tmp();
   const secret = path.join(tmp(), "secret.txt");
   fs.writeFileSync(secret, "a file no page may read");
@@ -95,7 +95,11 @@ test("a clip's page gets its own files and nothing else: no file of the machine'
     res.end("an address no page may reach");
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  // Closed whatever becomes of the test, as one left open keeps the file's
+  // process from ending.
+  t.after(() => server.close());
   const udp = dgram.createSocket("udp4");
+  t.after(() => udp.close());
   let packets = 0;
   udp.on("message", () => packets++);
   await new Promise((resolve) => udp.bind(0, "127.0.0.1", resolve));
@@ -122,8 +126,6 @@ test("a clip's page gets its own files and nothing else: no file of the machine'
     assert.deepEqual(asked, []);
   } finally {
     browser.close();
-    server.close();
-    udp.close();
   }
 });
 
@@ -146,7 +148,7 @@ function stillPixels(png) {
 // The logo close draws its sheen through a CSS mask of the logo, which
 // Chrome asks for as a file of the page's own: one it may not have is no
 // mask, and nothing is drawn.
-test("a page's CSS mask of its own picture is drawn", { skip: (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") }, async () => {
+test("a page's CSS mask of its own picture is drawn", { skip: ((!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found")) || noChromeHere }, async () => {
   const dir = tmp();
   // A mask whose left half is clear and right half solid.
   const data = Buffer.alloc(40 * 20 * 4);
@@ -162,7 +164,7 @@ test("a page's CSS mask of its own picture is drawn", { skip: (!findChrome() && 
 // Pages are served at addresses of their own: two pages with a file of one
 // name, as each still's mark.png, each show their own, not the first one's
 // from Chrome's cache.
-test("two pages with a file of the same name each show their own", { skip: (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") }, async () => {
+test("two pages with a file of the same name each show their own", { skip: ((!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found")) || noChromeHere }, async () => {
   const dir = tmp();
   const colours = { red: [255, 0, 0], blue: [0, 0, 255] };
   const pages = [];
@@ -181,7 +183,7 @@ test("two pages with a file of the same name each show their own", { skip: (!fin
 // what Chrome takes in a message got no answer, and from then on Chrome
 // answered nothing: the page waited out its 30 s load and the run said the
 // machine was too busy.
-test("a page file larger than Chrome takes in one go fails the page at once, by name", { skip: !findChrome() && "Chrome not found" }, async () => {
+test("a page file larger than Chrome takes in one go fails the page at once, by name", { skip: (!findChrome() && "Chrome not found") || noChromeHere }, async () => {
   const { PAGE_FILE_MAX } = require("../src/chrome");
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "index.html"), '<!doctype html><html><body><img src="pic.png"></body></html>');
@@ -204,7 +206,7 @@ test("a page file larger than Chrome takes in one go fails the page at once, by 
 // The system ends Chrome's page process when memory runs out, as a container
 // of 2 GB did with two clips at once. The page then answers nothing more, and
 // the clip failed after 60 s as one on a machine too busy.
-test("a page whose process the system ends part way through a clip fails at once, as Chrome short of memory", { skip: (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || (process.platform !== "linux" && "/proc tells which processes are Chrome's pages"), timeout: 120_000 }, async () => {
+test("a page whose process the system ends part way through a clip fails at once, as Chrome short of memory", { skip: ((!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || (process.platform !== "linux" && "/proc tells which processes are Chrome's pages")) || noChromeHere, timeout: 120_000 }, async () => {
   const { renderPage } = require("../src/chrome");
   // The page processes below this one, as Chrome runs them.
   const pages = () => {
@@ -304,7 +306,7 @@ test("a Chrome that never answers is ended with its profile, so doctor and a pla
     const temp = tmp();
     const started = Date.now();
     const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), ...args], {
-      stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LAUNCH_FILM_CHROME: chrome, MUTE_PID: pidFile, TMPDIR: temp, NODE_OPTIONS: `--require ${stub}` } });
+      stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LAUNCH_FILM_CHROME: chrome, MUTE_PID: pidFile, TMPDIR: temp, NODE_OPTIONS: preload(stub) } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -388,7 +390,7 @@ test("every Chrome launch-film starts on Linux gets a session bus that leads now
   fs.writeFileSync(chrome, `#!/bin/sh
 bus=\${DBUS_SESSION_BUS_ADDRESS#unix:path=}
 { echo "$DBUS_SESSION_BUS_ADDRESS"; [ -e "$bus" ] && echo there || echo nothing; echo "display \${DISPLAY-unset} \${WAYLAND_SOCKET-unset}"; echo "$WAYLAND_DISPLAY"; [ -e "$WAYLAND_DISPLAY" ] && echo there || echo nothing
-  echo "\${PATH%%:*}"; env -u WAYLAND_SOCKET python3 -c '${WAYLAND_CLIENT}' 2>/dev/null || echo "no client"; } > '${seen}'
+  echo "\${PATH%%:*}"; env -u WAYLAND_SOCKET python3 -c '${WAYLAND_CLIENT}' 2>/dev/null || echo "no client"; } > ${sh(seen)}
 exit 3
 `, { mode: 0o755 });
   try {
@@ -451,7 +453,7 @@ exit 21
   assert.equal(r.stdout, "Chrome stopped (exit 21): [3576670:3576670:1111/085054.000001:ERROR:chrome/browser/ui/startup.cc:12] Cannot open the profile\n", r.stderr);
 });
 
-test("a page file Chrome refuses fails the page at once, with Chrome's words", { skip: process.platform === "win32" && "the stand-in Chrome is a script" }, async () => {
+test("a page file Chrome refuses fails the page at once, with Chrome's words", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || noChromeHere }, async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "index.html"), "<!doctype html><html><body></body></html>");
   const saved = process.env.LAUNCH_FILM_CHROME;
@@ -562,7 +564,7 @@ cp.spawnSync = (file, args, opts = {}) => {
   fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ look: "launch", clips: [{ kind: "scene", seconds: 3, scene: { type: "headline", title: "A title" } }] }));
   const temp = tmp();
   const r = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "render", path.join(dir, "film.json")],
-    { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: chrome, NODE_OPTIONS: `--require ${stub}` } });
+    { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: chrome, NODE_OPTIONS: preload(stub) } });
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stderr, "launch-film could not run its stand-ins for xdg-open: they did not answer within two minutes, most often because the machine is too busy. Run it again once it is less busy.\n");
   assert.equal(fs.readFileSync(asked, "utf8"), "120000");
@@ -578,7 +580,7 @@ test("no Chrome starts where the stand-ins for xdg-open and the like cannot be r
   // A Chrome of the test's own, so the one this machine may not have is not needed.
   const chrome = path.join(tmp(), "chrome");
   fs.writeFileSync(chrome, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  const inside = (...args) => spawnSync("unshare", ["-rm", "sh", "-c", `mount -t tmpfs -o noexec,size=1m none '${mount}' && exec "$@"`, "sh", process.execPath, ...args],
+  const inside = (...args) => spawnSync("unshare", ["-rm", "sh", "-c", `mount -t tmpfs -o noexec,size=1m none ${sh(mount)} && exec "$@"`, "sh", process.execPath, ...args],
     { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: mount, LAUNCH_FILM_CHROME: chrome } });
   const r = inside("-e", `require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).launch({ W: 320, H: 240 }).then(() => console.log("started"), (err) => console.log(err.message))`);
   assert.match(r.stdout, said, r.stdout + r.stderr);

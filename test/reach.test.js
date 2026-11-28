@@ -20,9 +20,9 @@ const { UNRESOLVED } = require("../src/address");
 const { readWords, fromChrome } = require("../src/words");
 const web = require("../src/web");
 const dialLib = require("../src/dial");
-const { tmp, sh } = require("./tmp");
+const { tmp, sh, noChromeHere } = require("./tmp");
 
-const noChrome = !findChrome() && "Chrome not found";
+const noChrome = (!findChrome() && "Chrome not found") || noChromeHere;
 const HTML = { "content-type": "text/html; charset=utf-8" };
 // What a page builds in the browser, so its HTML alone has too few headings
 // and it is read in Chrome as well.

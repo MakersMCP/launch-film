@@ -10,7 +10,7 @@ const { spawn } = require("child_process");
 const { findChrome, chromeArgs, opened, OPENERS } = require("../src/chrome");
 const { runEasybrandkit } = require("../src/brand");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, sh, noChromeHere } = require("./tmp");
 const { noBus, privateBus } = require("./bus");
 
 const PAGE = `<!doctype html><html lang="en-US"><head>
@@ -50,7 +50,7 @@ test("entities are decoded", () => {
 // were taken for the page's: "This site can't be reached". Here the address
 // is one of the site's own, which the run's rule lets Chrome open, and
 // whose server closes the connection at once.
-test("a page that leads Chrome to its error page keeps the words its HTML holds", { skip: !findChrome() && "Chrome not found" }, async () => {
+test("a page that leads Chrome to its error page keeps the words its HTML holds", { skip: (!findChrome() && "Chrome not found") || noChromeHere }, async () => {
   const server = http.createServer((req, res) => {
     if (req.url === "/dead") return req.socket.destroy();
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -101,7 +101,7 @@ test("the browser that reads a site's words is not let read files", () => {
 
 // A page that went on to an address that is no web page's shows words that
 // are not the page's: none, for about:blank.
-test("a page that goes on to an address that is not a web page's is not read in Chrome", { skip: !findChrome() && "Chrome not found" }, async () => {
+test("a page that goes on to an address that is not a web page's is not read in Chrome", { skip: (!findChrome() && "Chrome not found") || noChromeHere }, async () => {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(`<!doctype html><html lang="en"><title>Acme Notes</title><p>Write once and find it anywhere.</p><script>location.href = "about:blank";</script>`);
@@ -126,11 +126,11 @@ test("a page that goes on to an address that is not a web page's is not read in 
 function recorders() {
   const dir = tmp();
   const log = path.join(dir, "log");
-  for (const name of OPENERS) fs.writeFileSync(path.join(dir, name), `#!/bin/sh\nprintf '%s %s\\n' "$0" "$*" >> '${log}'\n`, { mode: 0o755 });
+  for (const name of OPENERS) fs.writeFileSync(path.join(dir, name), `#!/bin/sh\nprintf '%s %s\\n' "$0" "$*" >> ${sh(log)}\n`, { mode: 0o755 });
   return { dir, said: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "") };
 }
 
-test("a page that goes to a mailto: address as it loads, or opens one in a window, starts no program, and a plan says the page tried", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the stand-ins are Linux's"), timeout: 180_000 }, async () => {
+test("a page that goes to a mailto: address as it loads, or opens one in a window, starts no program, and a plan says the page tried", { skip: ((!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the stand-ins are Linux's")) || noChromeHere, timeout: 180_000 }, async () => {
   const rec = recorders();
   const saved = process.env.PATH;
   process.env.PATH = `${rec.dir}${path.delimiter}${saved}`;
@@ -222,7 +222,7 @@ test("a page that makes Chrome save a file saves none, by readWords or by a plan
 // A page can ask for as many such addresses as it likes, each as long as it
 // likes, and a plan noted every one, whole, in memory, in the stand-ins' note
 // and in its output: hundreds of lines and tens of MB.
-test("a plan notes the first five addresses a page asked for, each cut short, and how many more times it asked", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the stand-ins are Linux's"), timeout: 180_000 }, async () => {
+test("a plan notes the first five addresses a page asked for, each cut short, and how many more times it asked", { skip: ((!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the stand-ins are Linux's")) || noChromeHere, timeout: 180_000 }, async () => {
   const rec = recorders();
   const saved = process.env.PATH;
   process.env.PATH = `${rec.dir}${path.delimiter}${saved}`;

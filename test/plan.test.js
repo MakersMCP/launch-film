@@ -190,12 +190,17 @@ test("a track's path that leads to something other than a file is refused as wha
   assert.equal(spawnSync("mkfifo", [path.join(dir, "pipe.wav")]).status, 0);
   assert.deepEqual(await refusal("pipe.wav"), [`"music" "pipe.wav" is a pipe, not a file: ${instead}`]);
   assert.deepEqual(await refusal("/dev/null"), [`"music" "/dev/null" is a device, not a file: ${instead}`]);
-  const server = net.createServer().listen(path.join(dir, "s.wav"));
-  await once(server, "listening");
-  try {
-    assert.deepEqual(await refusal("s.wav"), [`"music" "s.wav" is a socket, not a file: ${instead}`]);
-  } finally {
-    server.close();
+  // A socket's path may take 107 bytes at most: under a TMPDIR that leaves
+  // no room for one, there is no socket to give.
+  const socket = path.join(dir, "s.wav");
+  if (Buffer.byteLength(socket) <= 107) {
+    const server = net.createServer().listen(socket);
+    await once(server, "listening");
+    try {
+      assert.deepEqual(await refusal("s.wav"), [`"music" "s.wav" is a socket, not a file: ${instead}`]);
+    } finally {
+      server.close();
+    }
   }
   // A link whose track is gone, also at the end of a chain of links, and a
   // circle of links.
@@ -579,7 +584,8 @@ test("the musicfit command for an earlier fit whose track is not found runs in a
     assert.ok(!refusal.includes("\n"), refusal);
     const shown = name.replace("\n", "\\n");
     assert.ok(refusal.includes(`That track is musicfit's earlier fit of ${shown}, so fit ${shown} again: `), refusal);
-    const command = /: (npx musicfit@latest .* --out \S+), /.exec(refusal);
+    // The folder as one shell word, quoted where its path holds a space.
+    const command = /: (npx musicfit@latest .* --out (?:'[^']*'|\\'|[^\s'\\])+), /.exec(refusal);
     assert.ok(command, refusal);
     const here = tmp();
     const r = spawnSync("sh", ["-c", command[1]], { cwd: here, encoding: "utf8", env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
@@ -622,7 +628,7 @@ test("with LAUNCH_FILM_CONFINE set, the command for an earlier fit names no trac
   wav(elsewhere, 8);
   const commandFor = async (track) => {
     fs.writeFileSync(path.join(music, "cues.json"), JSON.stringify({ musicfit: "0.2.1", track, file: "fitted.wav", fps: 25 }));
-    return /: npx musicfit@latest (\S+) --length/.exec((await checkMusic(load("music/fitted.wav"))).problems[0])[1];
+    return /: npx musicfit@latest ((?:'[^']*'|\\'|[^\s'\\])+) --length/.exec((await checkMusic(load("music/fitted.wav"))).problems[0])[1];
   };
   const climbs = path.relative(music, elsewhere);
   const saved = process.env.LAUNCH_FILM_CONFINE;

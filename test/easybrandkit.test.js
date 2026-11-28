@@ -6,7 +6,7 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { easybrandkitCommands, runEasybrandkit } = require("../src/brand");
 
-const { tmp, tooLongForChrome, shortTmp } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, noChromeHere } = require("./tmp");
 
 // Runs fn with PATH set to dir alone and LAUNCH_FILM_EASYBRANDKIT unset.
 async function withPath(dir, fn) {
@@ -52,7 +52,7 @@ test("the easybrandkit to run: a script path, a command, one on PATH, else npm a
   });
 });
 
-test("when npx cannot fetch easybrandkit from npm, it is fetched from GitHub", { skip: noShell }, async () => {
+test("when npx cannot fetch easybrandkit from npm, it is fetched from GitHub", { skip: (noShell) || noChromeHere }, async () => {
   await withFakeNpx({ "easybrandkit@0.4.3": NOT_ON_NPM, "github:MakersMCP/easybrandkit#v0.4.3": WRITES_KIT }, async (dir, asked) => {
     assert.equal(await runEasybrandkit("https://example.com", path.join(dir, "out")), path.join(dir, "out", "brand.json"));
     assert.deepEqual(asked(), ["easybrandkit@0.4.3", "github:MakersMCP/easybrandkit#v0.4.3"]);
@@ -62,7 +62,7 @@ test("when npx cannot fetch easybrandkit from npm, it is fetched from GitHub", {
   });
 });
 
-test("an easybrandkit that ran and failed is not run again", { skip: noShell }, async () => {
+test("an easybrandkit that ran and failed is not run again", { skip: (noShell) || noChromeHere }, async () => {
   await withFakeNpx({ "easybrandkit@0.4.3": CANNOT_OPEN, "github:MakersMCP/easybrandkit#v0.4.3": WRITES_KIT }, async (dir, asked) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), /easybrandkit failed \(exit 1\).*Could not open https:\/\/example\.com/);
     assert.deepEqual(asked(), ["easybrandkit@0.4.3"]);
@@ -72,7 +72,7 @@ test("an easybrandkit that ran and failed is not run again", { skip: noShell }, 
 // npx prints npm's notice that a newer npm is out as it ends, the first
 // time it runs in a new npm home, after what easybrandkit said. All of it
 // goes to stderr here, so that the lines come in the order they are written.
-test("npm's notices and warnings are not given as the reason easybrandkit failed", { skip: noShell }, async () => {
+test("npm's notices and warnings are not given as the reason easybrandkit failed", { skip: (noShell) || noChromeHere }, async () => {
   const notice = ["npm notice", "npm notice New major version of npm available! 10.9.9 -> 12.2.2", "npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.2",
     "npm notice To update run: npm install -g npm@12.2.2", "npm notice"].map((line) => `echo "${line}" >&2`).join("; ");
   const fails = `echo "npm warn exec The following package was not found and will be installed: easybrandkit@0.4.3" >&2; echo "Opening $3..." >&2; ` +
@@ -83,7 +83,7 @@ test("npm's notices and warnings are not given as the reason easybrandkit failed
   });
 });
 
-test("a bot check says what to do instead", async () => {
+test("a bot check says what to do instead", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(fake, 'process.stderr.write("https://example.com answered with a bot check, so no kit was saved.\\n"); process.exit(1);');
@@ -93,7 +93,7 @@ test("a bot check says what to do instead", async () => {
 // The site an App Store listing names is no address the user gave: it is
 // handed to easybrandkit with the listing's address, so easybrandkit holds
 // it to its rule for a page it chose (store.js).
-test("a site another page named is handed to easybrandkit with --named-by and that page's address, and any other alone", async () => {
+test("a site another page named is handed to easybrandkit with --named-by and that page's address, and any other alone", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
   const saw = path.join(dir, "argv.json");
@@ -106,7 +106,7 @@ const out = process.argv[process.argv.indexOf("--out") + 1]; fs.mkdirSync(out, {
   assert.deepEqual(JSON.parse(fs.readFileSync(saw, "utf8")), ["https://acme-notes.example/", "--out", path.join(dir, "given")]);
 });
 
-test("an easybrandkit that writes brand.json resolves its path", async () => {
+test("an easybrandkit that writes brand.json resolves its path", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(fake, 'const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1]; fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + "/brand.json", "{}");');
@@ -121,7 +121,7 @@ test("an easybrandkit that writes brand.json resolves its path", async () => {
 // the setting it was handed; LAUNCH_FILM_TEST_EASYBRANDKIT names the script
 // of an easybrandkit 0.4.3 to run as well, which refuses before it starts a
 // browser.
-test("easybrandkit is handed MAKERSMCP_REFUSE_ADDRESSES as launch-film was given it, and refuses an address it names, the one given included", async () => {
+test("easybrandkit is handed MAKERSMCP_REFUSE_ADDRESSES as launch-film was given it, and refuses an address it names, the one given included", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const standIn = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(standIn, `const fs = require("fs");
@@ -185,7 +185,7 @@ test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node
   assert.deepEqual(commandsOnWindows(dir), [[process.execPath, script]]);
 });
 
-test("an easybrandkit Node refuses to start is told of with what to do", () => {
+test("an easybrandkit Node refuses to start is told of with what to do", { skip: noChromeHere }, () => {
   // Node throws for a .cmd file on Windows, where a missing command is an event.
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
   const r = spawnSync(process.execPath, ["-e", `require("child_process").spawn = () => { throw Object.assign(new Error("spawn EINVAL"), { code: "EINVAL" }); };
@@ -230,7 +230,7 @@ test("a temp folder too long for Chrome's socket is not given", { skip: process.
 // easybrandkit starts a Chrome of its own with its own environment, so
 // the stand-ins that keep a page from starting a program (chrome.js) reach
 // that Chrome through easybrandkit's PATH, the rest of PATH as it was.
-test("easybrandkit runs with the stand-ins for xdg-open and the like first on its PATH, on Linux", { skip: process.platform !== "linux" && "the stand-ins are Linux's" }, async () => {
+test("easybrandkit runs with the stand-ins for xdg-open and the like first on its PATH, on Linux", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
   const saw = path.join(dir, "path");
@@ -355,7 +355,7 @@ fs.writeFileSync(path.join(out, "brand.json"), "{}");`);
 // easybrandkit 0.4.1 and 0.4.2 stop at --named-by, the option launch-film
 // hands the site an App Store listing names with, before their usage text,
 // whose last lines name nothing.
-test("an easybrandkit older than 0.4.3 that refuses --named-by is named as one, and the same failure of any other run in easybrandkit's last words", async () => {
+test("an easybrandkit older than 0.4.3 that refuses --named-by is named as one, and the same failure of any other run in easybrandkit's last words", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const old = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(old, `if (process.argv.includes("--named-by")) {

@@ -14,11 +14,11 @@ const { makeStills, parseTargets, galleryClips, TARGETS } = require("../src/stil
 const motion = require("../src/motion");
 const { readBrand } = require("../src/brand");
 const { planFilm } = require("../src/plan");
-const { tmp, bigPicture } = require("./tmp");
+const { tmp, bigPicture, preload, noChromeHere } = require("./tmp");
 const { windowPart, stillPictures } = require("../src/stills");
 const { stillHtml } = require("../src/motion");
 
-const skip = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : false;
+const skip = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : noChromeHere;
 const noShell = process.platform === "win32" ? "the stand-in ffmpeg is a shell script" : skip;
 const fixture = path.join(__dirname, "fixtures", "acme");
 const fonts = { css: "", head: "Inter", body: "Inter", label: "JetBrains Mono", weight: { head: 700, body: 500 } };
@@ -196,7 +196,7 @@ fs.writeFileSync = (file, ...rest) => {
   return real(file, ...rest);
 };
 `);
-  const r = stills([filmFile, "--for", "og"], { NODE_OPTIONS: `--require ${stub}` });
+  const r = stills([filmFile, "--for", "og"], { NODE_OPTIONS: preload(stub) });
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stderr.split("\n").slice(-3, -1).join("\n"), `launch-film: making the new ${path.join(dir, "stills", "og.png")}: no space left on device (ENOSPC)\nlaunch-film: ${path.join(dir, "stills")} was not made.`);
 });

@@ -13,7 +13,7 @@ const { detectCuts, givenCuts, saveFrames } = require("../src/frames");
 const draw = require("../src/draw");
 
 const skip = !available() ? "ffmpeg not found" : false;
-const { tmp } = require("./tmp");
+const { tmp, preload, sh } = require("./tmp");
 const status = (r, name) => (r.checks.find((c) => c.name === name) || {}).status;
 const root = path.join(__dirname, "..");
 
@@ -271,7 +271,7 @@ test("the sound is read for its peaks first, then measured at 48 kHz on every ff
   const dir = tmp();
   const file = await film(dir);
   const log = path.join(dir, "args.log");
-  const r = cli(["check", file, "--out", path.join(dir, "c")], { LAUNCH_FILM_FFMPEG: standIn(tmp(), `case "$*" in *ebur128*) echo "$*" >> '${log}';; esac`) });
+  const r = cli(["check", file, "--out", path.join(dir, "c")], { LAUNCH_FILM_FFMPEG: standIn(tmp(), `case "$*" in *ebur128*) echo "$*" >> ${sh(log)};; esac`) });
   assert.equal(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(log, "utf8"), /-af astats=[^,]*Peak_level[^,]*,aresample=48000,ebur128=/);
 });
@@ -365,7 +365,7 @@ const now = Date.now;
 let calls = 0;
 Date.now = () => now() + (++calls > 200 ? 11000 : 0);
 `);
-  const r = cli(["check", file], { NODE_OPTIONS: `--require ${stub}` });
+  const r = cli(["check", file], { NODE_OPTIONS: preload(stub) });
   assert.equal(r.status, 1);
   const folder = path.join(dir, "check");
   assert.equal(r.stderr, `launch-film: could not put the new files in ${folder}: ${lock} was left by a launch-film run that is gone and cannot be moved aside (EPERM). Remove it and run again. ${folder} is as it was.\n`);

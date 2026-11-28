@@ -92,6 +92,11 @@ function stillRunning() {
 // $, a backtick or a space in the temp folder's path is taken as it is.
 const sh = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
 
+// A file for NODE_OPTIONS to load first, as Node reads that variable: in
+// double quotes, with a " or a \ in it escaped, so that a space in the temp
+// folder's path does not part it.
+const preload = (file) => `--require "${String(file).replace(/["\\]/g, "\\$&")}"`;
+
 // A new folder for a test.
 const tmp = (prefix = "t-") => fs.mkdtempSync(path.join(root, prefix));
 
@@ -105,6 +110,20 @@ const below = Buffer.byteLength(sample) - Buffer.byteLength(os.tmpdir());
 const tooLongForChrome = process.platform === "linux" && !socketFits(sample) &&
   `launch-film cannot start Chrome from the tests' temp folders in ${root}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
   `a socket's path may have: run the tests with a TMPDIR whose path takes at most ${SOCKET_ROOM - below} bytes (this one takes ${Buffer.byteLength(os.tmpdir())}, and a letter outside ASCII takes two or more)`;
+
+// Why launch-film starts no Chrome from the temp folder the tests run in,
+// in its own words, or false where it does: on Linux it starts none from a
+// temp folder whose path holds a ":", which PATH would read as the end of
+// its stand-ins' folder, or is too long for the socket Chrome makes there
+// (chrome.js). A test that has launch-film start Chrome from that folder, in
+// its own process or in a command it runs, is skipped for it, as one that
+// starts it from a folder of tmp() is for tooLongForChrome.
+const here = os.tmpdir();
+const noChromeHere = process.platform === "linux" && (here.includes(path.delimiter)
+  ? `launch-film cannot put its stand-ins for xdg-open, which keep a page from starting a program of the machine's, first on Chrome's PATH from the temp folder ${here}, ` +
+    `as PATH reads the "${path.delimiter}" in its path as the end of a folder: run the tests with a TMPDIR whose path has no "${path.delimiter}"`
+  : !socketFits(here) && `launch-film cannot start Chrome from the temp folder ${here}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
+    `a socket's path may have: run the tests with a TMPDIR whose path takes at most ${SOCKET_ROOM} bytes (this one takes ${Buffer.byteLength(here)}, and a letter outside ASCII takes two or more)`);
 
 // A pid a test may signal: a whole number above 0. Given 0 or a negative
 // number, process.kill signals a whole process group, the one the tests run
@@ -261,4 +280,4 @@ function noisePicture(dir, name, W, H, { alpha = false } = {}) {
   return file;
 }
 
-module.exports = { tmp, root, tooLongForChrome, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh };
+module.exports = { tmp, root, tooLongForChrome, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere };

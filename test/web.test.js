@@ -19,7 +19,7 @@ const dialLib = require("../src/dial");
 const { readWords } = require("../src/words");
 const { loadFont } = require("../src/fonts");
 const { storeBrand, appStoreListing } = require("../src/store");
-const { tmp } = require("./tmp");
+const { tmp, preload, noChromeHere } = require("./tmp");
 
 const root = path.join(__dirname, "..");
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -461,7 +461,7 @@ test("a MAKERSMCP_REFUSE_ADDRESSES that does not parse, or network interfaces th
   // whose RestrictAddressFamilies leaves out AF_NETLINK.
   const stub = path.join(dir, "no-interfaces.js");
   fs.writeFileSync(stub, 'require("os").networkInterfaces = () => { throw Object.assign(new Error("A system error occurred: uv_interface_addresses returned Unknown system error 97"), { errno: 97, code: "ERR_SYSTEM_ERROR" }); };\n');
-  const r = run(["plan", "acme-notes.example", "--out", out], { NODE_OPTIONS: `--require ${stub}` });
+  const r = run(["plan", "acme-notes.example", "--out", out], { NODE_OPTIONS: preload(stub) });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /^launch-film: this machine's network interfaces could not be read: .+\. Without them launch-film cannot tell this machine's own addresses from those on the public internet, so it opens none: run it where the system lets a program read them; on Linux, a service needs AF_NETLINK among its RestrictAddressFamilies\n$/);
   assert.ok(!fs.existsSync(out));
@@ -474,7 +474,7 @@ test("a MAKERSMCP_REFUSE_ADDRESSES that does not parse, or network interfaces th
 
 // A plan given its kit with --brand reads the page the kit names, and that
 // page is not the address given unless the plan is given it.
-test("a plan reads the page of a kit it is given only where the run's rule lets it: given the kit's own address it is read, and given another site the page is refused and named, the folder as it was", async (t) => {
+test("a plan reads the page of a kit it is given only where the run's rule lets it: given the kit's own address it is read, and given another site the page is refused and named, the folder as it was", { skip: noChromeHere }, async (t) => {
   const site = await server(t, { "/": [200, HTML, PAGE] });
   const kit = path.join(tmp(), "kit");
   fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
@@ -586,7 +586,7 @@ test("the maker's site an App Store listing names is kept only when it is an htt
 // neither an address MAKERSMCP_REFUSE_ADDRESSES names nor a name whose
 // answers mix: a plan, stills and the one-go command judge the address given
 // themselves before easybrandkit is started, as they judge a listing's site.
-test("a plan, stills and the one-go command refuse an address given that the run's rule refuses before easybrandkit starts, whatever easybrandkit judges, and point to --brand", { timeout: 120_000 }, async (t) => {
+test("a plan, stills and the one-go command refuse an address given that the run's rule refuses before easybrandkit starts, whatever easybrandkit judges, and point to --brand", { skip: noChromeHere, timeout: 120_000 }, async (t) => {
   const site = await server(t, { "/": [200, HTML, PAGE] });
   const dir = tmp();
   const started = path.join(dir, "started");
@@ -622,7 +622,7 @@ dns.promises.lookup = async (host, options) => (host === "mixed.lf.test" ? [{ ad
     assert.ok(!fs.existsSync(started), `easybrandkit was started: ${args.join(" ")}`);
   }
   const mixed = `http://mixed.lf.test:${site.address().port}/`;
-  const r = await run(["plan", mixed], { NODE_OPTIONS: `--require ${lookups}` });
+  const r = await run(["plan", mixed], { NODE_OPTIONS: preload(lookups) });
   assert.equal(r.code, 1, r.said);
   assert.ok(r.said.includes(refusal(mixed, "is on a host whose name answers with an address on the public internet, 93.184.216.34, and with one that is not, 127.0.0.1")), r.said);
   assert.ok(!fs.existsSync(started), "easybrandkit was started for a name whose answers mix");

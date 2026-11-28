@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { tmp, tooLongForChrome, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere } = require("./tmp");
 const { available, FFMPEG } = require("../src/ffmpeg");
 
 const root = path.join(__dirname, "..");
@@ -145,7 +145,7 @@ test("a plan given another kit and a words.json that is not there, or a kit with
 // plan without --brand into such a folder is refused as that before it looks
 // at any program or starts easybrandkit: here the Chrome and the ffmpeg it
 // is given are not there, and the stand-in easybrandkit notes that it ran.
-test("a plan, the one-go command and stills of an address into a folder whose brand/ holds files and no kit are refused before any program is looked at", () => {
+test("a plan, the one-go command and stills of an address into a folder whose brand/ holds files and no kit are refused before any program is looked at", { skip: noChromeHere }, () => {
   const ran = path.join(tmp(), "ran");
   const kit = path.join(tmp(), "easybrandkit.js");
   fs.writeFileSync(kit, `require("fs").writeFileSync(${JSON.stringify(ran)}, ""); process.stderr.write("easybrandkit: it ran\\n"); process.exit(1);`);
@@ -174,7 +174,7 @@ test("a plan, the one-go command and stills of an address into a folder whose br
   }
 });
 
-test("a plan whose easybrandkit fails leaves the folder's kit as it was", () => {
+test("a plan whose easybrandkit fails leaves the folder's kit as it was", { skip: noChromeHere }, () => {
   planFails(["--easybrandkit", failingEasybrandkit(tmp())], /easybrandkit failed \(exit 1\): easybrandkit: Could not open the page/);
 });
 
@@ -231,7 +231,7 @@ test("a plan makes the folder's brand/ of plain files, however the kit it was gi
   assert.equal(fs.readdirSync(shared).length, 2);
 });
 
-test("easybrandkit's own words about the folder it was given name it as the user knows it", () => {
+test("easybrandkit's own words about the folder it was given name it as the user knows it", { skip: noChromeHere }, () => {
   // The run gives it its copy of brand/; the folder it speaks of is the
   // user's own, not a new one.
   const dir = filmFolder();
@@ -242,7 +242,7 @@ test("easybrandkit's own words about the folder it was given name it as the user
   assert.equal(r.stderr.split("\n").slice(-3, -1).join("\n"), `launch-film: easybrandkit failed (exit 1): easybrandkit: ${path.join(dir, "brand")} is not empty and holds no earlier brand kit. Pick another folder with --out.\nlaunch-film: ${dir} is as it was.`);
 });
 
-test("a plan that ends well keeps the files of the user's in the folder's kit", () => {
+test("a plan that ends well keeps the files of the user's in the folder's kit", { skip: noChromeHere }, () => {
   // easybrandkit makes its kit again where one is and leaves the other
   // files: it is given the run's copy of the folder's brand/.
   const dir = filmFolder();
@@ -260,7 +260,7 @@ test("a kit that cannot be copied is named, with the new folder and the reason",
   planFails(["--brand", kit, "--words", path.join(fixture, "words.json")], new RegExp(`^launch-film: copying the brand kit ${escape(kit)} to the new .*/brand: permission denied \\(EACCES\\)\\n`));
 });
 
-test("a plan given a kit that cannot be read leaves the folder's kit as it was", () => {
+test("a plan given a kit that cannot be read leaves the folder's kit as it was", { skip: noChromeHere }, () => {
   planFails(["--brand", otherKit("{ this is not JSON")], /JSON/);
   // A brand.json that holds no object ended the plan in Node's own words, or
   // was planned as a brand with nothing in it.
@@ -281,7 +281,7 @@ async function closedPort() {
   return port;
 }
 for (const where of ["offline", "at an address that does not answer"]) {
-  test(`a plan given a kit and no words that cannot read the page ${where} is refused by name and leaves the folder as it was`, { skip: where === "offline" && !offline && "unshare cannot make a network namespace here" }, async () => {
+  test(`a plan given a kit and no words that cannot read the page ${where} is refused by name and leaves the folder as it was`, { skip: (where === "offline" && !offline && "unshare cannot make a network namespace here") || noChromeHere }, async () => {
     const dir = filmFolder();
     const before = snap(dir);
     let url = "https://acme-notes.example/";
@@ -307,7 +307,7 @@ for (const where of ["offline", "at an address that does not answer"]) {
 // script in it, gives that same file as the site's address. Chrome opened it
 // as a page, with the files of the machine in reach, and the script read one
 // into words.json.
-test("a plan refuses a kit whose address is a file of the machine's, before anything opens it", () => {
+test("a plan refuses a kit whose address is a file of the machine's, before anything opens it", { skip: noChromeHere }, () => {
   const secret = path.join(tmp(), "secret.txt");
   fs.writeFileSync(secret, "a file no page may read");
   const kit = path.join(tmp(), "kit");
@@ -339,7 +339,7 @@ test("a plan refuses a kit whose address is a file of the machine's, before anyt
 // Where launch-film runs for others, LAUNCH_FILM_CONFINE keeps a film.json
 // and a brand.json to the files in their own folders. A name made to slip
 // past a check of its length drew a file of the machine's into the film.
-test("with LAUNCH_FILM_CONFINE set, a render, stills and a plan refuse a file named outside its folder before anything renders", () => {
+test("with LAUNCH_FILM_CONFINE set, a render, stills and a plan refuse a file named outside its folder before anything renders", { skip: noChromeHere }, () => {
   const dir = filmFolder();
   const elsewhere = path.join(tmp(), "private.png");
   fs.copyFileSync(path.join(fixture, "screenshot-1.png"), elsewhere);
@@ -371,7 +371,7 @@ test("with LAUNCH_FILM_CONFINE set, a render, stills and a plan refuse a file na
 // A plan copies the kit as plain files, every link followed: a link in the
 // kit to a file outside it made that file the film's logo, in brand/ and in
 // film.json, which a confined render then took as the kit's own.
-test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads out of it, given with --brand or the folder's own brand/, before anything is copied", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads out of it, given with --brand or the folder's own brand/, before anything is copied", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
   const outside = tmp();
   fs.copyFileSync(path.join(fixture, "logo-header.png"), path.join(outside, "secret.png"));
   fs.mkdirSync(path.join(outside, "pages"));
@@ -430,7 +430,7 @@ test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads 
   assert.deepEqual(snap(outside), theirs);
 });
 
-test("a plan that fails makes no folder", () => {
+test("a plan that fails makes no folder", { skip: noChromeHere }, () => {
   const base = tmp();
   const r = cli("plan", "https://acme-notes.example", "--out", path.join(base, "films", "acme"), "--easybrandkit", failingEasybrandkit(base));
   assert.equal(r.status, 1, r.stderr);
@@ -562,7 +562,7 @@ async function planStoppedAtChrome({ temp, env = {}, stub = "" }) {
   const stubFile = path.join(work, "stub.js");
   fs.writeFileSync(stubFile, stub);
   const child = spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", dir, "--easybrandkit", easybrandkitWithChrome(tmp())],
-    { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, TMPDIR: temp, STAND_IN_PID: pidFile, NODE_OPTIONS: `--require ${stubFile}`, ...env } });
+    { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, TMPDIR: temp, STAND_IN_PID: pidFile, NODE_OPTIONS: preload(stubFile), ...env } });
   let stderr = "";
   child.stderr.on("data", (d) => (stderr += d));
   const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
@@ -659,7 +659,7 @@ for (let i = 0, t = Date.now(); Date.now() - t < 20000; i++) { try { fs.writeFil
   assert.ok(took < 1000, `it ended ${took} ms after the stop`);
 });
 
-test("--verbose shows easybrandkit's words with the folder as it will be, not the part folder", () => {
+test("--verbose shows easybrandkit's words with the folder as it will be, not the part folder", { skip: noChromeHere }, () => {
   // A site's address, and a store listing, which easybrandkit reads too.
   for (const url of ["https://acme-notes.example", "https://apps.apple.com/us/app/acme-notes/id1234567"]) {
     const dir = filmFolder();
@@ -680,7 +680,7 @@ console.log("Read " + out + "/BRAND.md for the details.");`);
 
 // A run whose plan is made and whose next step fails: Chrome does not start.
 for (const [what, args] of [["the one-go command", []], ["stills of an address", ["stills"]]]) {
-  test(`${what} puts the plan in with what it makes, or not at all`, { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found") }, () => {
+  test(`${what} puts the plan in with what it makes, or not at all`, { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
     const dir = filmFolder();
     const before = snap(dir);
     const r = cliWith({ LAUNCH_FILM_CHROME: noteChrome().chrome }, ...args, "https://acme-notes.example", "--out", dir, "--brand", otherKit(), "--words", path.join(fixture, "words.json"), "--look", "journal");
@@ -692,7 +692,7 @@ for (const [what, args] of [["the one-go command", []], ["stills of an address",
   });
 }
 
-test("a render stops on a track it refuses, before any Chrome is started", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found") }, () => {
+test("a render stops on a track it refuses, before any Chrome is started", { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
   const dir = filmFolder();
   fs.rmSync(path.join(dir, "film.mp4"));
   const started = path.join(tmp(), "chrome-started");
@@ -717,7 +717,7 @@ test("a render stops on a track it refuses, before any Chrome is started", { ski
 
 // A picture's name that is a number ended the render with Node's own
 // 'The "paths[1]" argument must be of type string', which names no clip.
-test("a render stops on a picture or a brand given as a number, and on an sfx given as text, by their fields, before any Chrome is started", { skip: process.platform === "win32" && "the stand-in Chrome is a shell script" }, () => {
+test("a render stops on a picture or a brand given as a number, and on an sfx given as text, by their fields, before any Chrome is started", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || noChromeHere }, () => {
   const dir = filmFolder();
   const before = snap(dir);
   const chrome = noteChrome();
@@ -746,7 +746,7 @@ exec ${JSON.stringify(real)} "$@"
   return file;
 }
 
-test("a track or a picture that ffmpeg or ffprobe will not open is refused in their own words, and one with no sound or no picture as before", { skip: (process.platform === "win32" && "the stand-ins are shell scripts") || (!available() && "ffmpeg not found") }, () => {
+test("a track or a picture that ffmpeg or ffprobe will not open is refused in their own words, and one with no sound or no picture as before", { skip: ((process.platform === "win32" && "the stand-ins are shell scripts") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
   const { FFPROBE } = require("../src/ffmpeg");
   const env = { LAUNCH_FILM_FFMPEG: guarded("ffmpeg", FFMPEG), LAUNCH_FILM_FFPROBE: guarded("ffprobe", FFPROBE) };
   const dir = filmFolder();
@@ -821,7 +821,7 @@ test("with LAUNCH_FILM_CONFINE set, check and frames refuse a film that is a lis
     `<BaseURL>${outside}</BaseURL></Representation></AdaptationSet></Period></MPD>\n`)]));
   const opened = path.join(dir, "opened");
   const probe = path.join(tmp(), "ffprobe");
-  fs.writeFileSync(probe, `#!/bin/sh\ncase " $* " in *" ${film} "*) : > '${opened}';; esac\nexec ${JSON.stringify(FFPROBE)} "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(probe, `#!/bin/sh\ncase " $* " in *" "${sh(film)}" "*) : > ${sh(opened)};; esac\nexec ${JSON.stringify(FFPROBE)} "$@"\n`, { mode: 0o755 });
   for (const command of ["check", "frames"]) {
     const r = cliWith({ LAUNCH_FILM_CONFINE: "1", LAUNCH_FILM_FFPROBE: probe }, command, film, "--out", path.join(dir, command));
     assert.equal(r.status, 1, r.stderr);
@@ -841,7 +841,7 @@ function noteChrome() {
 
 // An earlier file the user made read-only is not replaced: the commit
 // refused it, after a render's clips or a plan's read of the site.
-test("an earlier film or plan the user made read-only refuses a render or a plan before any work", { skip: (process.platform === "win32" || process.getuid() === 0 || !available()) && "a file its user may not write, and ffmpeg" }, () => {
+test("an earlier film or plan the user made read-only refuses a render or a plan before any work", { skip: ((process.platform === "win32" || process.getuid() === 0 || !available()) && "a file its user may not write, and ffmpeg") || noChromeHere }, () => {
   const dir = filmFolder();
   fs.chmodSync(path.join(dir, "film.mp4"), 0o444);
   const before = snap(dir);
@@ -867,7 +867,7 @@ test("an earlier film or plan the user made read-only refuses a render or a plan
 // gallery picture of an earlier, longer film is not: how many of those a run
 // makes is its plan's, so they are looked at once the plan is made, and the
 // sheet, STILLS.md and the other pictures before any work.
-test("an earlier frame or still the user made read-only refuses the one-go film or stills of an address before the render or the stills, and one they would not replace does not", { skip: (process.platform === "win32" || process.getuid() === 0 || !available()) && "a file its user may not write, and ffmpeg" }, () => {
+test("an earlier frame or still the user made read-only refuses the one-go film or stills of an address before the render or the stills, and one they would not replace does not", { skip: ((process.platform === "win32" || process.getuid() === 0 || !available()) && "a file its user may not write, and ffmpeg") || noChromeHere }, () => {
   const given = ["--brand", fixture, "--words", path.join(fixture, "words.json")];
   const film = ["https://acme-notes.example"];
   const stills = ["stills", "https://acme-notes.example", "--for", "og,ph"];
@@ -925,7 +925,7 @@ test("a brand, frames or stills folder the user may not write in refuses a plan,
 // folder this user may not search in Node's own words ("EACCES: permission
 // denied, lstat '<file>'"): what it cannot look at is left to the run, which
 // names the folder and the reason as it begins.
-test("a render or a plan into a folder this user may not search says so as it begins, in its own words", { skip: (process.platform === "win32" || process.getuid() === 0 || !available()) && "a folder its user may not search, and ffmpeg" }, () => {
+test("a render or a plan into a folder this user may not search says so as it begins, in its own words", { skip: ((process.platform === "win32" || process.getuid() === 0 || !available()) && "a folder its user may not search, and ffmpeg") || noChromeHere }, () => {
   const dir = filmFolder();
   const chrome = noteChrome();
   const locked = path.join(tmp(), "locked");
@@ -945,7 +945,7 @@ test("a render or a plan into a folder this user may not search says so as it be
   assert.ok(!chrome.started(), "a Chrome was started");
 });
 
-test("a render refuses an --output it could not write the film to before any Chrome is started", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found") }, () => {
+test("a render refuses an --output it could not write the film to before any Chrome is started", { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
   const dir = filmFolder();
   fs.rmSync(path.join(dir, "film.mp4"));
   fs.mkdirSync(path.join(dir, "adir"));
@@ -977,7 +977,7 @@ test("a render refuses an --output it could not write the film to before any Chr
   assert.ok(chrome.started());
 });
 
-test("an --output of another kind is refused for its kind only when ffmpeg refuses it and writes the same frame as an .mp4", { skip: (process.platform === "win32" && "the stand-in ffmpeg and Chrome are shell scripts") || (!available() && "ffmpeg not found") }, () => {
+test("an --output of another kind is refused for its kind only when ffmpeg refuses it and writes the same frame as an .mp4", { skip: ((process.platform === "win32" && "the stand-in ffmpeg and Chrome are shell scripts") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
   const dir = filmFolder();
   fs.rmSync(path.join(dir, "film.mp4"));
   const before = snap(dir);
@@ -1009,7 +1009,7 @@ test("an --output of another kind is refused for its kind only when ffmpeg refus
   assert.deepEqual(snap(dir), before);
 });
 
-test("a clip's picture that is no picture is refused before the clip renders, and the folder is left as it was", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found") }, () => {
+test("a clip's picture that is no picture is refused before the clip renders, and the folder is left as it was", { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
   // A screen clip once rendered an empty page here, and the render ended
   // well. The phone clip already refused such a file.
   const dir = filmFolder();
@@ -1279,7 +1279,7 @@ function ffmpegOf(version) {
 }
 const doctor = (env) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "doctor"], { encoding: "utf8", timeout: 90_000, env: { ...process.env, ...env } });
 
-test("doctor says when ffmpeg is older than 4.4, and passes a version it cannot read", { skip: process.platform === "win32" && "the stand-in ffmpeg is a shell script" }, () => {
+test("doctor says when ffmpeg is older than 4.4, and passes a version it cannot read", { skip: (process.platform === "win32" && "the stand-in ffmpeg is a shell script") || noChromeHere }, () => {
   const chrome = answeringChrome();
   const old = doctor({ LAUNCH_FILM_FFMPEG: ffmpegOf("4.2.7-0ubuntu0.1"), LAUNCH_FILM_CHROME: chrome });
   assert.match(old.stdout, /^ffmpeg {2}4\.2\.7-0ubuntu0\.1 \(4\.4 or newer is needed\)$/m);

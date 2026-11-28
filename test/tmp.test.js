@@ -182,3 +182,41 @@ test("a test that leaves a helper whose environment holds no mark fails its file
   for (let i = 0; i < 50 && running(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.ok(!running(), "the helper is gone");
 });
+
+// With a TMPDIR that leaves no room for the socket Chrome makes in a folder
+// of it, or one that holds a ":", launch-film starts no Chrome from it: a
+// test that has it start Chrome from that folder is skipped with
+// launch-film's reason, and runs where TMPDIR takes 66 bytes.
+test("a test that has launch-film start Chrome from the tests' own TMPDIR runs where that TMPDIR takes 66 bytes, and is skipped with launch-film's reason where it takes 67 or holds a colon", { skip: process.platform !== "linux" && "launch-film starts Chrome from any temp folder elsewhere" }, () => {
+  const dir = tmp();
+  const chrome = JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"));
+  fs.writeFileSync(path.join(dir, "file.test.js"), `"use strict";
+const test = require("node:test");
+const { noChromeHere } = require(${JSON.stringify(path.join(__dirname, "tmp.js"))});
+test("a test", { skip: noChromeHere }, () => {
+  require(${chrome}).standIns();
+});
+`);
+  const base = shortTmp();
+  const folder = (bytes, mark = "x") => {
+    const made = path.join(base, mark.padEnd(bytes - base.length - 1, "x"));
+    fs.mkdirSync(made);
+    return made;
+  };
+  const run = (temp) => {
+    const env = { ...process.env, TMPDIR: temp };
+    delete env.NODE_TEST_CONTEXT;
+    return spawnSync(process.execPath, ["--test", "--test-reporter=tap", "file.test.js"], { cwd: dir, env, encoding: "utf8", timeout: 120_000 });
+  };
+  const fits = run(folder(66));
+  assert.equal(fits.status, 0, fits.stdout);
+  assert.match(fits.stdout, /^ok 1 - a test$/m);
+  const over = folder(67);
+  const skipped = run(over);
+  assert.equal(skipped.status, 0, skipped.stdout);
+  assert.match(skipped.stdout, new RegExp(`^ok 1 - a test # SKIP launch-film cannot start Chrome from the temp folder ${over.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes a socket's path may have: run the tests with a TMPDIR whose path takes at most 66 bytes \\(this one takes 67, and a letter outside ASCII takes two or more\\)$`, "m"));
+  const colon = folder(20, "c:");
+  const parted = run(colon);
+  assert.equal(parted.status, 0, parted.stdout);
+  assert.match(parted.stdout, /^ok 1 - a test # SKIP launch-film cannot put its stand-ins for xdg-open, .*: run the tests with a TMPDIR whose path has no ":"$/m);
+});

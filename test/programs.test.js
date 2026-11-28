@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { tmp, tooLongForChrome } = require("./tmp");
+const { tmp, tooLongForChrome, preload, sh, noChromeHere } = require("./tmp");
 const { makeCases, onPath } = require("./programs-cases");
 
 const root = path.join(__dirname, "..");
@@ -126,7 +126,7 @@ for (const name of ["spawnSync", "spawn"]) {
 }
 `);
   for (const program of ["ffmpeg", "ffprobe", "chrome"]) {
-    const r = run(program, { [VARIABLE[program]]: c.file, NODE_OPTIONS: `--require ${stub}` });
+    const r = run(program, { [VARIABLE[program]]: c.file, NODE_OPTIONS: preload(stub) });
     refused(r, `${LEAD[program]}${VARIABLE[program]} points to ${c.file}, ${c.said}. ${SET[program]}`, `${program}: a Windows program`);
   }
 });
@@ -178,7 +178,7 @@ test("on PATH the program named is the one the system would start, past a folder
 
 // Chrome is found on PATH the same way: a google-chrome folder first on PATH
 // was taken for Chrome, while the system starts the next one.
-test("on PATH the Chrome found is the one the system would start, past a folder and a file it may not run", { skip: asUser }, () => {
+test("on PATH the Chrome found is the one the system would start, past a folder and a file it may not run", { skip: (asUser) || noChromeHere }, () => {
   const folder = tmp();
   fs.mkdirSync(path.join(folder, "google-chrome"));
   const plain = tmp();
@@ -199,7 +199,7 @@ test("a program on a disk mounted noexec is refused as that", { skip: asUser || 
   const mount = tmp();
   for (const program of ["ffmpeg", "ffprobe"]) {
     const out = path.join(dir, `noexec-${program}`);
-    const script = `mount -t tmpfs -o noexec,size=1m none '${mount}' && printf '#!/bin/sh\\nexit 0\\n' > '${mount}/${program}' && chmod 755 '${mount}/${program}' && exec "$@"`;
+    const script = `mount -t tmpfs -o noexec,size=1m none ${sh(mount)} && printf '#!/bin/sh\\nexit 0\\n' > ${sh(`${mount}/${program}`)} && chmod 755 ${sh(`${mount}/${program}`)} && exec "$@"`;
     const r = spawnSync("unshare", ["-rm", "sh", "-c", script, "sh", process.execPath, path.join(root, "bin", "launch-film.js"), "check", film, "--out", out],
       { encoding: "utf8", timeout: 60_000, env: { ...process.env, [VARIABLE[program]]: path.join(mount, program) } });
     assert.equal(r.status, 1, r.stderr);
@@ -213,7 +213,7 @@ test("a program on a disk mounted noexec is refused as that", { skip: asUser || 
 test("a run that has no file descriptor left to start ffmpeg says so and what to do", { skip }, () => {
   const stub = path.join(tmp(), "fds.js");
   fs.writeFileSync(stub, `const fs = require("fs");\nconst held = [];\ntry { for (;;) held.push(fs.openSync("/dev/null", "r")); } catch {}\nfor (let i = 0; i < 3 && held.length; i++) fs.closeSync(held.pop());\n`);
-  const r = run("ffmpeg", { NODE_OPTIONS: `--require ${stub}` });
+  const r = run("ffmpeg", { NODE_OPTIONS: preload(stub) });
   refused(r, "launch-film could not start ffmpeg: too many files are open (EMFILE). Raise the limit on open files, as ulimit -n does, and run it again.", "EMFILE");
 });
 
@@ -231,7 +231,7 @@ cp.spawnSync = (file, args, opts = {}) => {
   return { error: Object.assign(new Error(\`spawnSync \${file} ETIMEDOUT\`), { code: "ETIMEDOUT", errno: -110 }), status: null, signal: "SIGTERM", stdout: "", stderr: "" };
 };
 `);
-  const r = run("ffmpeg", { NODE_OPTIONS: `--require ${stub}` });
+  const r = run("ffmpeg", { NODE_OPTIONS: preload(stub) });
   refused(r, "launch-film could not start ffmpeg: it did not answer within two minutes when asked its version, most often because the machine is too busy. Run it again once it is less busy.", "a late ffmpeg");
   assert.equal(fs.readFileSync(asked, "utf8"), "120000");
 });
@@ -255,7 +255,7 @@ test("a run that runs out of file descriptors once it is under way says so, not 
 const real = cp.spawnSync;
 cp.spawnSync = (file, args, ...rest) => (Array.isArray(args) && args.includes("-show_entries") ? { error: Object.assign(new Error(\`spawnSync \${file} EMFILE\`), { code: "EMFILE", errno: -24 }), status: null, signal: null, stdout: "", stderr: "" } : real(file, args, ...rest));
 `);
-  refused(run("ffprobe", { NODE_OPTIONS: `--require ${stub}` }), "launch-film could not start ffprobe: too many files are open (EMFILE). Raise the limit on open files, as ulimit -n does, and run it again.", "EMFILE under way");
+  refused(run("ffprobe", { NODE_OPTIONS: preload(stub) }), "launch-film could not start ffprobe: too many files are open (EMFILE). Raise the limit on open files, as ulimit -n does, and run it again.", "EMFILE under way");
 });
 
 // Node starts no process when no file descriptor is left for its pipes: it
@@ -287,7 +287,7 @@ test("a run that runs out of file descriptors as it starts ffmpeg, Chrome or eas
   const cli = (args, on) => {
     const temp = tmp();
     const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 120_000,
-      env: { ...process.env, TMPDIR: temp, NODE_OPTIONS: `--require ${stub}`, EMFILE_ON: on, LAUNCH_FILM_CHROME: chrome } });
+      env: { ...process.env, TMPDIR: temp, NODE_OPTIONS: preload(stub), EMFILE_ON: on, LAUNCH_FILM_CHROME: chrome } });
     return { ...r, left: fs.readdirSync(temp) };
   };
   // check's first ffmpeg, and Chrome as a render starts it.
@@ -313,7 +313,7 @@ test("a render that runs out of file descriptors as it starts a clip's encoder s
   const { folder } = where();
   const temp = tmp();
   const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "render", path.join(folder, "film.json")], { encoding: "utf8", timeout: 150_000,
-    env: { ...process.env, TMPDIR: temp, NODE_OPTIONS: `--require ${spawnStub()}`, EMFILE_ON: "image2pipe" } });
+    env: { ...process.env, TMPDIR: temp, NODE_OPTIONS: preload(spawnStub()), EMFILE_ON: "image2pipe" } });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, new RegExp(`(?:^|\\n)launch-film could not start ffmpeg: ${escape(OUT_OF_FILES)}\\nlaunch-film: ${escape(folder)} is as it was\\.\\n$`));
   assert.deepEqual(fs.readdirSync(folder), ["film.json"]);
@@ -355,7 +355,7 @@ test("frames, stills, the one-go command and a plan of a store's address look at
 // Chrome, as one given a kit and no words does when the page's HTML has too
 // few headings, looks at that Chrome as it is about to start it, and goes on
 // with the words of the HTML.
-test("a plan looks at Chrome only as it is about to start it to read the page, and goes on without it", { skip: asUser }, async () => {
+test("a plan looks at Chrome only as it is about to start it to read the page, and goes on without it", { skip: (asUser) || noChromeHere }, async () => {
   const http = require("http");
   const { dir } = where();
   const { cases } = where();

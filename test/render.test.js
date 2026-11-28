@@ -10,9 +10,9 @@ const { findChrome, launch, openPage, evaluate } = require("../src/chrome");
 const { FFMPEG, available, probe, readPixels, mustRun } = require("../src/ffmpeg");
 const { renderFilm } = require("../src/film");
 const audio = require("../src/audio");
-const { tmp, WAITS, bigPicture, noisePicture } = require("./tmp");
+const { tmp, WAITS, bigPicture, noisePicture, preload, sh, noChromeHere } = require("./tmp");
 
-const skip = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : false;
+const skip = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : noChromeHere;
 const noShell = process.platform === "win32" ? "the stand-in ffmpeg is a shell script" : skip;
 const cli = path.join(__dirname, "..", "bin", "launch-film.js");
 const fixture = path.join(__dirname, "fixtures", "acme");
@@ -289,7 +289,7 @@ test("a film's level is set with one gain from what loudnorm measured, so a trac
   // Each encode's filters, as a stand-in writes them down.
   const said = path.join(dir, "said");
   const out = path.join(dir, "film.mp4");
-  const r = addSoundWith(standIn(`case " $* " in *" -map 1:a "*) for a do [ "$prev" = "-af" ] && printf '%s\\n' "$a" >> '${said}'; prev=$a; done;; esac`), film, out);
+  const r = addSoundWith(standIn(`case " $* " in *" -map 1:a "*) for a do [ "$prev" = "-af" ] && printf '%s\\n' "$a" >> ${sh(said)}; prev=$a; done;; esac`), film, out);
   assert.equal(r.status, 0, r.stderr);
   const filters = fs.readFileSync(said, "utf8").trim().split("\n");
   for (const af of filters) assert.match(af, /^volume=-?[\d.]+dB,aformat=channel_layouts=stereo,aresample=192000,alimiter=/);
@@ -333,7 +333,7 @@ test("of the encodes, the one nearest -14 LUFS at -1.5 dBTP or under is kept, no
   const dir = tmp();
   const film = await soundAndPicture(dir, audio.mixFilm({ seconds: 5, music: audio.music({ look: "launch", seconds: 5, cuts: [0, 2.5], seed: 2 }).bus, cues: [] }));
   const count = path.join(dir, "count");
-  const ffmpeg = standIn(`case " $* " in *" -map 1:a "*) n=$(cat '${count}' 2>/dev/null || echo 0); echo $((n + 1)) > '${count}'; ` +
+  const ffmpeg = standIn(`case " $* " in *" -map 1:a "*) n=$(cat ${sh(count)} 2>/dev/null || echo 0); echo $((n + 1)) > ${sh(count)}; ` +
     `for a do shift; case $a in volume=*) if [ "$n" = 0 ]; then a="$a,volume=-1dB"; else a="volume=24dB"; fi;; esac; set -- "$@" "$a"; done;; esac`);
   const out = path.join(dir, "film.mp4");
   const r = addSoundWith(ffmpeg, film, out);
@@ -524,7 +524,7 @@ test("libx264 and the join's decoders are given threads of their own, shared by 
   for (const [n, clip, join] of [[24, 6, 6], [3, 2, 4]]) {
     const calls = path.join(tmp(), "calls");
     const r = spawnSync(process.execPath, ["--require", cpus, cli, "render", path.join(dir, "film.json"), "--jobs", "2"], { encoding: "utf8", timeout: 200_000,
-      env: { ...process.env, LAUNCH_FILM_FFMPEG: standIn(`printf '%s\\n' "$*" >> '${calls}'`), LAUNCH_FILM_TEST_CPUS: String(n) } });
+      env: { ...process.env, LAUNCH_FILM_FFMPEG: standIn(`printf '%s\\n' "$*" >> ${sh(calls)}`), LAUNCH_FILM_TEST_CPUS: String(n) } });
     assert.equal(r.status, 0, r.stderr);
     const said = fs.readFileSync(calls, "utf8").trim().split("\n");
     const encoders = said.filter((c) => c.includes(" image2pipe "));
@@ -572,7 +572,7 @@ test("an encode that fills the disk is named as the film it would become", { ski
 // write in. A render there failed once every clip had rendered, refused as
 // if the user had made the earlier film read-only. Here lstat calls the
 // earlier film and timeline another user's, and this user may not write them.
-test("a render replaces an earlier film of another user's that it may not write, in a folder it may write in", { skip: (process.platform === "win32" || process.getuid() === 0) ? "a file its user may not write" : skip, timeout: 240_000 }, async () => {
+test("a render replaces an earlier film of another user's that it may not write, in a folder it may write in", { skip: ((process.platform === "win32" || process.getuid() === 0) ? "a file its user may not write" : skip) || noChromeHere, timeout: 240_000 }, async () => {
   const dir = await renderedFolder();
   for (const name of ["film.mp4", "film.timeline.json"]) fs.chmodSync(path.join(dir, name), 0o444);
   const earlier = ["film.mp4", "film.timeline.json"].map((name) => fs.statSync(path.join(dir, name)).ino);
@@ -703,10 +703,10 @@ ${WAITS}`);
     return real(fn, ms === 60000 || ms === 30000 ? 1500 : ms, ...rest);
   };
 }`);
-  return { chrome, env: { LAUNCH_FILM_CHROME: chrome, NODE_OPTIONS: `--require ${stub}` } };
+  return { chrome, env: { LAUNCH_FILM_CHROME: chrome, NODE_OPTIONS: preload(stub) } };
 }
 
-test("a Chrome too slow to answer, short of memory or that cannot be started ends the render with what happened and what to do", { skip: process.platform === "win32" ? "the stand-in Chrome is a shell script" : !available() && "ffmpeg not found", timeout: 180_000 }, () => {
+test("a Chrome too slow to answer, short of memory or that cannot be started ends the render with what happened and what to do", { skip: (process.platform === "win32" ? "the stand-in Chrome is a shell script" : !available() && "ffmpeg not found") || noChromeHere, timeout: 180_000 }, () => {
   const dir = filmFolder({ clips: [FILM.clips[0]] });
   const two = filmFolder();
   const before = snap(dir);
