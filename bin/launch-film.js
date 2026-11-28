@@ -374,7 +374,7 @@ async function makePlan(url, flags, run, inputs) {
     // answers mix. A name that could not be looked up is left to
     // easybrandkit, which says so in its own words.
     const barred = await require("../src/web").run().judge(url);
-    if (barred && barred !== require("../src/address").UNRESOLVED) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a kit you already have with --brand`);
+    if (barred && barred !== require("../src/address").UNRESOLVED) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a kit you already have with --brand and the page's words with --words`);
     // easybrandkit makes its kit again where an earlier one is, keeping the
     // files that are not a kit's: it works on a copy of the folder's own,
     // which with LAUNCH_FILM_CONFINE set may not be a link out of the folder,

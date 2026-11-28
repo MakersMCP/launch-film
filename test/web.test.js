@@ -586,7 +586,7 @@ test("the maker's site an App Store listing names is kept only when it is an htt
 // neither an address MAKERSMCP_REFUSE_ADDRESSES names nor a name whose
 // answers mix: a plan, stills and the one-go command judge the address given
 // themselves before easybrandkit is started, as they judge a listing's site.
-test("a plan, stills and the one-go command refuse an address given that the run's rule refuses before easybrandkit starts, whatever easybrandkit judges, and point to --brand", { skip: noChromeHere, timeout: 120_000 }, async (t) => {
+test("a plan, stills and the one-go command refuse an address given that the run's rule refuses before easybrandkit starts, whatever easybrandkit judges, and point to --brand and --words, with which a plan goes through", { skip: noChromeHere, timeout: 120_000 }, async (t) => {
   const site = await server(t, { "/": [200, HTML, PAGE] });
   const dir = tmp();
   const started = path.join(dir, "started");
@@ -599,11 +599,16 @@ const out = process.argv[process.argv.indexOf("--out") + 1];
 fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true });
 const file = out + "/brand.json";
 fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), url: process.argv[2] }));`);
-  // A name that answers both on the public internet and at this machine.
+  // A name that answers both on the public internet and at this machine,
+  // and one that is not found.
   const lookups = path.join(dir, "lookups.js");
   fs.writeFileSync(lookups, `const dns = require("dns");
 const lookup = dns.promises.lookup;
-dns.promises.lookup = async (host, options) => (host === "mixed.lf.test" ? [{ address: "93.184.216.34", family: 4 }, { address: "127.0.0.1", family: 4 }] : lookup.call(dns.promises, host, options));`);
+dns.promises.lookup = async (host, options) => {
+  if (host === "mixed.lf.test") return [{ address: "93.184.216.34", family: 4 }, { address: "127.0.0.1", family: 4 }];
+  if (host === "gone.lf.test") throw Object.assign(new Error("getaddrinfo ENOTFOUND gone.lf.test"), { code: "ENOTFOUND" });
+  return lookup.call(dns.promises, host, options);
+};`);
   const run = (args, env = {}) => new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args, "--easybrandkit", standIn, "--out", path.join(tmp(), "film")],
       { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, STAND_IN_STARTED: started, ...env } });
@@ -612,13 +617,16 @@ dns.promises.lookup = async (host, options) => (host === "mixed.lf.test" ? [{ ad
     child.on("close", (code) => resolve({ code, said }));
   });
   const given = `${site.base}/`;
-  const refusal = (url, why) => `launch-film: the page ${url} could not be read (it ${why}): check the address and the network, or give a kit you already have with --brand\n`;
+  const refused = { MAKERSMCP_REFUSE_ADDRESSES: "127.0.0.1" };
+  const atRefused = "is at 127.0.0.1, an address MAKERSMCP_REFUSE_ADDRESSES refuses";
+  const refusal = (url, why) => `launch-film: the page ${url} could not be read (it ${why}): check the address and the network, or give a kit you already have with --brand and the page's words with --words\n`;
+  const words = path.join(__dirname, "fixtures", "acme", "words.json");
   // Stills and the one-go command check for ffmpeg and Chrome first.
   const renders = require("../src/ffmpeg").available() && require("../src/chrome").findChrome();
-  for (const args of [["plan", given], ["plan", given, "--words", path.join(__dirname, "fixtures", "acme", "words.json")], ...(renders ? [["stills", given, "--for", "og"], [given]] : [])]) {
-    const r = await run(args, { MAKERSMCP_REFUSE_ADDRESSES: "127.0.0.1" });
+  for (const args of [["plan", given], ["plan", given, "--words", words], ...(renders ? [["stills", given, "--for", "og"], [given]] : [])]) {
+    const r = await run(args, refused);
     assert.equal(r.code, 1, r.said);
-    assert.ok(r.said.includes(refusal(given, "is at 127.0.0.1, an address MAKERSMCP_REFUSE_ADDRESSES refuses")), r.said);
+    assert.ok(r.said.includes(refusal(given, atRefused)), r.said);
     assert.ok(!fs.existsSync(started), `easybrandkit was started: ${args.join(" ")}`);
   }
   const mixed = `http://mixed.lf.test:${site.address().port}/`;
@@ -626,7 +634,23 @@ dns.promises.lookup = async (host, options) => (host === "mixed.lf.test" ? [{ ad
   assert.equal(r.code, 1, r.said);
   assert.ok(r.said.includes(refusal(mixed, "is on a host whose name answers with an address on the public internet, 93.184.216.34, and with one that is not, 127.0.0.1")), r.said);
   assert.ok(!fs.existsSync(started), "easybrandkit was started for a name whose answers mix");
+  // A kit of the site and its words given, the address is opened by
+  // nothing, and the plan goes through; either alone is refused.
+  const kit = path.join(tmp(), "kit");
+  fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
+  fs.writeFileSync(path.join(kit, "brand.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(kit, "brand.json"), "utf8")), url: given }));
+  const kitAlone = await run(["plan", given, "--brand", kit], refused);
+  assert.equal(kitAlone.code, 1, kitAlone.said);
+  assert.ok(kitAlone.said.includes(`launch-film: the page ${given} could not be read (it ${atRefused}): check the address and the network, or give a words.json with --words\n`), kitAlone.said);
+  const both = await run(["plan", given, "--brand", kit, "--words", words], refused);
+  assert.equal(both.code, 0, both.said);
+  assert.ok(!fs.existsSync(started), "easybrandkit was started with a kit given");
   assert.deepEqual(site.asked, []);
+  // A name launch-film could not look up is left to easybrandkit, which says
+  // so in its own words.
+  const gone = `http://gone.lf.test:${site.address().port}/`;
+  await run(["plan", gone], { ...refused, NODE_OPTIONS: preload(lookups) });
+  assert.equal(fs.readFileSync(started, "utf8"), gone);
   // The user's own site at 127.0.0.1 is read as ever, with easybrandkit.
   const ok = await run(["plan", given]);
   assert.equal(ok.code, 0, ok.said);
