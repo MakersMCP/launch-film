@@ -38,23 +38,107 @@ const normHex = (v) => {
 };
 
 // The commands that may run easybrandkit, in the order they are tried: the
-// one given (a command, or the path of easybrandkit's script), else
-// LAUNCH_FILM_EASYBRANDKIT, else an easybrandkit installed on PATH, else
-// easybrandkit 0.4.3 from npm through npx, then the same release from its
-// GitHub repository when npm cannot give it, by the commit 0.4.3 was
+// one the path given names, else the one LAUNCH_FILM_EASYBRANDKIT names
+// (namedEasybrandkit), else an easybrandkit installed on PATH, else
+// easybrandkit 0.4.4 from npm through npx, then the same release from its
+// GitHub repository when npm cannot give it, by the commit 0.4.4 was
 // published from, which no one can move as a tag can be moved. The version
-// is pinned, so a run never picks up another easybrandkit on its own.
+// is pinned, and npx runs where nothing of the user's can stand in for it
+// (runOnce), so a run never picks up another easybrandkit on its own. npx
+// is given the package with --package and the program to run by its name:
+// given the package alone, npm first looks for a program named after it in
+// the node_modules/.bin of its project and of every folder above that one.
+const FETCHED = new WeakSet();
 function easybrandkitCommands(given = "") {
-  const raw = String(given || process.env.LAUNCH_FILM_EASYBRANDKIT || "").trim();
-  if (raw) {
-    if (/\.(c?js|mjs)$/i.test(raw) && fs.existsSync(raw)) return [[process.execPath, raw]];
-    return [raw.split(" ").filter(Boolean)];
+  const named = namedEasybrandkit(given);
+  if (named) {
+    if (named.refused) throw new Error(named.refused);
+    return [named.command];
   }
   const windows = process.platform === "win32";
   const installed = onPath(windows ? "easybrandkit.cmd" : "easybrandkit");
   if (installed) return [windows ? scriptOfInstalled(installed) : [installed]];
   const npx = windows ? scriptOfNpx() : ["npx"];
-  return [[...npx, "-y", "easybrandkit@0.4.3"], [...npx, "-y", "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53"]];
+  return ["easybrandkit@0.4.4", "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f"].map((spec) => {
+    const command = [...npx, "-y", `--package=${spec}`, "easybrandkit"];
+    FETCHED.add(command);
+    return command;
+  });
+}
+
+// The easybrandkit that the path given names, else the one that
+// LAUNCH_FILM_EASYBRANDKIT names: { command } that runs it, { refused }
+// that says why it cannot and what to give, or null where neither names
+// one. A value is a path alone, spaces and all: it is never split into a
+// command and its arguments and never read by a shell, and the file it
+// leads to, with links and .. followed as the system follows them, is run
+// only when it is easybrandkit's own: its script, easybrandkit.js (.cjs,
+// .mjs), with the Node that runs launch-film, or its program, easybrandkit
+// (on Windows easybrandkit.cmd, whose script is run so, scriptOfInstalled).
+// A value an agent fills in must start no program of its own choosing: the
+// code that `node -e` runs needs no space, and npx, or any program that
+// fetches what an address serves, runs code from the address it is handed
+// first. LAUNCH_FILM_EASYBRANDKIT, set once for every run, takes a full
+// path, as a relative one would name another file in each folder a run
+// starts in; a blank value in either is refused, not taken for none. On
+// Windows a path that starts with two slashes, as \\host\share\... and
+// //host/share/... do, names a file on another machine: Windows opens it
+// over the network, or over WebDAV (\\host@SSL\...), signing in to that
+// machine as the user. \\?\, \\.\ and \??\ hand the system a path as it
+// is, another machine's among them. Such a path passes by its name, so it
+// is refused before anything looks at it; else a value an agent fills in
+// could have launch-film run a script from a machine the agent chose. The
+// CLI asks this before any work (bin/launch-film.js, unusable).
+function namedEasybrandkit(given = "") {
+  const value = String(given || process.env.LAUNCH_FILM_EASYBRANDKIT || "");
+  const raw = value.trim();
+  const refuse = (why, said = raw) => ({
+    refused: `${given ? "--easybrandkit" : "LAUNCH_FILM_EASYBRANDKIT"} "${confine.saidPath(said)}" ${why}: give the ${given ? "" : "full "}path of easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed`,
+  });
+  if (!raw) return value ? refuse("names no file", value) : null;
+  const windows = process.platform === "win32";
+  if (windows && /^[\\/](?:[\\/]|\?\?[\\/])/.test(raw)) return refuse("is a network or device path");
+  const line = /\s/.test(raw) ? ", and a command with its arguments is not taken" : "";
+  if (!given && !path.isAbsolute(raw)) return refuse(`is not a full path${line}`);
+  let file;
+  let stat;
+  try {
+    file = fs.realpathSync.native(raw);
+    stat = fs.statSync(file);
+  } catch (err) {
+    if (err.code !== "ENOENT" && err.code !== "ENOTDIR") return refuse(`cannot be looked at (${err.code})`);
+    return refuse(`names no file${line}`);
+  }
+  if (stat.isDirectory()) return refuse("is a folder");
+  if (!stat.isFile()) return refuse("is not a file");
+  const name = path.basename(file);
+  if (/^easybrandkit\.(?:c?js|mjs)$/i.test(name)) return { command: [process.execPath, file] };
+  if (windows && /^easybrandkit\.cmd$/i.test(name)) return { command: scriptOfInstalled(file) };
+  if (!windows && /^easybrandkit$/i.test(name)) return mayRun(file) ? { command: [file] } : refuse("is a program this user may not run");
+  const led = file === path.resolve(raw) ? "" : `leads to "${confine.saidPath(file)}", which `;
+  return refuse(`${led}is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (${windows ? "easybrandkit.cmd" : "easybrandkit"})`);
+}
+
+// Whether this user may run a file, asked where the system has such a
+// permission: Windows has none.
+function mayRun(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Whether anything is at a path, a link that leads nowhere among it, or the
+// system cannot say.
+function somethingAt(file) {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch (err) {
+    return err.code !== "ENOENT";
+  }
 }
 
 // On Windows npx and an installed easybrandkit are .cmd files. Node starts
@@ -103,7 +187,7 @@ async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy
 // The Chrome of easybrandkit 0.4.0 and older saves a file a page makes it
 // download, of any size, into the Downloads folder of the user it runs as,
 // where nothing removes it, as launch-film's own Chrome no longer does
-// (chrome.js). 0.4.3, which launch-film runs through npx, refuses downloads,
+// (chrome.js). 0.4.4, which launch-film runs through npx, refuses downloads,
 // but one on PATH or named by LAUNCH_FILM_EASYBRANDKIT can be older. On Linux
 // Chrome finds that folder in $XDG_CONFIG_HOME/user-dirs.dirs, so easybrandkit
 // is given such a folder in the run's temp folder, `temp`, that names one
@@ -127,10 +211,44 @@ function downloadsIn(temp, env) {
 // A stop removes the temp folder itself once what uses it has been killed:
 // removed here while Chrome still writes there, the removal's retries would
 // hold the stop up past the moment a supervisor kills the run.
-function runOnce([cmd, ...pre], url, dir, log, namedBy = "") {
+// npx, where it fetches easybrandkit (easybrandkitCommands), is given an
+// empty folder of the run's own, `project`, as npm's project, and starts in
+// the root folder. Left to itself, npm takes its project to be the nearest
+// folder with a node_modules folder or a package.json at or above the one it
+// starts in, takes the package it is asked for from there when one there
+// says it is that release, and reads settings from an .npmrc there; and it
+// puts the node_modules/.bin of the folder it starts in, and of every folder
+// above it, on the PATH of easybrandkit's script ahead of the user's, where
+// the script finds node. So in the folder the run started in, or one above
+// it, whoever could make a node_modules folder or an .npmrc would choose
+// what runs. On Linux and macOS only the system can make a folder in the
+// root folder. On Windows any signed-in user can make one in C:\ by default,
+// and npm still puts C:\node_modules\.bin on that PATH, so there npx is not
+// started while the root folder of Node's drive holds a node_modules, a
+// link by that name among them, or the system cannot say whether it does,
+// and the run says to install easybrandkit or give its path. That is
+// looked at once, as npx starts: a node_modules made there while npm
+// fetches easybrandkit, before its script runs, is not seen. Where that
+// root folder lets other users make files, a program named easybrandkit or
+// node put in it would run instead, and is not looked for: npm runs the
+// script through the command prompt, started there, which looks in the
+// folder it starts in before PATH.
+function runOnce(command, url, dir, log, namedBy = "") {
+  const [cmd, ...pre] = command;
+  const fetched = FETCHED.has(command);
+  const root = path.parse(process.execPath).root;
+  const planted = path.join(root, "node_modules");
   return new Promise((resolve, reject) => {
+    if (fetched && process.platform === "win32" && somethingAt(planted)) {
+      return reject(new Error(`npx was not started to fetch easybrandkit, as ${planted} is there: any signed-in user can make it, and npm, started in ${root}, would run the programs in its .bin, node among them, ahead of the user's. ${HOW}`));
+    }
     const temp = process.platform === "linux" ? tempDir("launch-film-brand-") : null;
-    const done = () => temp && !stopping() && release(temp);
+    const project = fetched ? tempDir("launch-film-npm-") : null;
+    const done = () => {
+      if (stopping()) return;
+      if (temp) release(temp);
+      if (project) release(project);
+    };
     // The system short of a file descriptor or a process says so, as a
     // command that cannot start ffmpeg does (programs.js).
     const unstarted = (e) => {
@@ -148,9 +266,12 @@ function runOnce([cmd, ...pre], url, dir, log, namedBy = "") {
       done();
       return reject(err);
     }
+    const at = pre.indexOf("-y") + 1;
+    const own = project ? [...pre.slice(0, at), `--prefix=${project}`, ...pre.slice(at)] : pre;
+    const where = project ? { cwd: root } : {};
     let child;
     try {
-      child = track(spawn(cmd, [...pre, url, "--out", dir, ...(namedBy ? ["--named-by", namedBy] : [])], { stdio: ["ignore", "pipe", "pipe"], env }), { watch: true });
+      child = track(spawn(cmd, [...own, url, "--out", dir, ...(namedBy ? ["--named-by", namedBy] : [])], { stdio: ["ignore", "pipe", "pipe"], env, ...where }), { watch: true });
     } catch (e) {
       // A .cmd file on Windows, given without a shell.
       return unstarted(e);
@@ -210,7 +331,7 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
-// Whether a note of a kit is one easybrandkit 0.4.3 gives an address its
+// Whether a note of a kit is one easybrandkit 0.4.4 gives an address its
 // browser asked for and its proxy did not reach, or how many more there
 // were, by its fixed words on one line. The words are looked for with
 // indexOf, in a time that grows as the note does, as a kit can hold any
@@ -290,7 +411,7 @@ function readBrand(file) {
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
-  // not reach, as easybrandkit 0.4.3 writes them, as what its page takes from
+  // not reach, as easybrandkit 0.4.4 writes them, as what its page takes from
   // another port of a site under development: kept apart (unreached), so a
   // plan passes them on to say why the kit lacks what that address held, and
   // a render of its film does not say them again; cut when long, and no more
@@ -352,4 +473,4 @@ function pickLook(brand) {
   return "gridline";
 }
 
-module.exports = { runEasybrandkit, easybrandkitCommands, readBrand, pickLook, familyName, luminance, saturation, hue, normHex };
+module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, readBrand, pickLook, familyName, luminance, saturation, hue, normHex };

@@ -11,6 +11,12 @@ const root = path.join(__dirname, "..");
 const cli = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 30_000 });
 // The same with these added to its environment, and a minute to end in.
 const cliWith = (env, ...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 60_000, env: { ...process.env, ...env } });
+// What a refusal of the easybrandkit given or named says to give, and what
+// it says of a file that is not easybrandkit's.
+const EASYBRANDKIT = "give the path of easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed";
+const NOT_EBK = "is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (easybrandkit)";
+// What it says of a file that leads elsewhere, links followed.
+const leads = (file) => (fs.realpathSync.native(file) === path.resolve(file) ? "" : `leads to "${fs.realpathSync.native(file)}", which `);
 
 test("help, looks and types", () => {
   const help = cli("--help");
@@ -59,6 +65,19 @@ test("public text has no em or en dashes and no hype words", () => {
     assert.ok(!/[\u2013\u2014]/.test(text), `${name} has a dash: ${(/.{0,40}[\u2013\u2014].{0,40}/.exec(text) || [""])[0]}`);
     const hit = banned.exec(text);
     assert.ok(!hit, `${name} uses "${hit && hit[0]}"`);
+  }
+});
+
+// The Chrome that reads a page sends its requests through a proxy of
+// launch-film's own, so the words people read say which proxy launch-film
+// and its Chrome do not use, one the environment or the system names, and
+// never that they use none.
+test("the README and the skill say that launch-film and its Chrome use no proxy that the environment or the system names, never that they use none", () => {
+  for (const name of ["README.md", path.join("skills", "launch-film", "SKILL.md")]) {
+    const text = fs.readFileSync(path.join(root, name), "utf8").replace(/\s+/g, " ");
+    const said = [...text.matchAll(/\b(?:uses? no proxy|nor its Chrome uses)\b.{0,60}/g)].map((m) => m[0]);
+    assert.ok(said.length > 0, `${name} no longer says which proxy launch-film uses`);
+    for (const one of said) assert.match(one, /^(?:uses? no proxy|nor its Chrome uses a proxy) that the environment or the system names/, `${name}: "${one}"`);
   }
 });
 
@@ -1103,6 +1122,16 @@ test("an option a command does not take, or a value it cannot use, is refused by
     [["check", "film.mp4", "--expect", "0x0@0"], '--expect "0x0@0": the size and the frame rate must be above 0, as in 1920x1080@30'],
     [["check", "film.mp4", "--expect", "1920x1080@0"], '--expect "1920x1080@0": the size and the frame rate must be above 0, as in 1920x1080@30'],
     [["check", "film.mp4", "--expect", "0x1080"], '--expect "0x1080": the size and the frame rate must be above 0, as in 1920x1080@30'],
+    // An easybrandkit is given by a path alone, whether or not the command
+    // comes to run it.
+    [[...plan, "--easybrandkit", "node -e process.exit(0)"], `--easybrandkit "node -e process.exit(0)" names no file, and a command with its arguments is not taken: ${EASYBRANDKIT}`],
+    [[url, "--out", out, "--easybrandkit", dir], `--easybrandkit "${dir}" is a folder: ${EASYBRANDKIT}`],
+    [["stills", film, "--easybrandkit", path.join(dir, "easybrandkit.js")], `--easybrandkit "${path.join(dir, "easybrandkit.js")}" names no file: ${EASYBRANDKIT}`],
+    // A program that is not easybrandkit's is not run, as npx would fetch
+    // the address it is handed first and run that; nor is a blank value
+    // taken for none.
+    [[...plan, "--easybrandkit", process.execPath], `--easybrandkit "${process.execPath}" ${leads(process.execPath)}${NOT_EBK}: ${EASYBRANDKIT}`],
+    [[url, "--out", out, "--easybrandkit", " "], `--easybrandkit " " names no file: ${EASYBRANDKIT}`],
     // Options a command does not take.
     [["check", "film.mp4", "--outt", out], `--outt is not an option of launch-film check, which takes ${TAKES.check}.`],
     [["render", film, "--music", "track.wav"], '--music is not an option: a film plays what "music" in film.json says. Give the path of the track there, from film.json\'s folder or absolute'],
@@ -1121,6 +1150,46 @@ test("an option a command does not take, or a value it cannot use, is refused by
     assert.equal(r.status, 1, args.join(" "));
     // A message that names launch-film first says it once.
     assert.equal(r.stderr, `${said.startsWith("launch-film ") ? "" : "launch-film: "}${said}\n`, args.join(" "));
+  }
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+// LAUNCH_FILM_EASYBRANDKIT, as --easybrandkit, names an easybrandkit by the
+// path of its own script or program alone (brand.js namedEasybrandkit): a
+// command line in either, a program that is not easybrandkit's, a blank
+// value, and a variable that is not a full path stop a plan, the one-go
+// command and stills before any work, and nothing in them runs, where 0.3.2
+// split a value on spaces and ran it as easybrandkit, and a path alone that
+// named npx would have had npx fetch the address given and run what it
+// served.
+test("an easybrandkit named by a command line, by a program that is not easybrandkit's, by a blank value or by a relative path in LAUNCH_FILM_EASYBRANDKIT stops a plan, the one-go command and stills before any work, and nothing in it runs", () => {
+  const dir = tmp();
+  const ran = path.join(dir, "ran");
+  const line = `node -e require("fs").writeFileSync(${JSON.stringify(ran)},"")`;
+  const out = path.join(dir, "film");
+  const url = "http://127.0.0.1:9/";
+  // Each would write `ran` if it ran: npx as a program, and a script that
+  // is easybrandkit's by its name, for the variable a blank option hides.
+  const programs = tmp();
+  const npx = path.join(programs, "npx");
+  fs.writeFileSync(npx, `#!/bin/sh\n: > ${JSON.stringify(ran)}\n`, { mode: 0o755 });
+  const script = path.join(programs, "easybrandkit.js");
+  fs.writeFileSync(script, `require("fs").writeFileSync(${JSON.stringify(ran)}, "");\n`);
+  const FULL = EASYBRANDKIT.replace("the path", "the full path");
+  for (const command of [["plan"], [], ["stills"]]) {
+    for (const [env, args, said] of [
+      [{ LAUNCH_FILM_EASYBRANDKIT: line }, [], `LAUNCH_FILM_EASYBRANDKIT "${line}" is not a full path, and a command with its arguments is not taken: ${FULL}`],
+      [{ LAUNCH_FILM_EASYBRANDKIT: "" }, ["--easybrandkit", line], `--easybrandkit "${line}" names no file, and a command with its arguments is not taken: ${EASYBRANDKIT}`],
+      [{ LAUNCH_FILM_EASYBRANDKIT: npx }, [], `LAUNCH_FILM_EASYBRANDKIT "${npx}" ${leads(npx)}${NOT_EBK}: ${FULL}`],
+      [{ LAUNCH_FILM_EASYBRANDKIT: "" }, ["--easybrandkit", npx], `--easybrandkit "${npx}" ${leads(npx)}${NOT_EBK}: ${EASYBRANDKIT}`],
+      [{ LAUNCH_FILM_EASYBRANDKIT: script }, ["--easybrandkit", " "], `--easybrandkit " " names no file: ${EASYBRANDKIT}`],
+      [{ LAUNCH_FILM_EASYBRANDKIT: "  " }, [], `LAUNCH_FILM_EASYBRANDKIT "  " names no file: ${FULL}`],
+      [{ LAUNCH_FILM_EASYBRANDKIT: "easybrandkit.js" }, [], `LAUNCH_FILM_EASYBRANDKIT "easybrandkit.js" is not a full path: ${FULL}`],
+    ]) {
+      const r = cliWith(env, ...command, url, "--out", out, ...args);
+      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.stderr, `launch-film: ${said}\n`, [...command, ...args].join(" "));
+    }
   }
   assert.deepEqual(fs.readdirSync(dir), []);
 });
@@ -1205,17 +1274,20 @@ test("every option a command takes gets past the refusal, also as makersmcp give
   const dir = tmp();
   const none = path.join(dir, "none.json");
   // An option the command does not take, or a value it cannot use.
-  const notAnOption = /is not an option|is for a plan|needs a value|would not be read|takes no value|choose 16:9 or 9:16|from 20 to 40|from 1 to 4|above 0/;
+  const notAnOption = /is not an option|is for a plan|needs a value|would not be read|takes no value|choose 16:9 or 9:16|from 20 to 40|from 1 to 4|above 0|give the (?:full )?path of easybrandkit's/;
   const url = "https://acme-notes.example";
   const kit = path.join(dir, "no-such-kit");
-  const plans = ["--out", path.join(dir, "out"), "--brand", kit, "--words", path.join(fixture, "words.json"), "--easybrandkit", "ebk", "--look", "pop", "--seconds", "20", "--aspect", "9:16", "--no-music", "--no-sfx", "--verbose"];
+  // makersmcp gives the path of the easybrandkit script it installed.
+  const ebk = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(ebk, "process.exit(1);\n");
+  const plans = ["--out", path.join(dir, "out"), "--brand", kit, "--words", path.join(fixture, "words.json"), "--easybrandkit", ebk, "--look", "pop", "--seconds", "20", "--aspect", "9:16", "--no-music", "--no-sfx", "--verbose"];
   for (const args of [
     [url, ...plans, "--jobs", "2", "--keep"],
     [url, "--out", path.join(dir, "out"), "--brand", kit, "--seconds", "40", "--aspect", "16:9", "--jobs", "4"],
     ["plan", url, "--out", path.join(dir, "out"), "--brand", kit, "--seconds", "30.5"],
     ["plan", url, ...plans],
     ["stills", url, ...plans, "--for", "og"],
-    ["stills", none, "--for", "og", "--easybrandkit", "ebk"],
+    ["stills", none, "--for", "og", "--easybrandkit", ebk],
     ["render", none, "--jobs", "1", "--keep", "--output", path.join(dir, "m.mp4")],
     ["frames", none, "--out", path.join(dir, "f")],
     ["check", none, "--out", path.join(dir, "c"), "--expect", "1920x1080@25", "--seconds", "20-40", "--lufs", "-14", "--cues", none, "--cuts", "1,2", "--allow", "1-2"],

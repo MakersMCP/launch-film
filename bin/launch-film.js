@@ -45,10 +45,13 @@ Options:
                        or its brand.json.
   --words <file>       Use a words.json you already have instead of reading
                        the page again.
-  --easybrandkit <cmd> The easybrandkit to run: a command, or the path of
-                       its skills/easybrandkit/scripts/easybrandkit.js
-                       (default: LAUNCH_FILM_EASYBRANDKIT, an easybrandkit on
-                       PATH, else easybrandkit with npx).
+  --easybrandkit <path>
+                       The easybrandkit to run: the path of its
+                       skills/easybrandkit/scripts/easybrandkit.js or of the
+                       easybrandkit that npm installed, never another program
+                       or a command with arguments (default:
+                       LAUNCH_FILM_EASYBRANDKIT, which takes its full path, an
+                       easybrandkit on PATH, else easybrandkit with npx).
                        Install it with npm install -g easybrandkit.
   --look <name>        launch, aurora, gridline, pop or journal (default: picked
                        from the brand).
@@ -191,6 +194,14 @@ function unusable(flags, command) {
     return `--seconds "${flags.seconds}": give a length from 20 to 40 seconds, such as 30`;
   }
   if (takes("jobs") && !/^[1-4]$/.test(flags.jobs)) return `--jobs "${flags.jobs}": give a whole number from 1 to 4`;
+  // The easybrandkit given, or else the one LAUNCH_FILM_EASYBRANDKIT names,
+  // is a path alone, of easybrandkit's script or program, and is looked at
+  // by every command that takes --easybrandkit, whether or not it comes to
+  // run it (brand.js namedEasybrandkit).
+  if (OPTIONS[command].includes("easybrandkit")) {
+    const named = require("../src/brand").namedEasybrandkit(flags.easybrandkit);
+    if (named && named.refused) return named.refused;
+  }
   return null;
 }
 
@@ -413,7 +424,8 @@ async function makePlan(url, flags, run, inputs) {
   // A kit made from an App Store page carries the listing's description.
   if (!storeWords && brand.app && brand.stores[0]) storeWords = require("../src/store").wordsFromListing({ name: brand.name, description: brand.stores[0].description });
   let words;
-  // What the Chrome that reads the page's words was refused (words.js).
+  // What the Chrome that reads the page's words was refused, and what it
+  // read the page without (words.js).
   const unreached = [];
   if (flags.words) words = inputs.words;
   else if (storeWords) words = storeWords;

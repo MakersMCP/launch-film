@@ -503,10 +503,14 @@ function runner(dir, how) {
   const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal, stderr })));
   return { child, ready, ended };
 }
-// Whether it is gone within a second: one killed outright as the run ends
-// takes a moment to be gone on a loaded machine.
+// Whether it is gone within 5 s, each try judged by one look: one killed
+// outright as the run ends takes a moment to be gone on a loaded machine,
+// and every one of these lives a minute where nothing kills it (WAITS).
 async function gone(pid) {
-  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  for (let i = 0; i < 250; i++) {
+    if (!alive(pid)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   return !alive(pid);
 }
 

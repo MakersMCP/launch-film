@@ -13,11 +13,13 @@
 // no request the kit makes itself goes to another program of this machine
 // or of a private network, to another port of a public host, or to a
 // router's page or a cloud server's metadata. The same rule holds for
-// every request the browser makes, whatever makes it: a page's pictures,
+// every request the browser sends, whatever makes it: a page's pictures,
 // scripts and data, its WebSockets, a service worker's fetch, a prefetch,
 // the fetch of a certificate's issuer and a page's WebAuthn check all go
 // through the kit's own proxy (see proxy.js), which judges each by it and
-// connects only to an address it took.
+// connects only to an address it took. A request for the one host the
+// browser sends past that proxy, the one Chrome's own updater reports to,
+// ends inside the browser (see chrome.js UPDATER_HOST).
 //
 // MAKERSMCP_REFUSE_ADDRESSES, a comma list of IP addresses and CIDR ranges,
 // names more addresses that the host the kit runs on refuses, as a server's
@@ -223,7 +225,7 @@ function ownIp(raw) {
 // brand.json, and a site that sent its visitors there had the kit saved as
 // that service's, with no word.
 //
-// The proxy judges every address of every request the browser makes, and
+// The proxy judges every address of every request the browser sends, and
 // each reading takes longer the more interfaces the machine has, as a
 // Docker host has one for each container: read at each judgement, as
 // easyscreenshotkit first read them, they were read 4001 times for one load

@@ -1,8 +1,9 @@
 "use strict";
 
-// The kit's own proxy (see lib/proxy.js), which every request of the run's
-// browser goes through, without a browser: what it takes, what it refuses
-// and keeps, and that it connects only to the addresses the rule took.
+// The kit's own proxy (see src/proxy.js), which the requests the run's
+// browser sends go through, without a browser: what it takes, what it
+// refuses and keeps, and that it connects only to the addresses the rule
+// took.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -175,6 +176,12 @@ test("an address the rule took that is an IP address is connected to as it is, a
   await assert.rejects(viaProxy(proxy, "http://93.184.216.36/"), (err) => err.code === "ECONNRESET" || err.code === "ECONNABORTED" || /socket hang up/.test(err.message));
   assert.deepEqual(dials.map(({ host, port: at, handed }) => [host, at, handed]), [["93.184.216.34", 80, []], ["93.184.216.36", 80, []]]);
   assert.deepEqual(proxy.failed.map(({ key, code }) => [key, code]), [["93.184.216.36:80", "ECONNREFUSED"]]);
+});
+
+// The proxy's own name is launch-film's, under .invalid, which no DNS
+// answers. 0.3.2 gave it the name of easybrandkit's own proxy.
+test("the proxy's own name is launch-film's, under .invalid", () => {
+  assert.equal(OWN_NAME, "launch-film-proxy.invalid");
 });
 
 test("the proxy takes only requests for a whole address and tunnels: one that came to its port as an address of its own gets a 400, a probe too, and its own name and port are answered by it, the probes kept", async (t) => {
@@ -510,4 +517,122 @@ test("a reason phrase Node.js does not write is left out, a status under 100 is 
   });
   assert.ok(heldClosed, "the site was asked for the slow answer");
   assert.equal(await Promise.race([heldClosed.then(() => "ended"), new Promise((resolve) => setTimeout(resolve, 5_000, "still open"))]), "ended");
+});
+
+// What the proxy keeps for the run, as the kit reads it: what it refused,
+// the connections it could not make, the checks that came to it.
+const keptFor = (proxy) => ({ refused: proxy.refused, refusedMore: proxy.refusedMore, failed: proxy.failed, failedCount: proxy.failedCount, through: [...proxy.through] });
+const NOTHING = { refused: [], refusedMore: false, failed: [], failedCount: 0, through: [] };
+
+// The browser ends a connection to the proxy by itself, as Chrome 158 ended
+// all of them each time it built its certificate verifier anew, and then
+// asks for the page once more (chrome.js DROPPED, words.js navigate): at any
+// step of a tunnel or of a plain request, nothing of the connection it
+// ended is kept for the run, and the proxy lets go of what it made for it.
+test("a browser that ends its connection in the middle of a tunnel or a request, at any step, leaves nothing in what the proxy keeps for the run", { timeout: 60_000 }, async (t) => {
+  const closed = net.createServer();
+  closed.listen(0, "127.0.0.1");
+  await once(closed, "listening");
+  const closedPort = closed.address().port;
+  await new Promise((resolve) => closed.close(resolve));
+  // A rule that takes its time, so the browser can end the connection while
+  // the address is judged; and connections made where the test says.
+  const judged = [];
+  const slowRule = {
+    route: async (raw) => {
+      judged.push(raw);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return { why: "", addresses: ["93.184.216.34"] };
+    },
+  };
+  // An attempt "never" connects until the test ends it.
+  const made = [];
+  let dialTo = () => closedPort;
+  t.mock.method(dialLib.wire, "dial", (address, port, name) => {
+    const to = dialTo(name, port);
+    const socket = to === "never" ? new net.Socket() : net.connect({ host: "127.0.0.1", port: to });
+    made.push(socket);
+    return socket;
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  // Ended before the address was judged, the address's own connection
+  // failing: the proxy makes none.
+  for (const ask of [() => "CONNECT acme.test:443 HTTP/1.1\r\nHost: acme.test:443\r\n\r\n", () => "GET http://acme.test/ HTTP/1.1\r\nHost: acme.test\r\n\r\n"]) {
+    const proxy = await startProxy(slowRule);
+    t.after(() => proxy.close());
+    const before = judged.length;
+    const socket = net.connect(proxy.port, "127.0.0.1", () => socket.write(ask()));
+    socket.on("error", () => {});
+    while (judged.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+    socket.destroy();
+    await settle();
+    assert.deepEqual(keptFor(proxy), NOTHING, ask().split(" ")[0]);
+    assert.equal(made.length, 0, `the proxy connected for a browser that had gone (${ask().split(" ")[0]})`);
+  }
+
+  // Ended while the proxy connects, closed or ended from the browser's side,
+  // for a tunnel and for a plain request: the attempt is ended too, and a
+  // refusal it gets after the browser has gone, as one on a slow network
+  // comes, is not kept. The test waits for the proxy to end the attempt, 2 s
+  // at most, as a busy machine can take a while to come to it.
+  for (const ask of ["CONNECT acme.test:443 HTTP/1.1\r\nHost: acme.test:443\r\n\r\n", "GET http://acme.test/ HTTP/1.1\r\nHost: acme.test\r\n\r\n"]) {
+    for (const how of ["destroy", "end"]) {
+      for (const dial of ["never", "refused"]) {
+        const what = `${ask.split(" ")[0]}, ${how}, an attempt ${dial === "never" ? "that never connects" : "refused after the browser has gone"}`;
+        dialTo = () => "never";
+        const proxy = await startProxy(ruleOf(() => ["93.184.216.34"]));
+        t.after(() => proxy.close());
+        const from = made.length;
+        const socket = net.connect(proxy.port, "127.0.0.1", () => socket.write(ask));
+        socket.on("error", () => {});
+        while (made.length === from) await new Promise((resolve) => setTimeout(resolve, 5));
+        socket[how]();
+        for (const until = Date.now() + 2_000; !made[from].destroyed && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 5));
+        if (dial === "refused") made[from].destroy(Object.assign(new Error("connect ECONNREFUSED 93.184.216.34:443"), { code: "ECONNREFUSED", syscall: "connect" }));
+        await settle();
+        assert.deepEqual(keptFor(proxy), NOTHING, `ended while the proxy connected (${what})`);
+        assert.equal(made.length, from + 1, what);
+        assert.equal(made[from].destroyed, true, `the proxy's attempt went on (${what})`);
+      }
+    }
+  }
+
+  // Ended in a tunnel that carries bytes, and while a site has not answered
+  // a plain request: the site's connection is ended with it. The site
+  // answers what a tunnel carries, and holds a request's answer back.
+  const ends = [];
+  const site = net.createServer((socket) => {
+    socket.on("error", () => {});
+    ends.push(new Promise((resolve) => socket.once("close", resolve)));
+    socket.once("data", (data) => /^GET /.test(data.toString("latin1")) || socket.write("hello"));
+  });
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => site.close());
+  dialTo = () => site.address().port;
+  {
+    const proxy = await startProxy(ruleOf(() => ["93.184.216.34"]));
+    t.after(() => proxy.close());
+    const { line, socket } = await tunnel(proxy, "acme.test:443");
+    assert.equal(line, "HTTP/1.1 200 Connection Established");
+    socket.write("a TLS hello");
+    await once(socket, "data");
+    socket.destroy();
+    await settle();
+    assert.deepEqual(keptFor(proxy), NOTHING, "ended in the middle of a tunnel");
+  }
+  {
+    const proxy = await startProxy(ruleOf(() => ["93.184.216.34"]));
+    t.after(() => proxy.close());
+    const asked = ends.length;
+    const socket = net.connect(proxy.port, "127.0.0.1", () => socket.write("GET http://acme.test/held HTTP/1.1\r\nHost: acme.test\r\n\r\n"));
+    socket.on("error", () => {});
+    while (ends.length === asked) await new Promise((resolve) => setTimeout(resolve, 5));
+    socket.destroy();
+    await settle();
+    assert.deepEqual(keptFor(proxy), NOTHING, "ended while the site had not answered");
+  }
+  assert.equal(ends.length, 2);
+  assert.equal(await Promise.race([Promise.all(ends).then(() => "ended"), new Promise((resolve) => setTimeout(resolve, 5_000, "still open").unref())]), "ended", "a connection the proxy made for the browser stayed open");
 });

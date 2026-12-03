@@ -1,10 +1,12 @@
 "use strict";
 
-// The proxy every request of a run's browser goes through: a small HTTP
+// The proxy the requests of a run's browser go through: a small HTTP
 // proxy of the kit's own on 127.0.0.1, started before the browser, which is
 // started with it as its proxy for every address, this machine's own among
-// them, with every name failing in its own lookup and with its own DNS over
-// HTTPS off (see chrome.js launch). So the browser looks no name up and
+// them, but for the one host Chrome's own updater reports to, which is sent
+// past it to end inside the browser (see chrome.js UPDATER_HOST), with
+// every name failing in its own lookup and with its own DNS over HTTPS off
+// (see chrome.js launch). So the browser looks no name up and
 // connects nowhere itself, but to a server of DNS over HTTPS that a Chrome
 // policy names at 127.0.0.1: whatever asks for an address, a page, a frame,
 // a picture, a script, the data a page fetches, a WebSocket, a service
@@ -146,12 +148,14 @@ const plainHost = (url) => url.hostname.replace(/^\[|\]$/g, "");
 // Where a failed connection is kept: its host and port.
 const keyOf = (url) => `${plainHost(url).toLowerCase()}:${portOf(url)}`;
 
-// The proxy's own name, under .invalid, which no DNS answers: the browser
-// is asked for it to show that its requests come here (see chrome.js
-// throughProxy), and its own push channel is pointed at it (see chrome.js
-// launch). A request for it, or for this machine on the proxy's own port,
-// is the proxy's own: answered here, and kept nowhere but as a probe.
-const OWN_NAME = "easybrandkit-proxy.invalid";
+// The proxy's own name, launch-film's, under .invalid, which no DNS
+// answers: the browser is asked for it to show that its requests come here
+// (see chrome.js throughProxy). Nothing else is pointed at it: the sign-up
+// for Chrome's own push channel is asked of a port Chrome refuses to send
+// to (see chrome.js chromeArgs). A request for it, or for this machine on
+// the proxy's own port, is the proxy's own: answered here, and kept nowhere
+// but as a probe.
+const OWN_NAME = "launch-film-proxy.invalid";
 
 // Why a request is refused when the browser was started with no rule.
 const NO_RULE = "is not opened by a browser the kit gave no rule for the addresses it opens";
@@ -247,13 +251,16 @@ function startProxy(guard) {
   // its own for each. Agent keeps them by the host as the request names it,
   // a name or an IP address, and its port, and makes each by connect, so to
   // an address the rule took for that host and held (see hold), which close
-  // ends; one idle for 5 s is closed.
+  // ends; one idle for 5 s is closed. The request's signal ends the attempts
+  // of a browser that gave the request up (answer), and their failure is then
+  // not kept.
   const agent = new http.Agent({ keepAlive: true, timeout: 5_000 });
   agent.createConnection = (options, made) => {
-    connect(options.easybrandkitUrl, options.easybrandkitAddresses).then(
+    const signal = options.easybrandkitSignal || null;
+    connect(options.easybrandkitUrl, options.easybrandkitAddresses, signal).then(
       (socket) => made(null, socket),
       (err) => {
-        failed(options.easybrandkitUrl, err);
+        if (!(signal && signal.aborted)) failed(options.easybrandkitUrl, err);
         made(err);
       },
     );
@@ -292,7 +299,10 @@ function startProxy(guard) {
     // closed after it: one kept open that the site has closed meanwhile
     // fails it, and its body cannot be sent again.
     const bodiless = req.headers["content-length"] === undefined && req.headers["transfer-encoding"] === undefined;
-    const options = { method: req.method, path: `${url.pathname}${url.search}`, headers, setHost: false, maxHeaderSize: HEADER_MOST, insecureHTTPParser: true, host: plainHost(url), port: Number(portOf(url)), easybrandkitUrl: url, easybrandkitAddresses: addresses };
+    // Aborted when the browser gives the request up: the connection under
+    // way for it ends, and no failure of it is kept, as for a tunnel.
+    const given = new AbortController();
+    const options = { method: req.method, path: `${url.pathname}${url.search}`, headers, setHost: false, maxHeaderSize: HEADER_MOST, insecureHTTPParser: true, host: plainHost(url), port: Number(portOf(url)), easybrandkitUrl: url, easybrandkitAddresses: addresses, easybrandkitSignal: given.signal };
     let answered = false;
     let gone = false;
     let asked;
@@ -335,10 +345,13 @@ function startProxy(guard) {
       else req.pipe(one);
     };
     send(false);
-    // The browser that gives the request up ends its connection too.
+    // The browser that gives the request up ends its connection too, closed
+    // or ended from its side, which the server answers by closing it.
     res.on("close", () => {
       gone = true;
-      if (!res.writableFinished) asked.destroy();
+      if (res.writableFinished) return;
+      given.abort();
+      asked.destroy();
     });
   };
   // A CONNECT tunnel to the host and port it names.
@@ -351,29 +364,43 @@ function startProxy(guard) {
     }
     if (ownAddress(url)) return socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
     const what = `${url.hostname}:${portOf(url)}`;
+    // A browser that gives the tunnel up before it is made, as Chrome does
+    // as it closes its connections by itself, ends the connection, or its
+    // side of it, which the proxy's end keeps open (an http server's
+    // connections are half open): no connection is made for it then, the
+    // attempts under way end, and none that failed is kept, where it would
+    // be told as the page's (chrome.js proxyFailure). A plain request is
+    // left the same way (answer).
+    const given = new AbortController();
+    const up = () => given.abort();
+    socket.once("end", up);
+    socket.once("close", up);
+    const letGo = () => {
+      socket.removeListener("end", up);
+      socket.removeListener("close", up);
+    };
     // A tunnel carries https, or a WebSocket, to the host and port it
     // names: it is judged as an https address there.
     const { why, addresses } = await route(url.href);
     if (why) {
+      letGo();
       await refuse(what, why, socket);
       return socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
     }
-    // A browser that gives the tunnel up while it is made ends the attempts
-    // under way.
-    const given = new AbortController();
-    const up = () => given.abort();
-    socket.once("close", up);
     let upstream;
     try {
       upstream = await connect(url, addresses, given.signal);
     } catch (err) {
-      if (given.signal.aborted) return;
-      socket.removeListener("close", up);
+      letGo();
+      if (given.signal.aborted) return socket.destroy();
       failed(url, err);
       return socket.end("HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n");
     }
-    socket.removeListener("close", up);
-    if (socket.destroyed) return upstream.destroy();
+    letGo();
+    if (socket.destroyed) {
+      upstream.destroy();
+      return socket.destroy();
+    }
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head && head.length) upstream.write(head);
     upstream.pipe(socket);

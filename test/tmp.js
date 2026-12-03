@@ -73,7 +73,7 @@ function stillRunning() {
     }
     // pid (comm) state ppid ...: the name in brackets can hold anything.
     const [state, ppid] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    if (state === "Z") continue;
+    if (state === "Z" || state === "X") continue;
     parents.set(Number(name), Number(ppid));
     try {
       if (fs.readFileSync(`/proc/${name}/environ`, "latin1").split("\0").includes(`LAUNCH_FILM_TESTS=${root}`)) marked.add(Number(name));
@@ -136,7 +136,10 @@ function pidOf(pid) {
 
 // Whether a process is there and has not ended. One that has ended stays a
 // zombie where nothing reaps it, as in a container whose first process is
-// not an init.
+// not an init. One reaped while it is looked at shows as a zombie, then as
+// dead (X), then not at all, so after the signal finds it, its /proc file
+// can be gone: each of these is a process that has ended. Where there is no
+// /proc, the signal alone tells.
 function alive(pid) {
   pidOf(pid);
   try {
@@ -145,9 +148,9 @@ function alive(pid) {
     return false;
   }
   try {
-    return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
-  } catch {
-    return true;
+    return !/^\d+ \(.*\) [ZX]/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch (err) {
+    return !(["ENOENT", "ESRCH"].includes(err.code) && fs.existsSync("/proc/self/stat"));
   }
 }
 

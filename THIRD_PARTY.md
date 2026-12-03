@@ -43,7 +43,7 @@ They are embedded in the pages that are rendered, and reach the film only as pix
 
 ### easybrandkit
 
-`launch-film <url>` and `launch-film plan <url>` run [easybrandkit](https://github.com/MakersMCP/easybrandkit) (MIT, by the same author) to read the site: an easybrandkit installed on PATH (`npm install -g easybrandkit`), or else `npx -y easybrandkit@0.4.3`, and `npx -y github:MakersMCP/easybrandkit#v0.4.3` when npm cannot give it. `LAUNCH_FILM_EASYBRANDKIT` names another command.
+`launch-film <url>` and `launch-film plan <url>` run [easybrandkit](https://github.com/MakersMCP/easybrandkit) (MIT, by the same author) to read the site: an easybrandkit installed on PATH (`npm install -g easybrandkit`), or else `npx -y --package=easybrandkit@0.4.4 easybrandkit`, and `npx -y --package=github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f easybrandkit`, by the commit 0.4.4 was published from, when npm cannot give it. `--easybrandkit` or `LAUNCH_FILM_EASYBRANDKIT` names another one by the path of its script or its program.
 
 ## Used from your machine, not shipped
 

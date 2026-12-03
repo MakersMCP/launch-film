@@ -2,8 +2,8 @@
 // ─── the addresses launch-film opens ───────────────────────────────────────
 // Every request launch-film makes itself (the page a plan reads the words
 // of, an App Store listing's lookup with its icon and screenshots, and the
-// faces Google Fonts gives) and every request of the Chrome that reads a
-// site's words (chrome.js, through its proxy, proxy.js) is held to the rule
+// faces Google Fonts gives) and every request the Chrome that reads a site's
+// words sends (chrome.js, through its proxy, proxy.js) is held to the rule
 // the kits share (address.js): the address the run was given keeps its
 // scheme, host and port, and any other address is asked for only on port 80
 // or 443 of the public internet, never at an address of this machine or on
@@ -28,8 +28,8 @@ const ruleFor = (given = null) => guardFor(given || null, { refused: refusedAddr
 
 // The run's own rule, which the command sets for the address it was given
 // (setRun), and which is one with no address given where it sets none, as
-// for a render. Every request of the run and of its browser that reads a
-// site goes by it, so a name is looked up once a run.
+// for a render. Every request of the run, and every one its browser that
+// reads a site sends, goes by it, so a name is looked up once a run.
 let current = null;
 function setRun(given = null) {
   current = ruleFor(given);

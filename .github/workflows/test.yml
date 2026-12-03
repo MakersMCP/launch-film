@@ -5,25 +5,40 @@ on:
   pull_request:
 
 jobs:
+  # Ubuntu 22.04 with its ffmpeg 4.4.2, Ubuntu 24.04 with its 6.1 and
+  # ubuntu-latest, the newest Ubuntu GitHub runs, each with Node.js 22, the
+  # lowest launch-film takes, and Node.js 24. Each runner comes with Google
+  # Chrome. Where the tests find no Chrome on CI they fail, as each test that
+  # starts it would be skipped (test/ci.test.js).
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-      # Ubuntu 24.04 blocks the user namespaces Chrome's sandbox needs.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+          node-version: ${{ matrix.node }}
+      # Ubuntu 24.04 and later block the user namespaces Chrome's sandbox
+      # needs; 22.04 has no such setting.
+      - name: Let Chrome start
+        run: if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
       - run: npm test
 
-  # Ubuntu 22.04's ffmpeg 4.4.2, the oldest ffmpeg the kit runs on. There is
-  # no Chrome here, so the tests that render pages are skipped.
+  # Ubuntu 22.04's ffmpeg 4.4.2, the oldest ffmpeg the kit runs on, as root.
+  # There is no Chrome here, so the tests that render pages are skipped, as
+  # the job says to the tests.
   ffmpeg-4-4:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     env:
       DEBIAN_FRONTEND: noninteractive
+      LAUNCH_FILM_TESTS_WITHOUT_CHROME: ffmpeg 4.4.2 in a container with no Chrome
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends ffmpeg
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

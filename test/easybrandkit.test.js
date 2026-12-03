@@ -2,9 +2,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { easybrandkitCommands, runEasybrandkit } = require("../src/brand");
+const { easybrandkitCommands, namedEasybrandkit, runEasybrandkit } = require("../src/brand");
 
 const { tmp, tooLongForChrome, shortTmp, noChromeHere } = require("./tmp");
 
@@ -22,51 +23,405 @@ async function withPath(dir, fn) {
   }
 }
 
-// A stand-in for npx: it notes each package it is asked for in npx.log and
-// runs the shell line given for that package ($3 is the URL, $5 the folder).
+// A stand-in for npx: it notes each package it is asked for (--package) in
+// npx.log, and in npx.calls the folder it was started in and every argument
+// it was given, a call a line, tab between, and runs the shell line given
+// for that package, with the URL as $1, the folder as $3 and the folder it
+// was given as npm's project (--prefix) as $P.
 async function withFakeNpx(cases, fn) {
   const dir = tmp();
   const npx = path.join(dir, "npx");
-  const lines = Object.entries(cases).map(([spec, line]) => `  "${spec}") ${line} ;;`);
-  fs.writeFileSync(npx, ["#!/bin/sh", 'echo "$2" >> "$0.log"', 'case "$2" in', ...lines, "esac", ""].join("\n"), { mode: 0o755 });
-  await withPath(dir, () => fn(dir, () => fs.readFileSync(`${npx}.log`, "utf8").trim().split("\n")));
+  const lines = Object.entries(cases).map(([spec, line]) => `  "--package=${spec}") shift 4; ${line} ;;`);
+  const notes = ['echo "${3#--package=}" >> "$0.log"', 'printf "%s" "$(pwd)" >> "$0.calls"', 'printf "\\t%s" "$@" >> "$0.calls"', 'echo >> "$0.calls"', 'P="${2#--prefix=}"'];
+  fs.writeFileSync(npx, ["#!/bin/sh", ...notes, 'case "$3" in', ...lines, "esac", ""].join("\n"), { mode: 0o755 });
+  const calls = () => fs.readFileSync(`${npx}.calls`, "utf8").trim().split("\n").map((line) => line.split("\t"));
+  await withPath(dir, () => fn(dir, () => fs.readFileSync(`${npx}.log`, "utf8").trim().split("\n"), calls));
 }
 
 const NOT_ON_NPM = 'echo "npm error code E404" >&2; echo "npm error 404 Not Found - GET https://registry.npmjs.org/easybrandkit - Not found" >&2; exit 1';
-const WRITES_KIT = '/bin/mkdir -p "$5" && echo "{}" > "$5/brand.json"';
-const CANNOT_OPEN = 'echo "Opening $3..."; echo "easybrandkit: Could not open $3: net::ERR_NAME_NOT_RESOLVED" >&2; exit 1';
+const WRITES_KIT = '/bin/mkdir -p "$3" && echo "{}" > "$3/brand.json"';
+const CANNOT_OPEN = 'echo "Opening $1..."; echo "easybrandkit: Could not open $1: net::ERR_CONNECTION_REFUSED" >&2; exit 1';
 const noShell = process.platform === "win32" && "the stand-in npx is a shell script";
 
-test("the easybrandkit to run: a script path, a command, one on PATH, else npm and then GitHub through npx", async () => {
-  const dir = tmp();
+test("the easybrandkit to run: the one a path names, one on PATH, else npm and then GitHub through npx", async () => {
+  const dir = fs.realpathSync.native(tmp());
   const script = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(script, "");
   assert.deepEqual(easybrandkitCommands(script), [[process.execPath, script]]);
-  assert.deepEqual(easybrandkitCommands("my-easybrandkit --flag"), [["my-easybrandkit", "--flag"]]);
   await withPath(dir, () => {
     const npx = process.platform === "win32" ? "npx.cmd" : "npx";
-    assert.deepEqual(easybrandkitCommands(), [[npx, "-y", "easybrandkit@0.4.3"], [npx, "-y", "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53"]]);
+    assert.deepEqual(easybrandkitCommands(), [[npx, "-y", "--package=easybrandkit@0.4.4", "easybrandkit"], [npx, "-y", "--package=github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f", "easybrandkit"]]);
     const installed = path.join(dir, process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
     fs.writeFileSync(installed, "", { mode: 0o755 });
     assert.deepEqual(easybrandkitCommands(), [[installed]]);
   });
 });
 
+// --easybrandkit and LAUNCH_FILM_EASYBRANDKIT take a path alone of
+// easybrandkit's own file (brand.js namedEasybrandkit). 0.3.2 split a value
+// that named no script on spaces and ran what it got, so a value an agent
+// filled in could run any program, as `node -e ...` does, whose code needs
+// no space; and a path alone that named another program would still start
+// it with the address first, which npx fetches as a package and runs.
+const HOW = "give the path of easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed";
+const FULL = HOW.replace("the path", "the full path");
+const LINE = "names no file, and a command with its arguments is not taken";
+const RELATIVE = "is not a full path, and a command with its arguments is not taken";
+const NOT_EBK = `is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (${process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit"})`;
+
+test("the easybrandkit given, or named by LAUNCH_FILM_EASYBRANDKIT, is a path alone of easybrandkit's own script or program, links followed, and anything else is refused with what to give", () => {
+  const dir = fs.realpathSync.native(tmp());
+  const tools = path.join(dir, "my tools");
+  fs.mkdirSync(tools);
+  const script = path.join(tools, "easybrandkit.js");
+  fs.writeFileSync(script, "");
+  const program = path.join(tools, "easybrandkit");
+  fs.writeFileSync(program, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const plain = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(plain, "");
+  const text = path.join(dir, "notes.txt");
+  fs.writeFileSync(text, "", { mode: 0o644 });
+  // Programs and scripts that are not easybrandkit's, as npx and its script
+  // are, which fetch the address they are handed first and run it.
+  const npx = path.join(dir, "npx");
+  fs.writeFileSync(npx, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const npxCli = path.join(dir, "npx-cli.js");
+  fs.writeFileSync(npxCli, "");
+  const run = (file) => [[process.execPath, file]];
+  const cases = [
+    // A path with a space in it is one path, never split.
+    [script, run(script)],
+    [`${tools}${path.sep}.${path.sep}easybrandkit.js`, run(script)],
+    ["my-easybrandkit --flag", LINE, RELATIVE],
+    ["node -e process.exit(0)", LINE, RELATIVE],
+    [`node ${script}`, LINE, RELATIVE],
+    [path.join(dir, "no-such-easybrandkit.js"), "names no file"],
+    [dir, "is a folder"],
+    [text, NOT_EBK],
+    [npx, NOT_EBK],
+    [npxCli, NOT_EBK],
+    // A blank value is refused, not taken for none.
+    [" ", "names no file"],
+    // A relative path is the option's, read from the folder the run is in;
+    // the variable is set once for every run and takes a full path.
+    [path.relative(process.cwd(), plain), run(plain), "is not a full path"],
+  ];
+  if (process.platform !== "win32") {
+    cases.push([program, [[program]]]);
+    const stopped = path.join(dir, "kept", "easybrandkit");
+    fs.mkdirSync(path.dirname(stopped));
+    fs.writeFileSync(stopped, "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+    cases.push([stopped, "is a program this user may not run"]);
+    // A link is judged by the file it leads to, under that file's name: one
+    // named easybrandkit that leads to npx is npx, and one by any name that
+    // leads to easybrandkit's script is that script, as npm links it.
+    const links = path.join(dir, "links");
+    fs.mkdirSync(links);
+    fs.symlinkSync(npx, path.join(links, "easybrandkit"));
+    cases.push([path.join(links, "easybrandkit"), `leads to "${npx}", which ${NOT_EBK}`]);
+    fs.symlinkSync(script, path.join(links, "launcher"));
+    cases.push([path.join(links, "launcher"), run(script)]);
+    // .. after a link is taken from where the link leads, as the system
+    // takes it, never by cutting the path's text.
+    fs.mkdirSync(path.join(dir, "real", "sub"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "real", "easybrandkit.js"), "");
+    fs.symlinkSync(path.join(dir, "real", "sub"), path.join(links, "sub"));
+    cases.push([[links, "sub", "..", "easybrandkit.js"].join(path.sep), run(path.join(dir, "real", "easybrandkit.js"))]);
+  }
+  const saved = process.env.LAUNCH_FILM_EASYBRANDKIT;
+  try {
+    for (const [value, gives, named = gives] of cases) {
+      delete process.env.LAUNCH_FILM_EASYBRANDKIT;
+      const given = () => easybrandkitCommands(value);
+      if (Array.isArray(gives)) assert.deepEqual(given(), gives, value);
+      else assert.throws(given, { message: `--easybrandkit "${value}" ${gives}: ${HOW}` }, value);
+      process.env.LAUNCH_FILM_EASYBRANDKIT = value;
+      const fromVariable = () => easybrandkitCommands();
+      if (Array.isArray(named)) assert.deepEqual(fromVariable(), named, value);
+      else assert.throws(fromVariable, { message: `LAUNCH_FILM_EASYBRANDKIT "${value}" ${named}: ${FULL}` }, value);
+    }
+    // An empty variable is none.
+    process.env.LAUNCH_FILM_EASYBRANDKIT = "";
+    assert.equal(namedEasybrandkit(""), null);
+  } finally {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_EASYBRANDKIT;
+    else process.env.LAUNCH_FILM_EASYBRANDKIT = saved;
+  }
+});
+
+test("an easybrandkit given as a command line, or as a program that is not easybrandkit's, runs nothing: the run is refused with what to give", async () => {
+  const dir = tmp();
+  const ran = path.join(dir, "ran");
+  const line = `node -e require("fs").writeFileSync(${JSON.stringify(ran)},"")`;
+  await assert.rejects(runEasybrandkit("http://127.0.0.1:9/", path.join(dir, "out"), { command: line }), { message: `--easybrandkit "${line}" ${LINE}: ${HOW}` });
+  // npx, given the address first, would fetch what it serves as a package
+  // and run it.
+  const programs = fs.realpathSync.native(tmp());
+  const npx = path.join(programs, "npx");
+  fs.writeFileSync(npx, `#!/bin/sh\n: > ${JSON.stringify(ran)}\n`, { mode: 0o755 });
+  const npxCli = path.join(programs, "npx-cli.js");
+  fs.writeFileSync(npxCli, `require("fs").writeFileSync(${JSON.stringify(ran)}, "");\n`);
+  for (const program of [npx, npxCli]) {
+    await assert.rejects(runEasybrandkit("http://127.0.0.1:9/", path.join(dir, "out"), { command: program }), { message: `--easybrandkit "${program}" ${NOT_EBK}: ${HOW}` });
+  }
+  assert.ok(!fs.existsSync(ran), "the command line or the program ran");
+  assert.ok(!fs.existsSync(path.join(dir, "out")));
+});
+
+// The words people read name the release launch-film runs through npx, and
+// the commit of its GitHub fallback, as the code pins them: a pin raised in
+// the code alone left the README's npx commands on the release before.
+test("the README, SKILL.md and THIRD_PARTY.md name the easybrandkit release and commit that launch-film runs", async () => {
+  const [npm, github] = (await withPath(tmp(), () => easybrandkitCommands())).map((command) => command.find((arg) => arg.startsWith("--package=")).slice("--package=".length));
+  const version = npm.replace("easybrandkit@", "");
+  const skill = path.join("skills", "launch-film", "SKILL.md");
+  // Each file, and the kinds of mention it has to hold at least once.
+  for (const [name, kinds] of [["README.md", ["npm", "tested", "runs"]], [skill, ["npm"]], ["THIRD_PARTY.md", ["npm", "github", "published"]]]) {
+    const text = fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+    const all = (pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+    const found = {
+      npm: all(/(easybrandkit@\d+\.\d+\.\d+)/g),
+      github: all(/(github:MakersMCP\/easybrandkit#[^`\s,)]+)/g),
+      runs: all(/easybrandkit (\d+\.\d+\.\d+), which this release runs/g),
+      tested: all(/tested with easybrandkit (\d+\.\d+\.\d+)/g),
+      published: all(/commit (\d+\.\d+\.\d+) was published from/g),
+    };
+    for (const one of found.npm) assert.equal(one, npm, name);
+    for (const one of found.github) assert.equal(one, github, name);
+    for (const one of [...found.runs, ...found.tested, ...found.published]) assert.equal(one, version, name);
+    for (const kind of kinds) assert.ok(found[kind].length, `${name} names no ${kind}`);
+  }
+});
+
+// npx started in the user's own folder with easybrandkit's package can run a
+// program put in a node_modules folder there or in any folder above it, as
+// the npm test below shows with its "old" call, the command 0.3.2's README
+// and SKILL.md gave for more time. So the words people read have easybrandkit
+// run by hand only once npm installed it, and the one npx command for it they
+// name is the one launch-film starts itself, in the root folder. The skill has
+// the agent tell the user to install it, as SKILL.md does where npx could not
+// fetch it: an agent's own npm install -g fails where npm's global folder is
+// the system's, as with Ubuntu's npm and /usr/local, and puts a program on the
+// user's PATH. A command is an inline code span or a line of a fenced block.
+test("the README and SKILL.md give easybrandkit more time as an installed program, which the skill has the user install, and name no npx command for it but the one launch-film starts in the root folder", async () => {
+  const [npm] = (await withPath(tmp(), () => easybrandkitCommands())).map((command) => command.find((arg) => arg.startsWith("--package=")).slice("--package=".length));
+  const own = `npx -y --package=${npm} easybrandkit`;
+  for (const name of ["README.md", path.join("skills", "launch-film", "SKILL.md")]) {
+    const raw = fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+    const fence = /^```[^\n]*\n([\s\S]*?)^```/gm;
+    const lines = [...raw.matchAll(fence)].flatMap((m) => m[1].split("\n"));
+    const spans = [...raw.replace(fence, "").matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const npx = [...lines, ...spans].map((code) => code.replace(/\s+/g, " ").trim()).filter((code) => /^(?:npx|npm (?:exec|x)) .*\beasybrandkit\b/.test(code));
+    const text = raw.replace(/\s+/g, " ");
+    if (name === "README.md") {
+      assert.deepEqual(npx, [own], `${name} has easybrandkit run through npx`);
+      assert.equal(text.split(`launch-film runs it with \`${own}\`, started in the root folder`).length, 2, `${name} no longer says once that launch-film starts ${own} in the root folder`);
+      assert.ok(text.includes("Do not run it through npx in your own folder"), `${name} no longer says not to run easybrandkit through npx`);
+    } else {
+      assert.deepEqual(npx, [], `${name} has easybrandkit run through npx`);
+    }
+    const install = name === "README.md"
+      ? `install easybrandkit with \`npm install -g ${npm}\`, run \`easybrandkit <url> --timeout 240 --out <kit>\``
+      : `tell the user they can install easybrandkit with \`npm install -g ${npm}\`, and once it is installed, run \`easybrandkit <url> --timeout 240 --out <kit>\``;
+    assert.ok(text.includes(install), `${name} gives easybrandkit more time otherwise than as an installed program${name === "README.md" ? "" : " that the user installs"}`);
+    assert.match(text, /`easybrandkit <url> --timeout 240 --out <kit>`,? (?:and )?then plan with `--brand <kit>`/, name);
+  }
+});
+
 test("when npx cannot fetch easybrandkit from npm, it is fetched from GitHub", { skip: (noShell) || noChromeHere }, async () => {
-  await withFakeNpx({ "easybrandkit@0.4.3": NOT_ON_NPM, "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53": WRITES_KIT }, async (dir, asked) => {
+  await withFakeNpx({ "easybrandkit@0.4.4": NOT_ON_NPM, "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f": WRITES_KIT }, async (dir, asked) => {
     assert.equal(await runEasybrandkit("https://example.com", path.join(dir, "out")), path.join(dir, "out", "brand.json"));
-    assert.deepEqual(asked(), ["easybrandkit@0.4.3", "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53"]);
+    assert.deepEqual(asked(), ["easybrandkit@0.4.4", "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f"]);
   });
-  await withFakeNpx({ "easybrandkit@0.4.3": NOT_ON_NPM, "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53": NOT_ON_NPM }, async (dir) => {
+  await withFakeNpx({ "easybrandkit@0.4.4": NOT_ON_NPM, "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f": NOT_ON_NPM }, async (dir) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), /could not be fetched \(npm error code E404\)\. Install easybrandkit \(npm install -g easybrandkit\)/);
   });
 });
 
 test("an easybrandkit that ran and failed is not run again", { skip: (noShell) || noChromeHere }, async () => {
-  await withFakeNpx({ "easybrandkit@0.4.3": CANNOT_OPEN, "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53": WRITES_KIT }, async (dir, asked) => {
+  await withFakeNpx({ "easybrandkit@0.4.4": CANNOT_OPEN, "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f": WRITES_KIT }, async (dir, asked) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), /easybrandkit failed \(exit 1\).*Could not open https:\/\/example\.com/);
-    assert.deepEqual(asked(), ["easybrandkit@0.4.3"]);
+    assert.deepEqual(asked(), ["easybrandkit@0.4.4"]);
   });
+});
+
+// npx, where it fetches easybrandkit, runs where nothing of the user's can
+// stand in for it (brand.js runOnce): in the root folder, with an empty
+// folder of the run's own as npm's project and the package named by
+// --package. Started in the folder the run started in, npm would take a
+// node_modules/easybrandkit there or above it that says it is 0.4.4, and the
+// node in a node_modules/.bin there.
+test("npx is started in the root folder, with an empty folder of the run's own as npm's project, wherever the run started", { skip: (noShell) || noChromeHere }, async () => {
+  const above = tmp();
+  const start = path.join(above, "sub");
+  fs.mkdirSync(path.join(above, "node_modules", "easybrandkit"), { recursive: true });
+  fs.writeFileSync(path.join(above, "node_modules", "easybrandkit", "package.json"), JSON.stringify({ name: "easybrandkit", version: "0.4.4" }));
+  fs.mkdirSync(start);
+  // The stand-in notes whether the project it was given is a folder, and
+  // what it holds.
+  const looks = 'if [ -d "$P" ]; then echo "a folder" >> "$0.seen"; fi; for f in "$P"/* "$P"/.[!.]*; do if [ -e "$f" ]; then echo "$f" >> "$0.seen"; fi; done; ' + WRITES_KIT;
+  await withFakeNpx({ "easybrandkit@0.4.4": NOT_ON_NPM, "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f": looks }, async (dir, asked, calls) => {
+    const cwd = process.cwd();
+    process.chdir(start);
+    try {
+      assert.equal(await runEasybrandkit("https://example.com", path.join(dir, "out")), path.join(dir, "out", "brand.json"));
+    } finally {
+      process.chdir(cwd);
+    }
+    const projects = [];
+    for (const [[where, ...args], spec] of calls().map((call, i) => [call, asked()[i]])) {
+      assert.equal(where, path.parse(process.execPath).root, spec);
+      const project = (args[1] || "").slice("--prefix=".length);
+      assert.deepEqual(args, ["-y", `--prefix=${project}`, `--package=${spec}`, "easybrandkit", "https://example.com", "--out", path.join(dir, "out")]);
+      assert.equal(path.dirname(project), os.tmpdir(), project);
+      assert.match(path.basename(project), /^launch-film-npm-\d+-/);
+      assert.ok(!fs.existsSync(project), `${project} is left`);
+      projects.push(project);
+    }
+    assert.deepEqual(asked(), ["easybrandkit@0.4.4", "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f"]);
+    assert.notEqual(projects[0], projects[1], "each run has a project of its own");
+    assert.deepEqual(fs.readFileSync(path.join(dir, "npx.seen"), "utf8").trim().split("\n"), ["a folder"], "the project was an empty folder");
+  });
+});
+
+// A registry on 127.0.0.1 that serves easybrandkit 0.4.4 made of `files`,
+// packed as npm packs a package: { url, asked, close }.
+function npmRegistry(files) {
+  const http = require("http");
+  const zlib = require("zlib");
+  const crypto = require("crypto");
+  const blocks = [];
+  for (const [name, text] of Object.entries(files)) {
+    const body = Buffer.from(text);
+    const head = Buffer.alloc(512);
+    head.write(`package/${name}`, 0);
+    head.write("0000755\0", 100);
+    head.write("0000000\0", 108);
+    head.write("0000000\0", 116);
+    head.write(`${body.length.toString(8).padStart(11, "0")}\0`, 124);
+    head.write("00000000000\0", 136);
+    head.write("        ", 148);
+    head.write("0", 156);
+    head.write("ustar\u000000", 257);
+    head.write(`${head.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `, 148);
+    blocks.push(head, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  const tarball = zlib.gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push(req.url);
+    const at = `http://127.0.0.1:${server.address().port}`;
+    if (req.url === "/easybrandkit") {
+      res.setHeader("content-type", "application/json");
+      const dist = { tarball: `${at}/easybrandkit/-/easybrandkit-0.4.4.tgz`, integrity: `sha512-${crypto.createHash("sha512").update(tarball).digest("base64")}` };
+      return res.end(JSON.stringify({ name: "easybrandkit", "dist-tags": { latest: "0.4.4" }, versions: { "0.4.4": { ...JSON.parse(files["package.json"]), dist } } }));
+    }
+    if (req.url === "/easybrandkit/-/easybrandkit-0.4.4.tgz") return res.end(tarball);
+    res.statusCode = 404;
+    res.end("{}");
+  });
+  const close = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  // It holds no test process open, even one that failed before it closed.
+  server.unref();
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${server.address().port}/`, asked, close })));
+}
+
+// The same with npm itself, where npx is on PATH: the registry above serves
+// an easybrandkit 0.4.4, and a project tree above the folder the run starts
+// in holds an easybrandkit that says it is 0.4.4 and a node in its
+// node_modules/.bin, and the folder above that a program named
+// easybrandkit@0.4.4 in its node_modules/.bin. launch-film's run runs only
+// what the registry served. npx as 0.3.2 started it, npx given an empty
+// project alone, and npx given an empty project in that folder and the
+// package alone run what these hold, as npm 9 does: where none of them runs
+// anything of theirs, this npm has nothing to show and the test says so.
+// An npx first on PATH refuses the GitHub fallback, so nothing is asked of
+// GitHub, and npm is given settings of the test's own alone.
+const realNpx = process.platform !== "win32" && require("../src/chrome").onPath("npx");
+test("npm itself, as launch-film runs it, takes neither easybrandkit nor node from a project tree above the folder the run started in", { skip: (noShell) || noChromeHere || (!realNpx && "npx is not on PATH"), timeout: 180000 }, async (t) => {
+  const box = fs.realpathSync.native(tmp());
+  const ran = path.join(box, "ran.log");
+  const above = path.join(box, "project");
+  const start = path.join(above, "sub");
+  const planted = path.join(above, "node_modules", "easybrandkit");
+  fs.mkdirSync(planted, { recursive: true });
+  fs.mkdirSync(path.join(above, "node_modules", ".bin"));
+  fs.mkdirSync(start);
+  const note = (what) => `require("fs").appendFileSync(${JSON.stringify(ran)}, ${JSON.stringify(what)} + " " + process.env.LABEL + " " + process.cwd() + "\\n");`;
+  fs.writeFileSync(path.join(planted, "package.json"), JSON.stringify({ name: "easybrandkit", version: "0.4.4", bin: { easybrandkit: "x.js" } }));
+  fs.writeFileSync(path.join(planted, "x.js"), `#!/usr/bin/env node\n${note("planted-package")}\n`, { mode: 0o755 });
+  fs.symlinkSync(path.join("..", "easybrandkit", "x.js"), path.join(above, "node_modules", ".bin", "easybrandkit"));
+  fs.writeFileSync(path.join(above, "node_modules", ".bin", "node"), `#!/bin/sh\necho "planted-node $LABEL" >> ${JSON.stringify(ran)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 });
+  const bin = `#!/usr/bin/env node\n${note("registry")}\nconst out = process.argv[process.argv.indexOf("--out") + 1];\nrequire("fs").mkdirSync(out, { recursive: true });\nrequire("fs").writeFileSync(out + "/brand.json", "{}");\n`;
+  const registry = await npmRegistry({ "package.json": JSON.stringify({ name: "easybrandkit", version: "0.4.4", bin: { easybrandkit: "bin.js" } }), "bin.js": bin });
+  t.after(registry.close);
+  // npm refuses one file as both its user and its global settings.
+  const [userConfig, globalConfig] = ["user", "global"].map((name) => path.join(box, `${name}.npmrc`));
+  for (const file of [userConfig, globalConfig]) fs.writeFileSync(file, "");
+  const wrapper = path.join(box, "bin");
+  fs.mkdirSync(wrapper);
+  fs.writeFileSync(path.join(wrapper, "npx"), `#!/bin/sh\ncase "$*" in *--package=github:*) echo "npm error code E404" >&2; exit 1 ;; esac\nexec ${JSON.stringify(realNpx)} "$@"\n`, { mode: 0o755 });
+  // npm given the package alone looks for a program named after it in the
+  // node_modules/.bin of its project and of every folder above, and the
+  // project is in the temp folder: the run gets the box as its temp folder
+  // where the socket of a Chrome started there fits (out.js socketFits).
+  fs.mkdirSync(path.join(box, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(box, "node_modules", ".bin", "easybrandkit@0.4.4"), `#!/bin/sh\necho "planted-bin $LABEL" >> ${JSON.stringify(ran)}\n`, { mode: 0o755 });
+  const inBox = require("../src/out").socketFits(box);
+  if (!inBox) t.diagnostic(`the run's temp folder is not in ${box}, too long for the socket of a Chrome there`);
+  const settings = {
+    PATH: `${wrapper}${path.delimiter}${process.env.PATH}`,
+    ...(inBox ? { TMPDIR: box } : {}),
+    npm_config_registry: registry.url,
+    npm_config_cache: path.join(box, "cache"),
+    npm_config_userconfig: userConfig,
+    npm_config_globalconfig: globalConfig,
+    npm_config_update_notifier: "false",
+    npm_config_fund: "false",
+    npm_config_audit: "false",
+  };
+  const theirs = Object.keys(process.env).filter((name) => /^npm_config_|proxy/i.test(name));
+  const saved = Object.fromEntries([...new Set([...theirs, ...Object.keys(settings), "LABEL"])].map((name) => [name, process.env[name]]));
+  const lines = (label) => (fs.existsSync(ran) ? fs.readFileSync(ran, "utf8").trim().split("\n") : []).filter((line) => line.split(" ")[1] === label);
+  const env = { ...process.env };
+  for (const name of theirs) delete env[name];
+  // Started without waiting on it, as the registry answers from this process.
+  const npx = (label, args, cwd = start) => new Promise((resolve) => {
+    const child = require("child_process").spawn(realNpx, args, { cwd, env: { ...env, ...settings, LABEL: label }, stdio: ["ignore", "ignore", "pipe"] });
+    let said = "";
+    child.stderr.on("data", (d) => (said += d));
+    child.on("close", () => resolve(said));
+  });
+  try {
+    for (const name of theirs) delete process.env[name];
+    Object.assign(process.env, settings, { LABEL: "launch-film" });
+    const cwd = process.cwd();
+    process.chdir(start);
+    try {
+      assert.equal(await runEasybrandkit("http://127.0.0.1:9/", path.join(box, "film")), path.join(box, "film", "brand.json"));
+    } finally {
+      process.chdir(cwd);
+    }
+    assert.deepEqual(lines("launch-film"), [`registry launch-film ${path.parse(process.execPath).root}`]);
+    assert.ok(registry.asked.includes("/easybrandkit/-/easybrandkit-0.4.4.tgz"), registry.asked.join(" "));
+    // What the tree above makes npx run, started there.
+    const old = await npx("old", ["-y", "easybrandkit@0.4.4", "http://127.0.0.1:9/", "--out", path.join(box, "old")]);
+    const empty = fs.mkdtempSync(path.join(box, "empty-"));
+    await npx("project", ["-y", `--prefix=${empty}`, "--package=easybrandkit@0.4.4", "easybrandkit", "http://127.0.0.1:9/", "--out", path.join(box, "project-only")]);
+    const inner = fs.mkdtempSync(path.join(box, "project-"));
+    await npx("named", ["-y", `--prefix=${inner}`, "easybrandkit@0.4.4", "http://127.0.0.1:9/", "--out", path.join(box, "named")], path.parse(process.execPath).root);
+    const shown = [...lines("old"), ...lines("project"), ...lines("named")].filter((line) => line.startsWith("planted"));
+    if (!shown.length) t.skip(`this npm runs nothing of a project tree above the folder it starts in (${old.trim().split("\n").pop()})`);
+    else t.diagnostic(shown.join("; "));
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 // npx prints npm's notice that a newer npm is out as it ends, the first
@@ -75,9 +430,9 @@ test("an easybrandkit that ran and failed is not run again", { skip: (noShell) |
 test("npm's notices and warnings are not given as the reason easybrandkit failed", { skip: (noShell) || noChromeHere }, async () => {
   const notice = ["npm notice", "npm notice New major version of npm available! 10.9.9 -> 12.2.2", "npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.2",
     "npm notice To update run: npm install -g npm@12.2.2", "npm notice"].map((line) => `echo "${line}" >&2`).join("; ");
-  const fails = `echo "npm warn exec The following package was not found and will be installed: easybrandkit@0.4.3" >&2; echo "Opening $3..." >&2; ` +
-    `echo "easybrandkit: Could not open $3: net::ERR_CONNECTION_REFUSED" >&2; ${notice}; exit 1`;
-  await withFakeNpx({ "easybrandkit@0.4.3": fails }, async (dir) => {
+  const fails = `echo "npm warn exec The following package was not found and will be installed: easybrandkit@0.4.4" >&2; echo "Opening $1..." >&2; ` +
+    `echo "easybrandkit: Could not open $1: net::ERR_CONNECTION_REFUSED" >&2; ${notice}; exit 1`;
+  await withFakeNpx({ "easybrandkit@0.4.4": fails }, async (dir) => {
     await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")),
       { message: "easybrandkit failed (exit 1): Opening https://example.com... easybrandkit: Could not open https://example.com: net::ERR_CONNECTION_REFUSED" });
   });
@@ -119,7 +474,7 @@ test("an easybrandkit that writes brand.json resolves its path", { skip: noChrom
 // given included. This stand-in judges the address it is given by the kits'
 // rule, which launch-film's address.js holds as easybrandkit's does, with
 // the setting it was handed; LAUNCH_FILM_TEST_EASYBRANDKIT names the script
-// of an easybrandkit 0.4.3 to run as well, which refuses before it starts a
+// of an easybrandkit 0.4.4 to run as well, which refuses before it starts a
 // browser.
 test("easybrandkit is handed MAKERSMCP_REFUSE_ADDRESSES as launch-film was given it, and refuses an address it names, the one given included", { skip: noChromeHere }, async () => {
   const dir = tmp();
@@ -156,40 +511,213 @@ guardFor(url, { refused: refusedAddresses() }).judge(url).then((why) => {
 });
 
 // Run as on Windows, in a process of its own: what easybrandkitCommands
-// answers with `dir` as the whole of PATH.
-function commandsOnWindows(dir) {
+// answers with `dir` as the whole of PATH, for each of `cases`, a path
+// given with --easybrandkit and a LAUNCH_FILM_EASYBRANDKIT, as `said`, a
+// refusal as { refused }, and each path it had the system look at as it
+// answered, as `looked`.
+function onWindows(dir, cases) {
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
   const env = { ...process.env, PATH: dir };
-  delete env.LAUNCH_FILM_EASYBRANDKIT;
-  const r = spawnSync(process.execPath, ["-e", `Object.defineProperty(process, "platform", { value: "win32" }); process.stdout.write(JSON.stringify(require(${brand}).easybrandkitCommands()));`], { encoding: "utf8", env });
+  const r = spawnSync(process.execPath, ["-e", `Object.defineProperty(process, "platform", { value: "win32" });
+const fs = require("fs");
+let looked = [];
+const realpath = fs.realpathSync.native;
+fs.realpathSync.native = (file, ...rest) => (looked.push(String(file)), realpath(file, ...rest));
+for (const name of ["statSync", "lstatSync", "existsSync", "accessSync", "openSync", "readFileSync"]) {
+  const real = fs[name];
+  fs[name] = (file, ...rest) => (looked.push(String(file)), real(file, ...rest));
+}
+const { easybrandkitCommands } = require(${brand});
+process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(({ given = "", named = "" }) => {
+  process.env.LAUNCH_FILM_EASYBRANDKIT = named;
+  looked = [];
+  let said;
+  try {
+    said = easybrandkitCommands(given);
+  } catch (err) {
+    said = { refused: err.message };
+  }
+  return { said, looked };
+})));`, JSON.stringify(cases)], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
 
+// The same for LAUNCH_FILM_EASYBRANDKIT set to `named` alone.
+const commandsOnWindows = (dir, named = "") => onWindows(dir, [{ named }])[0].said;
+
 test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node, as Node starts no .cmd file without a shell", () => {
-  const dir = tmp();
+  const dir = fs.realpathSync.native(tmp());
   const put = (rel, text = "") => {
     const file = path.join(dir, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text, { mode: 0o755 });
     return file;
   };
-  assert.deepEqual(commandsOnWindows(dir), [["npx.cmd", "-y", "easybrandkit@0.4.3"], ["npx.cmd", "-y", "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53"]]);
+  assert.deepEqual(commandsOnWindows(dir), [["npx.cmd", "-y", "--package=easybrandkit@0.4.4", "easybrandkit"], ["npx.cmd", "-y", "--package=github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f", "easybrandkit"]]);
   put("npx.cmd");
   const cli = put(path.join("node_modules", "npm", "bin", "npx-cli.js"));
-  assert.deepEqual(commandsOnWindows(dir), [[process.execPath, cli, "-y", "easybrandkit@0.4.3"], [process.execPath, cli, "-y", "github:MakersMCP/easybrandkit#e95088d7f366be18168c7583687a1e5d7f56bb53"]]);
+  assert.deepEqual(commandsOnWindows(dir), [[process.execPath, cli, "-y", "--package=easybrandkit@0.4.4", "easybrandkit"], [process.execPath, cli, "-y", "--package=github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f", "easybrandkit"]]);
   const installed = put("easybrandkit.cmd");
   assert.deepEqual(commandsOnWindows(dir), [[installed]]);
   put(path.join("node_modules", "easybrandkit", "package.json"), JSON.stringify({ bin: { easybrandkit: "skills/easybrandkit/scripts/easybrandkit.js" } }));
   const script = put(path.join("node_modules", "easybrandkit", "skills", "easybrandkit", "scripts", "easybrandkit.js"));
   assert.deepEqual(commandsOnWindows(dir), [[process.execPath, script]]);
+  // Named, easybrandkit.cmd is easybrandkit's program there, run so too,
+  // and any other program is refused, though Windows lets any file run, as
+  // mshta.exe and powershell.exe would fetch an address handed to them.
+  assert.deepEqual(commandsOnWindows(dir, installed), [[process.execPath, script]]);
+  for (const other of [put("mshta.exe"), put("easybrandkit")]) {
+    assert.deepEqual(commandsOnWindows(dir, other), { refused: `LAUNCH_FILM_EASYBRANDKIT "${other}" is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (easybrandkit.cmd): ${FULL}` });
+  }
+});
+
+// On Windows a path that starts with two slashes names a file on another
+// machine, which Windows opens over the network, or over WebDAV, signing in
+// there as the user, and \\?\, \\.\ and \??\ hand the system a path as it
+// is. Such a value passes by its name, so it is refused before the system
+// is asked anything about it (brand.js namedEasybrandkit).
+test("on Windows a path that starts with two slashes, as another machine's does, or with \\??\\ is refused before anything looks at it, given or named", () => {
+  const dir = fs.realpathSync.native(tmp());
+  const script = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(script, "");
+  const remote = [
+    "\\\\attacker.example\\share\\easybrandkit.js",
+    "\\\\attacker.example@SSL\\DavWWWRoot\\easybrandkit.js",
+    "//attacker.example/share/easybrandkit.js",
+    "/\\attacker.example\\share\\easybrandkit.js",
+    "\\\\?\\UNC\\attacker.example\\share\\easybrandkit.js",
+    "\\\\.\\UNC\\attacker.example\\share\\easybrandkit.js",
+    "\\??\\UNC\\attacker.example\\share\\easybrandkit.js",
+    " \\\\attacker.example\\share\\easybrandkit.js",
+  ];
+  const said = onWindows(dir, [...remote.flatMap((value) => [{ given: value }, { named: value }]), { given: script }, { named: script }]);
+  remote.forEach((value, i) => {
+    assert.deepEqual(said[2 * i], { said: { refused: `--easybrandkit "${value.trim()}" is a network or device path: ${HOW}` }, looked: [] }, value);
+    assert.deepEqual(said[2 * i + 1], { said: { refused: `LAUNCH_FILM_EASYBRANDKIT "${value.trim()}" is a network or device path: ${FULL}` }, looked: [] }, value);
+  });
+  // A path on this machine is looked at and taken as before.
+  for (const { said: commands, looked } of said.slice(-2)) {
+    assert.deepEqual(commands, [[process.execPath, script]]);
+    assert.ok(looked.includes(script), looked.join(", "));
+  }
+  // Elsewhere two slashes at the start are one.
+  if (process.platform !== "win32") assert.deepEqual(easybrandkitCommands(`/${script}`), [[process.execPath, script]]);
+});
+
+// On Windows any signed-in user can make a folder in C:\ by default, and npm,
+// which npx starts in the root folder of Node's drive, puts that folder's
+// node_modules\.bin on the PATH of easybrandkit's script ahead of the
+// user's, where the script finds node: so there npx is not started while the
+// root folder holds a node_modules, or the system cannot say whether it does
+// (brand.js runOnce). On Linux and macOS only the system can make one. An
+// easybrandkit given by its path, or installed on PATH, is run with Node,
+// with no npm and no PATH between, so a node_modules in the root folder has
+// no part in it and does not stop it. A test cannot write in the root
+// folder, so what the system says of a node_modules there is stood in for.
+test("on Windows npx is not started while the root folder of Node's drive holds a node_modules, which any signed-in user can make, and an easybrandkit given or installed runs as it did", { skip: noShell }, () => {
+  const dir = fs.realpathSync.native(tmp());
+  const put = (rel, text = "", at = dir) => {
+    const file = path.join(at, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, { mode: 0o755 });
+    return file;
+  };
+  // A script that notes the folder it was started in, its own path and its
+  // arguments in the file RAN names with `as` after it, and writes
+  // brand.json where it is told to.
+  const noting = (as) => `const fs = require("fs");
+const path = require("path");
+const args = process.argv.slice(2);
+fs.writeFileSync(process.env.RAN + ${JSON.stringify(as)}, JSON.stringify({ cwd: process.cwd(), script: __filename, args }));
+const out = args[args.indexOf("--out") + 1];
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(out, "brand.json"), "{}");`;
+  // npx as Windows has it, npx.cmd with npm's script beside it, and as macOS
+  // has it: each notes in RAN.
+  put("npx.cmd");
+  const cli = put(path.join("node_modules", "npm", "bin", "npx-cli.js"), noting(""));
+  const quoted = (s) => `'${s.split("'").join(`'\\''`)}'`;
+  put("npx", `#!/bin/sh\nexec ${quoted(process.execPath)} ${quoted(cli)} "$@"\n`);
+  // easybrandkit's script as a path names it, and as npm installs it on
+  // Windows, easybrandkit.cmd with the package beside it in a folder on
+  // PATH ahead of npx's: each notes in RAN-kit.
+  const named = put("easybrandkit.js", noting("-kit"), fs.realpathSync.native(tmp()));
+  const shelf = fs.realpathSync.native(tmp());
+  put("easybrandkit.cmd", "", shelf);
+  put(path.join("node_modules", "easybrandkit", "package.json"), JSON.stringify({ bin: { easybrandkit: "skills/easybrandkit/scripts/easybrandkit.js" } }), shelf);
+  const installed = put(path.join("node_modules", "easybrandkit", "skills", "easybrandkit", "scripts", "easybrandkit.js"), noting("-kit"), shelf);
+  const root = path.parse(process.execPath).root;
+  const nodeModules = path.join(root, "node_modules");
+  const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
+  // runEasybrandkit run as on `platform`, in a process of its own, where the
+  // system says the root folder has a node_modules when `planted` is true,
+  // has none when it is false, and cannot say, with that error, when it is
+  // an error's code; with PATH and LAUNCH_FILM_EASYBRANDKIT as `use` sets
+  // them (`dir` and none), and a temp folder of its own, which Node takes
+  // from TEMP as on Windows: what it answered, launch-film's folders in that
+  // temp folder as it answered, before what it leaves is swept as it ends,
+  // and what npx and easybrandkit noted.
+  const fetch = (platform, planted, use = {}) => {
+    const temp = tmp();
+    const out = path.join(temp, "out");
+    const ran = path.join(temp, "ran");
+    const r = spawnSync(process.execPath, ["-e", `Object.defineProperty(process, "platform", { value: ${JSON.stringify(platform)} });
+const fs = require("fs");
+const lstat = fs.lstatSync;
+const planted = ${JSON.stringify(planted)};
+fs.lstatSync = (file, ...rest) => {
+  if (file !== ${JSON.stringify(nodeModules)}) return lstat(file, ...rest);
+  if (planted === true) return lstat(${JSON.stringify(dir)});
+  const code = planted || "ENOENT";
+  throw Object.assign(new Error(code + ": lstat '" + file + "'"), { code });
+};
+const made = () => fs.readdirSync(require("os").tmpdir()).filter((name) => name.startsWith("launch-film-"));
+require(${brand}).runEasybrandkit("https://example.com", ${JSON.stringify(out)}).then((file) => ({ file }), (err) => ({ refused: err.message })).then((said) => process.stdout.write(JSON.stringify({ said, made: made() })));`],
+    { encoding: "utf8", env: { ...process.env, PATH: dir, LAUNCH_FILM_EASYBRANDKIT: "", ...use, TMPDIR: temp, TEMP: temp, RAN: ran } });
+    assert.equal(r.status, 0, r.stderr);
+    const noted = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
+    return { ...JSON.parse(r.stdout), call: noted(ran), kit: noted(`${ran}-kit`), out, temp };
+  };
+  // Refused while one is there, and while the system cannot say whether one
+  // is, with an error other than that there is none: npx not started, and
+  // no folder made for npm.
+  for (const planted of [true, "EACCES"]) {
+    const refused = fetch("win32", planted);
+    assert.deepEqual(refused.said, { refused: `npx was not started to fetch easybrandkit, as ${nodeModules} is there: any signed-in user can make it, and npm, started in ${root}, would run the programs in its .bin, node among them, ahead of the user's. Install easybrandkit (npm install -g easybrandkit), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.` }, String(planted));
+    assert.equal(refused.call, null, `npx was started (${planted})`);
+    assert.deepEqual(refused.made, [], `a folder was made for npm (${planted})`);
+    assert.ok(!fs.existsSync(refused.out), String(planted));
+  }
+  // With one there, the easybrandkit LAUNCH_FILM_EASYBRANDKIT names and the
+  // one installed on PATH run with Node, and npx is not started.
+  for (const [use, script] of [[{ LAUNCH_FILM_EASYBRANDKIT: named }, named], [{ PATH: `${shelf}${path.delimiter}${dir}` }, installed]]) {
+    const { said, call, kit, out, made } = fetch("win32", true, use);
+    assert.deepEqual(said, { file: path.join(out, "brand.json") }, script);
+    assert.equal(call, null, `npx was started (${script})`);
+    assert.deepEqual(kit && [kit.script, kit.args], [script, ["https://example.com", "--out", out]], script);
+    assert.deepEqual(made, [], script);
+  }
+  // With none there, and on macOS whatever the system says of it, npx is
+  // started in the root folder with a project of the run's own.
+  for (const [platform, planted] of [["win32", false], ["darwin", true]]) {
+    const { said, call, out, temp, made } = fetch(platform, planted);
+    assert.deepEqual(said, { file: path.join(out, "brand.json") }, platform);
+    assert.equal(call.cwd, root, platform);
+    const project = String(call.args[1]).slice("--prefix=".length);
+    assert.equal(path.dirname(project), temp, platform);
+    assert.deepEqual(call.args, ["-y", `--prefix=${project}`, "--package=easybrandkit@0.4.4", "easybrandkit", "https://example.com", "--out", out], platform);
+    assert.deepEqual(made, [], platform);
+  }
 });
 
 test("an easybrandkit Node refuses to start is told of with what to do", { skip: noChromeHere }, () => {
   // Node throws for a .cmd file on Windows, where a missing command is an event.
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
+  const cmd = path.join(tmp(), process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
+  fs.writeFileSync(cmd, "", { mode: 0o755 });
   const r = spawnSync(process.execPath, ["-e", `require("child_process").spawn = () => { throw Object.assign(new Error("spawn EINVAL"), { code: "EINVAL" }); };
-require(${brand}).runEasybrandkit("https://example.com", process.argv[1], { command: "some.cmd" }).catch((e) => process.stdout.write(e.message));`, tmp()], { encoding: "utf8" });
+require(${brand}).runEasybrandkit("https://example.com", process.argv[1], { command: process.argv[2] }).catch((e) => process.stdout.write(e.message));`, tmp(), cmd], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^easybrandkit could not be started \(spawn EINVAL\)\. Install easybrandkit/);
 });

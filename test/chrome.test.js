@@ -8,7 +8,7 @@ const http = require("http");
 const dgram = require("dgram");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath } = require("../src/chrome");
+const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath, pipeReader, MESSAGE_MOST } = require("../src/chrome");
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 // Ends what the tests start and removes their temp folders: Chrome's too.
 const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere } = require("./tmp");
@@ -367,6 +367,95 @@ setTimeout(() => process.exit(0), 40000);
   assert.deepEqual(fs.readdirSync(temp), [], "its profile is left");
 });
 
+// Chrome's pipe as launch reads it (chrome.js pipeReader): each message
+// whole, however the pipe cuts it, one over the most launch-film takes
+// passed over, its first bytes told so that the call it answers fails, and
+// the messages after it read; an empty one, which Chrome does not send, is
+// passed over too.
+test("Chrome's pipe gives each message whole however it is cut, and one larger than launch-film takes is passed over with its first bytes told", () => {
+  const answer = `{"id":7,"result":{"value":"${"a".repeat(200)}"}}`;
+  const event = `{"method":"Network.eventSourceMessageReceived","params":{"data":"${"b".repeat(200)}"}}`;
+  const most = `"${"x".repeat(98)}"`;
+  const stream = Buffer.from([`{"id":1}`, `{"id":2,"result":{"product":"Chrome/1"}}`, answer, `{"id":3}`, "", event, most, "y".repeat(101), `{"method":"Page.loadEventFired"}`].join("\0") + "\0");
+  const reads = (pieces) => {
+    const took = [];
+    const large = [];
+    const read = pipeReader((bytes) => took.push(bytes.toString("utf8")), (head) => large.push(head), 100);
+    for (const piece of pieces) read(piece);
+    return { took, large };
+  };
+  const want = { took: [`{"id":1}`, `{"id":2,"result":{"product":"Chrome/1"}}`, `{"id":3}`, most, `{"method":"Page.loadEventFired"}`], large: [answer.slice(0, 64), event.slice(0, 64), "y".repeat(64)] };
+  for (let cut = 0; cut <= stream.length; cut++) assert.deepEqual(reads([stream.subarray(0, cut), stream.subarray(cut)]), want, `cut at ${cut}`);
+  assert.deepEqual(reads([...stream].map((byte) => Buffer.from([byte]))), want, "a byte at a time");
+  assert.equal(MESSAGE_MOST, 128 * 1024 * 1024);
+});
+
+// Each piece the pipe gives is searched alone: a message of 32 MB in the
+// 64 KB pieces a pipe gives took 8 s of the thread's time when each piece
+// was added to what had come and all of it searched again, and 0.1 s now.
+test("a message of 32 MB from Chrome's pipe takes the thread less than 2 s to read, where searching all it had for each piece took 8 s", () => {
+  const msg = Buffer.concat([Buffer.from('{"method":"Network.eventSourceMessageReceived","params":{"data":"'), Buffer.alloc(32 * 1024 * 1024, 0x61), Buffer.from('"}}\0')]);
+  let got = 0;
+  const read = pipeReader((bytes) => (got = JSON.parse(bytes.toString("utf8")).params.data.length), () => assert.fail("taken as too large"));
+  const before = process.threadCpuUsage();
+  for (let at = 0; at < msg.length; at += 65536) read(msg.subarray(at, at + 65536));
+  const used = process.threadCpuUsage(before);
+  assert.equal(got, 32 * 1024 * 1024);
+  assert.ok(used.user + used.system < 2_000_000, `it took ${(used.user + used.system) / 1e6} s of the thread's time`);
+});
+
+// A Chrome whose answer to launch's first call is larger than launch-film
+// takes, 128 MB and a byte, written a megabyte at a time: that call fails
+// by itself, in words that say so, and the Chrome is ended with its
+// profile. One that tells such a message of its own before it answers is
+// started: the message is passed over and the answers after it are read.
+test("an answer of Chrome's larger than launch-film takes fails its call, and a message as large that answers none is passed over", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || tooLongForChrome, timeout: 120_000 }, async () => {
+  const dir = tmp();
+  const chrome = path.join(dir, "chrome");
+  fs.writeFileSync(chrome, `#!${process.execPath}
+${SAVES_PID}
+savePid(process.env.MUTE_PID, process.pid);
+const fs = require("fs");
+const put = (data) => {
+  for (let at = 0; at < data.length; ) {
+    try {
+      at += fs.writeSync(4, data, at);
+    } catch (err) {
+      if (err.code !== "EAGAIN") throw err;
+    }
+  }
+};
+const large = (head) => {
+  put(Buffer.from(head + '"'));
+  const mb = Buffer.alloc(1024 * 1024, 0x61);
+  for (let i = 0; i < 128; i++) put(mb);
+  put(Buffer.from('a"}}\\0'));
+};
+let buf = "";
+fs.createReadStream("", { fd: 3 }).on("data", (d) => {
+  buf += d;
+  for (let i; (i = buf.indexOf("\\0")) >= 0; buf = buf.slice(i + 1)) {
+    const msg = JSON.parse(buf.slice(0, i));
+    if (msg.method === "Browser.getVersion" && process.env.STAND_IN === "answer") large('{"id":' + msg.id + ',"result":{"product":');
+    else {
+      if (msg.method === "Browser.getVersion") large('{"method":"Network.eventSourceMessageReceived","params":{"data":');
+      put(Buffer.from(JSON.stringify({ id: msg.id, result: {} }) + "\\0"));
+    }
+  }
+});
+setTimeout(() => process.exit(0), 100000);
+`, { mode: 0o755 });
+  for (const [kind, said] of [["answer", "Chrome's answer to Browser.getVersion was larger than the 128 MB launch-film takes"], ["event", "started"]]) {
+    const temp = tmp();
+    const pid = path.join(dir, `${kind}.pid`);
+    const r = spawnSync(process.execPath, ["-e", `require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).launch({ W: 320, H: 240 }).then((b) => (console.log("started"), b.close()), (err) => console.log(err.message))`],
+      { encoding: "utf8", timeout: 100_000, env: { ...process.env, LAUNCH_FILM_CHROME: chrome, MUTE_PID: pid, STAND_IN: kind, TMPDIR: temp } });
+    assert.equal(r.stdout, `${said}\n`, `${kind}: ${r.stderr}${r.error ? r.error.message : ""}`);
+    assert.ok(!alive(await pidIn(pid)), `${kind}: the stand-in Chrome still runs`);
+    assert.deepEqual(fs.readdirSync(temp), [], `${kind}: its profile is left`);
+  }
+});
+
 // On a Linux desktop Chrome hands a mailto: address to the desktop's portal
 // over the session bus, which opens the mail program, past the stand-ins on
 // PATH. Every Chrome launch-film starts gets a bus that leads nowhere
@@ -490,7 +579,10 @@ test("no Chrome starts where the temp folder's path holds a colon, and a render 
   assert.equal(render.stderr, said);
   assert.deepEqual(fs.readdirSync(dir), ["film.json"]);
   const out = path.join(tmp(), "film");
-  const plan = cli("plan", "https://acme-notes.example", "--out", out, "--easybrandkit", path.join(tmp(), "easybrandkit.js"));
+  // An easybrandkit is given by the path of a file that is there.
+  const easybrandkit = path.join(tmp(), "easybrandkit.js");
+  fs.writeFileSync(easybrandkit, "process.exit(1);\n");
+  const plan = cli("plan", "https://acme-notes.example", "--out", out, "--easybrandkit", easybrandkit);
   assert.equal(plan.status, 1, plan.stderr);
   assert.equal(plan.stderr, said);
   assert.ok(!fs.existsSync(out));
@@ -595,7 +687,9 @@ test("no Chrome starts where the stand-ins for xdg-open and the like cannot be r
   // started easybrandkit. One given its kit and the page's words starts none.
   const fixture = path.join(__dirname, "fixtures", "acme");
   const out = path.join(tmp(), "film");
-  const plan = inside(path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", out, "--easybrandkit", path.join(tmp(), "easybrandkit.js"));
+  const easybrandkit = path.join(tmp(), "easybrandkit.js");
+  fs.writeFileSync(easybrandkit, "process.exit(1);\n");
+  const plan = inside(path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", out, "--easybrandkit", easybrandkit);
   assert.equal(plan.status, 1, plan.stderr);
   assert.match(plan.stderr.replace(/^launch-film: /, ""), said);
   assert.ok(!fs.existsSync(out));

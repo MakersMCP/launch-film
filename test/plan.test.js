@@ -671,7 +671,7 @@ test("a track the user may not read is refused for that, not as a file with no s
   assert.deepEqual((await checkMusic(load("noread.wav"))).problems, ['"music" "noread.wav" cannot be read: permission denied (EACCES). Make it readable, or give a copy of it you can read']);
 });
 
-// easybrandkit 0.4.3 notes each address its browser asked for and did not
+// easybrandkit 0.4.4 notes each address its browser asked for and did not
 // reach, as what a page takes from another port of a site under
 // development: a plan passes those notes on, and no other of the kit's.
 test("a kit's notes on what easybrandkit's browser did not reach are passed on, cut when long, no more than easybrandkit writes, and no other note of the kit's, nor one on more than a line", () => {

@@ -17,14 +17,16 @@
 // Chrome is told to refuse downloads before any page opens, and its profile
 // names a folder inside it for them, should one still be saved.
 //
-// The Chrome that reads a site's words sends every request through a proxy
-// of launch-film's own on 127.0.0.1 (proxy.js), which holds it to the run's
-// rule for the addresses it opens (web.js): whatever asks for an address, a
-// page, a frame, a picture, a script, the data a page fetches, a WebSocket,
-// a service worker or the fetch of a certificate's issuer, the request goes
-// there, and one the rule refuses gets no connection. It looks no name up
-// itself, and its WebRTC sends no UDP, which goes around a proxy. The ones
-// that render the clips stay offline.
+// The Chrome that reads a site's words sends its requests through a proxy
+// of launch-film's own on 127.0.0.1 (proxy.js), which holds each to the
+// run's rule for the addresses it opens (web.js): whatever asks for an
+// address, a page, a frame, a picture, a script, the data a page fetches, a
+// WebSocket, a service worker or the fetch of a certificate's issuer, the
+// request goes there, and one the rule refuses gets no connection. One host
+// alone it sends past the proxy, the one Chrome's own updater reports to,
+// and a request for that host ends inside the browser (UPDATER_HOST). It
+// looks no name up itself, and its WebRTC sends no UDP, which goes around a
+// proxy. The ones that render the clips stay offline.
 
 const fs = require("fs");
 const os = require("os");
@@ -283,21 +285,86 @@ function opened() {
   return { list, more };
 }
 
+// The host Chrome's updater sends its report to
+// (https://update.googleapis.com/service/update2/json). No switch, feature
+// or preference was found that keeps Chrome from asking for it: behind
+// launch-film's proxy Chrome 155 asked 0.2 s after its start, and Chrome 158
+// asked for it too. So the browser that reads a site sends this one host
+// past the proxy (chromeArgs), where its name fails in the browser's own
+// lookup as every name does (^NOTFOUND): the request ends inside the
+// browser with net::ERR_NAME_NOT_RESOLVED and nothing is sent. So does what
+// a page asks that host for, on any port, so nothing on it can be read, and
+// a run is told why (updaterWhy). The name with a dot at its end is another
+// host to Chrome's list: a request for it goes to the proxy as any.
+const UPDATER_HOST = "update.googleapis.com";
+
+// Why the browser that reads a site cannot open the address `raw`, where it
+// is on the updater's host, in words that follow "it" or "which" as the
+// rule's own do (address.js), else "". The host is read as Chrome reads it
+// for its bypass list: in small letters, whatever the scheme, the port and
+// the user named before it.
+function updaterWhy(raw) {
+  let host = "";
+  try {
+    host = new URL(String(raw)).hostname;
+  } catch {
+    return "";
+  }
+  return host === UPDATER_HOST ? `is on ${UPDATER_HOST}, where launch-film's Chrome opens nothing because Chrome's own reports go there` : "";
+}
+
+// What the browser that reads a site has off beside what both browsers have
+// off, each with what it did with the feature on, behind launch-film's
+// proxy, none of it for a page. Chrome 155 is Google Chrome on Ubuntu 26.04,
+// Chrome 158 Google Chrome on Ubuntu 22.04.
+const READING_FEATURES = [
+  // No names of WebRTC's for this machine's own addresses, for which it
+  // joined the mDNS group on each of this machine's networks as a page made
+  // a connection, past the proxy, though its WebRTC gathers no address of
+  // this machine.
+  "WebRtcHideLocalIpsWithMdns",
+  // Chrome 158 makes its certificate verifier anew whenever a network time
+  // reaches it, and with every new verifier closes the connections of all
+  // three of its network contexts: a request whose connection is being made
+  // just then ends with net::ERR_CONNECTION_CLOSED or
+  // net::ERR_SOCKET_NOT_CONNECTED, one already sent with
+  // net::ERR_CERT_VERIFIER_CHANGED. This browser's log held four such sweeps
+  // a run; no run of launch-film's was seen to end so, one of easyfontkit's
+  // was. With the feature off a time that arrives brings no sweep, and a
+  // certificate's dates are judged by the machine's clock, as before Chrome
+  // had the feature. With these features and the switches below one sweep a
+  // run was left, of a single context, about half a second before the page
+  // is asked for.
+  "CertVerificationNetworkTime",
+  // The request for that time itself, which Chrome 155 and 158 asked of the
+  // proxy in their first second
+  // (http://clients2.google.com/time/1/current).
+  "NetworkTimeServiceQuerying",
+  // Chrome's question to Google's AI Mode as it starts, asked of the proxy by
+  // Chrome 155 and 158 (https://www.google.com/async/folae).
+  "AimEnabled",
+  // The key for Safe Browsing's lookups in real time, which Chrome 155 and
+  // 158 fetched through the proxy as they started
+  // (https://www.gstatic.com/ohttp_gateway/hpke_public_keys/v1/sbc_prod).
+  "SafeBrowsingHashPrefixRealTimeLookups",
+];
+
 // What Chrome is started with: the browser that renders the clips' pages
 // (offline), or the one that reads a site's words (network), whose requests
-// go through launch-film's proxy on 127.0.0.1 at the port `proxy` (none
-// given, the port where nothing listens that keeps a render offline).
+// go through launch-film's proxy on 127.0.0.1 at the port `proxy`. The one
+// that renders is given port 9 of 127.0.0.1 as its proxy, where launch-film
+// runs none. Its own requests to Google go there: on the machine measured,
+// where nothing listened on that port, Chrome 155 tried to connect to it for
+// each of them, and each ended with net::ERR_PROXY_CONNECTION_FAILED. A
+// program that listens there gets them, as a proxy would.
 function chromeArgs({ W = 1920, H = 1080, network = false, profile, proxy = 9 }) {
   return [
     "--headless=new", "--hide-scrollbars", "--mute-audio", "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--disable-sync", "--disable-default-apps", "--disable-background-networking",
     "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--metrics-recording-only",
-    // Chrome reads one value of this switch, so the browser that reads a
-    // site has its own in it too: no names of WebRTC's for this machine's
-    // own addresses, for which it joined the mDNS group on each of this
-    // machine's networks as a page made a connection, past the proxy,
-    // though its WebRTC gathers no address of this machine.
-    `--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication${network ? ",WebRtcHideLocalIpsWithMdns" : ""}`,
+    // Chrome reads one value of this switch, the last it is given, so the
+    // browser that reads a site has its own in it too (READING_FEATURES).
+    `--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication${network ? `,${READING_FEATURES.join(",")}` : ""}`,
     "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none",
     // Chrome's sandbox does not start as root; anyone else keeps it, so a
     // page that breaks into Chrome's renderer is held there.
@@ -306,8 +373,8 @@ function chromeArgs({ W = 1920, H = 1080, network = false, profile, proxy = 9 })
     ...(process.env.LAUNCH_FILM_GPU === "0" ? ["--disable-gpu"] : []),
     // Pages render offline: they carry their fonts and pictures with them,
     // and are given their files by openPage. WebRTC goes around a proxy over
-    // UDP, so it is let send nothing but through the proxy, which is none.
-    // The browser that reads a site sends every request through launch-film's
+    // UDP, so it is let send nothing but through the proxy, at port 9.
+    // The browser that reads a site sends its requests through launch-film's
     // proxy, those for this machine's own addresses too, which a browser
     // otherwise sends past a proxy (<-loopback>), and its WebRTC sends no
     // UDP, as that proxy takes none. It looks no name up itself: every name
@@ -316,8 +383,30 @@ function chromeArgs({ W = 1920, H = 1080, network = false, profile, proxy = 9 })
     // own DNS over HTTPS reaches no server. And no HTTP/3, with which a
     // site's answer sends the browser's next requests to another port or
     // host over UDP.
-    ...(network ? ["--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic"] : []),
-    `--proxy-server=http://127.0.0.1:${network ? proxy : 9}`, "--proxy-bypass-list=<-loopback>", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    ...(network ? [
+      "--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic",
+      // The list of Google accounts, which Chrome 155 asked the proxy for
+      // four times in its first 12 s
+      // (https://accounts.google.com/ListAccounts), and its sign-up for
+      // Google's push messages 2.5 s after its start
+      // (https://android.clients.google.com/checkin) are asked of port 9 of
+      // this machine instead, a port Chrome refuses to send to: each ends
+      // inside the browser with net::ERR_UNSAFE_PORT.
+      "--gaia-url=http://127.0.0.1:9/", "--gcm-checkin-url=http://127.0.0.1:9/",
+      // No reload of Chrome's error page by itself. Left on its error page,
+      // Chrome 155 asked for the address that failed once more after one
+      // second and again five seconds later, so a site whose page led to an
+      // address that failed got a request launch-film did not make while
+      // its words were waited for (words.js). With this switch nothing more
+      // came in 13 s.
+      "--disable-auto-reload",
+    ] : []),
+    // One host alone the browser that reads a site sends past the proxy,
+    // that of Chrome's updater, so that its requests end in the browser's
+    // own lookup (UPDATER_HOST). The one that renders looks names up: given
+    // that entry, Chrome 155 asked the machine's resolver for that host and
+    // connected to the address it was told, past its proxy at port 9.
+    `--proxy-server=http://127.0.0.1:${network ? proxy : 9}`, `--proxy-bypass-list=<-loopback>${network ? `;${UPDATER_HOST}` : ""}`, "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--remote-debugging-pipe", `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "about:blank",
   ];
 }
@@ -337,9 +426,69 @@ function ownProfile(dir) {
   }
 }
 
+// What a profile's Local State holds before Chrome starts: its DNS over
+// HTTPS off (launch).
+const LOCAL_STATE = { dns_over_https: { mode: "off" } };
+
+// The largest message launch-film takes from Chrome's pipe, as easybrandkit
+// takes. The tab that reads a site has Chrome tell what it loads (words.js
+// tabFor), and with that a page's own data comes down the pipe whole: an
+// EventSource message of 64 MB, which a page can send itself, held a reading
+// 36 s and took 409 MB of memory while each piece of it was added to what had
+// come and searched from the start again. An alert's text does not come
+// whole: Chrome 155 sent one of 32 MB as an event of 10,488 bytes. The pages
+// launch-film draws are 1920 px wide at most and at most as tall
+// (stills.js), and a picture of one is far below it.
+const MESSAGE_MOST = 128 * 1024 * 1024;
+
+// What reads Chrome's pipe: its messages each end with a zero byte, which is
+// looked for in each piece as it comes, and each whole message is handed to
+// take. One of more than most bytes is not kept: once it has gone by, its
+// first 64 bytes are handed to tooLarge, as an answer names the call it
+// answers there ({"id":<n>,).
+function pipeReader(take, tooLarge, most = MESSAGE_MOST) {
+  let parts = [];
+  let size = 0;
+  // The start of a message too large to keep, while the rest of it goes by.
+  let dropping = null;
+  return (chunk) => {
+    for (let at = 0; at < chunk.length; ) {
+      const zero = chunk.indexOf(0, at);
+      const piece = chunk.subarray(at, zero === -1 ? chunk.length : zero);
+      at = zero === -1 ? chunk.length : zero + 1;
+      if (dropping === null && size + piece.length > most) {
+        const head = [];
+        let kept = 0;
+        for (const part of [...parts, piece]) {
+          head.push(part.subarray(0, 64 - kept));
+          kept += head[head.length - 1].length;
+          if (kept >= 64) break;
+        }
+        dropping = Buffer.concat(head).toString("latin1");
+        parts = [];
+        size = 0;
+      }
+      if (dropping !== null) {
+        if (zero === -1) continue;
+        const head = dropping;
+        dropping = null;
+        tooLarge(head);
+        continue;
+      }
+      parts.push(piece);
+      size += piece.length;
+      if (zero === -1) continue;
+      const whole = parts.length === 1 ? parts[0] : Buffer.concat(parts, size);
+      parts = [];
+      size = 0;
+      if (whole.length) take(whole);
+    }
+  };
+}
+
 // A browser with its own temp profile, answering protocol calls by promise.
 // One with the network on (network) reads a site: guard is the run's rule
-// for the addresses it opens (web.js), which its proxy holds every request
+// for the addresses it opens (web.js), which its proxy holds its requests
 // to; with none, it reaches no address at all.
 async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}) {
   const chrome = findChrome();
@@ -373,20 +522,35 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   // proxy's alone and has no handling of its own for any site: a Chrome
   // policy that recommends WebRTC's handling for some sites alone comes
   // before the switch for those sites, and a user's own setting, which this
-  // profile is, before such a policy.
+  // profile is, before such a policy. And it is told not to look into a
+  // page it could not open (alternate_error_pages). With that on, Chrome 155
+  // asked 8.8.8.8 and the machine's resolver for google.com over UDP, past
+  // the proxy, when a page led to the one host it sends past the proxy,
+  // whose name its own lookup fails (UPDATER_HOST), and asked the proxy for
+  // http://connectivitycheck.gstatic.com/generate_204 after a certificate
+  // it refused and after an https address that took the connection and
+  // never answered; with it off, none of the three was asked.
   fs.mkdirSync(path.join(profile, "Default"));
   const download = { default_directory: path.join(profile, "Downloads"), prompt_for_download: false };
-  save(path.join(profile, "Default", "Preferences"), JSON.stringify(network ? { download, net: { network_prediction_options: 2 }, webrtc: { ip_handling_policy: "disable_non_proxied_udp", ip_handling_url: [] } } : { download }));
-  // The proxy every request of the browser that reads a site goes through,
-  // on a port of 127.0.0.1 the system picks, for as long as that browser
-  // runs.
+  save(path.join(profile, "Default", "Preferences"), JSON.stringify(network ? { download, net: { network_prediction_options: 2 }, webrtc: { ip_handling_policy: "disable_non_proxied_udp", ip_handling_url: [] }, alternate_error_pages: { enabled: false } } : { download }));
+  // Neither browser is let turn to DNS over HTTPS by itself. Where the
+  // machine's resolver is one Chrome knows such a server for (8.8.8.8 and
+  // 1.1.1.1 were tried), Chrome 155 did so 5 s after its start: the browser
+  // that renders asked that resolver for dns.google or
+  // chrome.cloudflare-dns.com and connected on port 443 to the address it was
+  // given, past its proxy at port 9, and the one that reads a site made the
+  // same requests, which ended in its own lookup. With this file neither
+  // did, in 13 s. A profile that cannot be given the file starts no Chrome.
+  save(path.join(profile, "Local State"), JSON.stringify(LOCAL_STATE));
+  // The proxy the browser that reads a site sends its requests through, on
+  // a port of 127.0.0.1 the system picks, for as long as that browser runs.
   let proxy = null;
   if (network) {
     try {
       proxy = await startProxy(guard);
     } catch (err) {
       release(profile);
-      throw new Error(`launch-film could not start the proxy that every request of its Chrome goes through, on 127.0.0.1 (${err.message})`);
+      throw new Error(`launch-film could not start the proxy that its Chrome sends its requests through, on 127.0.0.1 (${err.message})`);
     }
   }
   const args = chromeArgs({ W, H, network, profile, proxy: proxy && proxy.port });
@@ -429,7 +593,6 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   const pending = new Map();
   const listeners = new Set();
   let id = 0;
-  let buf = Buffer.alloc(0);
   let dead = null;
   let exited = false;
   let closing = false;
@@ -463,23 +626,26 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     const why = { EACCES: "permission denied", ENOENT: "no such file" }[err.code];
     end(new Error(`Chrome could not be started from ${chrome}: ${why ? `${why} (${err.code})` : err.message}. Set LAUNCH_FILM_CHROME to the Chrome program itself, or install Google Chrome or Chromium`));
   });
-  child.stdio[4].on("data", (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    let i;
-    while ((i = buf.indexOf(0)) >= 0) {
-      const msg = JSON.parse(buf.subarray(0, i).toString("utf8"));
-      buf = buf.subarray(i + 1);
-      // An address no page shows, that a page went to or opened a window
-      // for: Chrome would hand it to the system (above).
-      if ((msg.method === "Page.frameRequestedNavigation" || msg.method === "Page.windowOpen") && msg.params && handedOn(msg.params.url)) ask(msg.params.url);
-      if (msg.id && pending.has(msg.id)) {
-        const w = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.error) w.reject(Object.assign(new Error(msg.error.message), { answered: true }));
-        else w.resolve(msg.result || {});
-      } else for (const l of listeners) l(msg);
-    }
-  });
+  child.stdio[4].on("data", pipeReader((bytes) => {
+    const msg = JSON.parse(bytes.toString("utf8"));
+    // An address no page shows, that a page went to or opened a window
+    // for: Chrome would hand it to the system (above).
+    if ((msg.method === "Page.frameRequestedNavigation" || msg.method === "Page.windowOpen") && msg.params && handedOn(msg.params.url)) ask(msg.params.url);
+    if (msg.id && pending.has(msg.id)) {
+      const w = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) w.reject(Object.assign(new Error(msg.error.message), { answered: true }));
+      else w.resolve(msg.result || {});
+    } else for (const l of listeners) l(msg);
+  }, (head) => {
+    // An answer too large to take fails its call alone; anything else that
+    // large is passed over.
+    const answer = /^\{"id":(\d+)[,}]/.exec(head);
+    const w = answer && pending.get(Number(answer[1]));
+    if (!w) return;
+    pending.delete(Number(answer[1]));
+    w.reject(new Error(`Chrome's answer to ${w.method} was larger than the ${MESSAGE_MOST / 1024 / 1024} MB launch-film takes`));
+  }));
   child.stdio[3].on("error", () => {});
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     if (dead) return reject(dead);
@@ -489,7 +655,7 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
       if (pending.delete(n)) reject(late(`Chrome did not answer ${method} within 60 s`));
     }, 60_000);
     timer.unref();
-    pending.set(n, { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) });
+    pending.set(n, { method, resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) });
     child.stdio[3].write(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }) + "\0");
   });
   // A Chrome that does not answer its first call, in time or at all, is
@@ -543,12 +709,15 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
       send("Browser.close").catch(() => {});
     },
   };
-  // Every request of the browser that reads a site goes through the proxy,
-  // as it is started to: asked before any page is opened. One that sends a
-  // request past it or elsewhere, or whose WebRTC sends UDP, is not used: it
-  // is asked to close as any is, its profile removed once it has gone. One
-  // that does not answer the check is ended as one that does not answer its
-  // first call.
+  // The browser that reads a site sends its requests through the proxy, as
+  // it is started to: asked before any page is opened (throughProxy). One
+  // whose requests of the check go past it or elsewhere, or whose WebRTC
+  // sends UDP, is not used: it is asked to close as any is, its profile
+  // removed once it has gone. The check does not see every change a program
+  // that starts Chrome can make: given a resolver rule of such a program's
+  // own in place of launch-film's, Chrome 155 passed it and connected to its
+  // updater's host past the proxy (README). One that does not answer the
+  // check is ended as one that does not answer its first call.
   if (network) {
     let missed;
     try {
@@ -565,6 +734,26 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   return browser;
 }
 
+// The errors Chrome ends a request with when it closed that request's
+// connection itself. Chrome 158 closes the connections of all its network
+// contexts each time it builds its certificate verifier anew: a request whose
+// connection was being made then ended with net::ERR_CONNECTION_CLOSED or
+// net::ERR_SOCKET_NOT_CONNECTED, and one already sent with
+// net::ERR_CERT_VERIFIER_CHANGED. With the switches of chromeArgs it still did
+// so once in each of 30 runs on the hosted service's machine, for one of its
+// contexts, 387 to 555 ms before the page was asked for, while launch-film
+// checked its proxy (throughProxy). Chrome 155 ended a navigation with
+// net::ERR_NETWORK_CHANGED when an address of the machine changed while its
+// connection was being made. A check of throughProxy whose answer is one of
+// these is asked for once more, and so is the page words.js reads (navigate). A
+// site whose server ends the connection as it is made gets
+// net::ERR_CONNECTION_CLOSED too, and is asked once more as well. What Chrome
+// 155 said of a request launch-film's proxy refused, could not make or ended
+// unanswered is none of these: net::ERR_TUNNEL_CONNECTION_FAILED and
+// net::ERR_EMPTY_RESPONSE (PROXY_SAID), net::ERR_HTTP_RESPONSE_CODE_FAILURE
+// and net::ERR_CONNECTION_RESET.
+const DROPPED = new Set(["net::ERR_CONNECTION_CLOSED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED"]);
+
 // The browser that reads a site sends its requests through launch-film's
 // proxy, as it is started to (launch): asked before any page is opened, in
 // a tab of its own, with four addresses the proxy answers itself, by a word
@@ -575,11 +764,16 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
 // address of its own came past the proxy, and one that does not come went
 // elsewhere: a Chrome policy (ProxyMode, ProxySettings, ProxyBypassList) or
 // a program that starts the browser with switches of its own can make it do
-// that. Then, in the same tab, the browser's WebRTC is to send no UDP (see
-// udpPastProxy). null when all of it holds, else the first that did not:
-// its number and what the browser said of it, { udp }, or { deaf } for a
-// check of the browser's WebRTC that could not be made. As easybrandkit
-// checks its own.
+// that. One the proxy did not get, whose answer is one of the errors of
+// DROPPED, is asked for once more in the same tab, and passes only as any
+// does: by coming to the proxy. One that came to the proxy's port as an
+// address of its own got the proxy's 400, which Chrome 155 told as
+// net::ERR_HTTP_RESPONSE_CODE_FAILURE, and is asked no more. Then, in the
+// same tab, the browser's WebRTC is to send no UDP (see udpPastProxy). null
+// when all of it holds, else the first that did not: its number and what
+// the browser said of it the last time it was asked, { udp }, or { deaf }
+// for a check of the browser's WebRTC that could not be made. As
+// easybrandkit checks its own.
 async function throughProxy(browser, proxy) {
   const addresses = [`http://${OWN_NAME}/${proxy.token}/1`, `http://127.0.0.1:${proxy.port}/${proxy.token}/2`, `http://localhost:${proxy.port}/${proxy.token}/3`, `http://[::1]:${proxy.port}/${proxy.token}/4`];
   const page = await browser.page();
@@ -587,25 +781,31 @@ async function throughProxy(browser, proxy) {
   // firewall that drops it, waits for as long as the system tries, two
   // minutes and more on Linux: once it has asked for the first address, a
   // proxy that has taken no connection at all in 15 s is one it cannot
-  // reach.
+  // reach. Asked for that address a second time, the browser has asked for
+  // it before, and the 15 s begin at once.
   let asked = null;
   const askedFirst = new Promise((resolve) => (asked = resolve));
   const heard = (msg) => {
     if (msg.sessionId === page.sessionId && msg.method === "Network.requestWillBeSent" && msg.params && msg.params.request && msg.params.request.url === addresses[0]) asked();
   };
   browser.on(heard);
+  // The browser's answer for the check's address n, { answer }, or { none }
+  // for a proxy it cannot reach.
+  const ask = async (n, address, again) => {
+    const navigating = page.call("Page.navigate", { url: address });
+    let timer;
+    const unreached = n === 1 ? (again ? Promise.resolve() : askedFirst).then(() => new Promise((resolve) => (timer = setTimeout(() => resolve(!proxy.accepted), PROXY_CONNECT_WAIT)))) : new Promise(() => {});
+    const told = await Promise.race([navigating.then((answer) => ({ answer })), unreached.then((none) => (none ? { none } : navigating.then((answer) => ({ answer }))))]).finally(() => clearTimeout(timer));
+    if (told.none) navigating.catch(() => {});
+    return told;
+  };
   try {
     await page.call("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
     for (const [at, address] of addresses.entries()) {
       const n = at + 1;
-      const navigating = page.call("Page.navigate", { url: address });
-      let timer;
-      const unreached = n === 1 ? askedFirst.then(() => new Promise((resolve) => (timer = setTimeout(() => resolve(!proxy.accepted), PROXY_CONNECT_WAIT)))) : new Promise(() => {});
-      const told = await Promise.race([navigating.then((answer) => ({ answer })), unreached.then((none) => (none ? { none } : navigating.then((answer) => ({ answer }))))]).finally(() => clearTimeout(timer));
-      if (told.none) {
-        navigating.catch(() => {});
-        return { n, errorText: "", unanswered: PROXY_CONNECT_WAIT };
-      }
+      let told = await ask(n, address, false);
+      if (!told.none && !proxy.through.has(n) && DROPPED.has(told.answer.errorText)) told = await ask(n, address, true);
+      if (told.none) return { n, errorText: "", unanswered: PROXY_CONNECT_WAIT };
       if (!proxy.through.has(n)) return { n, errorText: told.answer.errorText || "" };
     }
     return await udpPastProxy(page);
@@ -719,6 +919,12 @@ function missedProxy({ n, errorText, udp, deaf, unanswered }, proxy) {
     const why = unanswered ? `its connection to 127.0.0.1:${proxy.port} got no answer in ${Math.round(unanswered / 1_000)} s` : errorText;
     return `Chrome could not connect to the proxy its requests go through (${why}), so it was not used: let Chrome connect to 127.0.0.1, which a firewall of this machine can keep it from`;
   }
+  // An address whose two asks both ended with an error of a connection
+  // closed before the proxy got the request (DROPPED). Chrome 155 ended both
+  // so when an address of the machine changed as each connection was made,
+  // though it sends its requests through the proxy, so the words of a Chrome
+  // that sends them elsewhere come only after the advice to run again.
+  if (DROPPED.has(errorText)) return `Chrome's connection for launch-film's check of its proxy was closed twice before the request came to the proxy (${errorText}), as Chrome closes its connections when an address of this machine changes, so Chrome was not used: run again, and if this comes again, a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts Chrome with switches of its own may send its requests elsewhere: ${helps}`;
   if (n === 1) return `Chrome does not send its requests through launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${risk}: ${helps}`;
   return `Chrome sends its requests for this machine's own addresses past launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${risk}: ${helps}`;
 }
@@ -729,7 +935,9 @@ function missedProxy({ n, errorText, udp, deaf, unanswered }, proxy) {
 // them all (past), as easybrandkit says them. One refused because its name
 // was not found is left out, as a browser of its own would not have reached
 // it either, and so are those Chrome asked for before a page was read, and
-// its own push channel at mtalk.google.com:5228, which no page asks for. The
+// its own push channel at mtalk.google.com:5228, which no page asks for: the
+// sign-up before it is asked of a port Chrome refuses to send to
+// (chromeArgs), which a program given as LAUNCH_FILM_CHROME can undo. The
 // page is said on one line, as a kit's address can hold anything.
 function proxyNotes(refused = [], past = false) {
   const list = refused.filter(({ why, page, what }) => page && why !== UNRESOLVED && what !== "mtalk.google.com:5228");
@@ -762,15 +970,17 @@ const PROXY_SAID = new Set(["net::ERR_EMPTY_RESPONSE", "net::ERR_TUNNEL_CONNECTI
 // Chrome's word for the last connection to `at` that the proxy could not
 // make, "" when it made it. An answer that is not HTTP as the proxy reads
 // one (an error of Node's parser, HPE_...), which the browser was told
-// nothing of, is told as Chrome tells such an answer of its own.
-function proxyFailure(proxy, at) {
+// nothing of, is told as Chrome tells such an answer of its own. since, the
+// proxy's failedCount as a try of a page began, leaves out what an earlier
+// try of it came to (words.js navigate).
+function proxyFailure(proxy, at, since = 0) {
   let key;
   try {
     key = keyOf(new URL(at));
   } catch {
     return "";
   }
-  const one = proxy.failed.filter((failed) => failed.key === key).pop();
+  const one = proxy.failed.filter((failed) => failed.key === key && failed.n > since).pop();
   if (!one) return "";
   return NET_WORDS[one.code] || (/^HPE_/.test(one.code) ? "net::ERR_INVALID_HTTP_RESPONSE" : "net::ERR_CONNECTION_FAILED");
 }
@@ -1062,4 +1272,4 @@ async function snapshots(pages) {
   return out;
 }
 
-module.exports = { findChrome, onPath, chromeArgs, launch, openPage, renderPage, stillOf, snapshots, evaluate, standIns: openerFolder, withoutOpeners, offTheDesktop, busPath, opened, proxyFailure, proxyNotes, CLOCK, PAGE_FILE_MAX, OPENERS, PROXY_SAID };
+module.exports = { findChrome, onPath, chromeArgs, launch, pipeReader, openPage, renderPage, stillOf, snapshots, evaluate, standIns: openerFolder, withoutOpeners, offTheDesktop, busPath, opened, late, throughProxy, missedProxy, proxyFailure, proxyNotes, updaterWhy, CLOCK, PAGE_FILE_MAX, OPENERS, DROPPED, PROXY_SAID, UPDATER_HOST, MESSAGE_MOST };
