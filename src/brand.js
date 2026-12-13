@@ -40,8 +40,8 @@ const normHex = (v) => {
 // The commands that may run easybrandkit, in the order they are tried: the
 // one the path given names, else the one LAUNCH_FILM_EASYBRANDKIT names
 // (namedEasybrandkit), else an easybrandkit installed on PATH, else
-// easybrandkit 0.4.4 from npm through npx, then the same release from its
-// GitHub repository when npm cannot give it, by the commit 0.4.4 was
+// easybrandkit 0.4.5 from npm through npx, then the same release from its
+// GitHub repository when npm cannot give it, by the commit 0.4.5 was
 // published from, which no one can move as a tag can be moved. The version
 // is pinned, and npx runs where nothing of the user's can stand in for it
 // (runOnce), so a run never picks up another easybrandkit on its own. npx
@@ -59,7 +59,7 @@ function easybrandkitCommands(given = "") {
   const installed = onPath(windows ? "easybrandkit.cmd" : "easybrandkit");
   if (installed) return [windows ? scriptOfInstalled(installed) : [installed]];
   const npx = windows ? scriptOfNpx() : ["npx"];
-  return ["easybrandkit@0.4.4", "github:MakersMCP/easybrandkit#7a79b55a0e1a87df23adffce39c7f25a0cf21d9f"].map((spec) => {
+  return ["easybrandkit@0.4.5", "github:MakersMCP/easybrandkit#ee392ed716ec2cce3c1b8bbb4d8797b00dee0343"].map((spec) => {
     const command = [...npx, "-y", `--package=${spec}`, "easybrandkit"];
     FETCHED.add(command);
     return command;
@@ -187,7 +187,7 @@ async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy
 // The Chrome of easybrandkit 0.4.0 and older saves a file a page makes it
 // download, of any size, into the Downloads folder of the user it runs as,
 // where nothing removes it, as launch-film's own Chrome no longer does
-// (chrome.js). 0.4.4, which launch-film runs through npx, refuses downloads,
+// (chrome.js). 0.4.5, which launch-film runs through npx, refuses downloads,
 // but one on PATH or named by LAUNCH_FILM_EASYBRANDKIT can be older. On Linux
 // Chrome finds that folder in $XDG_CONFIG_HOME/user-dirs.dirs, so easybrandkit
 // is given such a folder in the run's temp folder, `temp`, that names one
@@ -331,7 +331,7 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
-// Whether a note of a kit is one easybrandkit 0.4.4 gives an address its
+// Whether a note of a kit is one easybrandkit 0.4.4 and 0.4.5 give an address its
 // browser asked for and its proxy did not reach, or how many more there
 // were, by its fixed words on one line. The words are looked for with
 // indexOf, in a time that grows as the note does, as a kit can hold any
@@ -411,7 +411,7 @@ function readBrand(file) {
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
-  // not reach, as easybrandkit 0.4.4 writes them, as what its page takes from
+  // not reach, as easybrandkit 0.4.4 and 0.4.5 write them, as what its page takes from
   // another port of a site under development: kept apart (unreached), so a
   // plan passes them on to say why the kit lacks what that address held, and
   // a render of its film does not say them again; cut when long, and no more
