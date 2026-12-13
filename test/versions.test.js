@@ -93,10 +93,10 @@ test("for a Windows computer that others sign in to, the README and SKILL.md say
       assert.ok(installed.some((program) => names(run).includes(program)), `${name} runs \`${run}\` through npx and does not say to install its program with npm`);
     }
     if (name === "README.md") {
-      assert.ok(text.includes(`On a Windows computer that others sign in to, install launch-film with \`npm install -g launch-film@${version}\`, musicfit with \`npm install -g musicfit\` and the skills CLI with \`npm install -g skills\`, and run each as installed`), `${name} no longer says to install launch-film, musicfit and the skills CLI on a Windows computer that others sign in to`);
+      assert.ok(text.includes(`On a Windows computer that others sign in to, install launch-film with \`npm install -g launch-film@${version}\`, musicfit with \`npm install -g musicfit@0.2.3\` and the skills CLI with \`npm install -g skills\`, and run each as installed`), `${name} no longer says to install launch-film, musicfit and the skills CLI on a Windows computer that others sign in to`);
       assert.ok(text.includes("in every folder above it before it fetches anything"), `${name} no longer says why`);
     } else {
-      const advice = `On a Windows computer that others sign in to, tell the user to install launch-film with \`npm install -g launch-film@${version}\`, and musicfit with \`npm install -g musicfit\` when they have a track of their own, and run each once it is installed, \`launch-film\` in place of \`npx -y launch-film@${version}\` and \`musicfit\` in place of \`npx musicfit@latest\``;
+      const advice = `On a Windows computer that others sign in to, tell the user to install launch-film with \`npm install -g launch-film@${version}\`, and musicfit with \`npm install -g musicfit@0.2.3\` when they have a track of their own, and run each once it is installed, \`launch-film\` in place of \`npx -y launch-film@${version}\` and \`musicfit\` in place of \`npx musicfit@0.2.3\``;
       const at = text.indexOf(advice);
       assert.ok(at > 0, `${name} no longer has the agent tell the user to install launch-film and musicfit on a Windows computer that others sign in to`);
       assert.ok(!/\bnpx\b|\bnpm (?:exec|x)\b/i.test(text.slice(0, at)), `${name} names npx before it says so`);
@@ -169,7 +169,7 @@ function agentInstalls(raw) {
 test("SKILL.md has npm install, npm i or npm add with -g or --global in no line of a fenced block and only in sentences that tell the user, its install advice among them, and the search finds each form in a skill made up for it", () => {
   const skill = "skills/launch-film/SKILL.md";
   const installs = agentInstalls(read(skill));
-  for (const install of [`npm install -g launch-film@${version}`, "npm install -g musicfit", "npm install -g easybrandkit"]) {
+  for (const install of [`npm install -g launch-film@${version}`, "npm install -g musicfit@0.2.3", "npm install -g easybrandkit"]) {
     assert.ok(installs.found.includes(install), `${skill}: the search no longer finds \`${install}\`, which it tells the user to run`);
   }
   assert.ok(installs.found.some((install) => install.startsWith("npm install -g easybrandkit@")), `${skill}: the search no longer finds the install of easybrandkit's release that it tells the user to run`);

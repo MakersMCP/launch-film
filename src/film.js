@@ -20,6 +20,9 @@ const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
 const confine = require("./confine");
 
 const FPS = 25;
+// The musicfit the command for a track names, at an exact release, as every
+// package a skill runs through npx is named (kit lesson 9.2).
+const MUSICFIT = "musicfit@0.2.3";
 // A crossfade between clips, starting on the cut.
 const FADE = 0.4;
 // The film's sound: -14 LUFS (LUFS), the loudness YouTube, X and most
@@ -205,7 +208,7 @@ function musicfitCommand({ from, name = "", of = "the track it was made from", f
     return { text: shellWord(word, platform), said: file ? `${word} being ${oneLine(file)} quoted for your shell` : `${word} being the path of ${which}` };
   });
   const said = words.filter((w) => w.said).map((w) => w.said);
-  return `npx musicfit@latest ${words[0].text} --length ${+seconds.toFixed(3)} --hit ${+hit.toFixed(3)} --fps ${FPS} --out ${words[1].text}${said.length ? `, ${said.join(" and ")}` : ""}`;
+  return `npx ${MUSICFIT} ${words[0].text} --length ${+seconds.toFixed(3)} --hit ${+hit.toFixed(3)} --fps ${FPS} --out ${words[1].text}${said.length ? `, ${said.join(" and ")}` : ""}`;
 }
 
 // Where a link that leads nowhere ends: the first path along it that is not
