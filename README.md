@@ -4,13 +4,19 @@
 
 A 20 to 40 second launch film made from a product's own website or App Store page: its real logo, colors, fonts and screens, set in motion with music and sound effects.
 
-```bash
-npx launch-film@latest linear.app
+```json
+{"url": "linear.app"}
 ```
+
+```bash
+npx launch-film@latest --params-once job.json
+```
+
+The parameters go as one JSON object in a file, here job.json, which `--params-once` reads and removes once it has read and checked them, before any other work, so the site's address, your folders and your files stay off the command line that starts launch-film, where other users of the machine can read them and a shell would act on them; the run is the same in bash, PowerShell and cmd.exe, as the only name on it is the file's, which you chose. A file it refuses, as a film or a film.json given there by mistake, is left as it was, and the refusal says so. The absolute paths of your files and of the folders it writes can still stand on the command lines of the ffmpeg and ffprobe it runs, which take files by their paths. An assistant writes that file with its own file tool and never types a value from you, a page or a file into a shell. Each option is the member named by its flag without the two dashes, as `out` for `--out` or `"no-music": true` for `--no-music`; `command` names the command, left out for the film in one go as here, and `url`, `film`, `source` or `word` is what the command reads. People typing can give the same as flags, as `npx launch-film@latest linear.app` and [Use it from the command line](#use-it-from-the-command-line) show.
 
 ![Stills from the film launch-film made for linear.app](.github/assets/linear-sheet.jpg)
 
-[Watch the film](.github/assets/linear-film.mp4) (28 seconds). It was made with the command above and nothing else: no brief, no edits.
+[Watch the film](.github/assets/linear-film.mp4) (28 seconds). It was made with the parameters above and nothing else: no brief, no edits.
 
 Tools that make videos with code usually start from a brief: you describe the product, its colors and the style you want. launch-film starts from the site. [easybrandkit](https://github.com/MakersMCP/easybrandkit) reads the logo, colors, fonts and first screen in a headless browser, the page's own headline and section titles become the film's words, and a look is picked to suit the brand. You get an MP4 at 1920x1080, rendered on your machine with Chrome and ffmpeg. There is no account, no API key and nothing is uploaded.
 
@@ -33,13 +39,13 @@ launch-film is one of the kits of [MakersMCP](https://github.com/MakersMCP/maker
 
 The commands here run launch-film, musicfit and the skills CLI through npx, which looks for the program it is given in a `node_modules` folder in the folder you start it in and in every folder above it before it fetches anything, so on Windows a program put in `C:\node_modules`, which any signed-in user can make by default, would run in its place. On a Windows computer that others sign in to, install launch-film with `npm install -g launch-film@0.3.5`, musicfit with `npm install -g musicfit@0.3.0` and the skills CLI with `npm install -g skills`, and run each as installed, such as `launch-film linear.app` in place of `npx launch-film@latest linear.app`.
 
-`npx launch-film@latest doctor` checks Node, Chrome, ffmpeg and ffprobe. It starts Chrome once as a render does, in its sandbox unless launch-film runs as root, and exits with 1 when Node is older than 22, when it finds no Chrome or Chrome does not start, as when its sandbox cannot, or when ffmpeg or ffprobe is missing, cannot be started or is older than 4.4; the line of each program says what is wrong with it. It does not check libx264, the fonts, easybrandkit or the network.
+`npx launch-film@latest doctor` checks Node, Chrome, ffmpeg and ffprobe, and takes nothing of yours, so it runs as it is. It starts Chrome once as a render does, in its sandbox unless launch-film runs as root, and exits with 1 when Node is older than 22, when it finds no Chrome or Chrome does not start, as when its sandbox cannot, or when ffmpeg or ffprobe is missing, cannot be started or is older than 4.4; the line of each program says what is wrong with it. It does not check libx264, the fonts, easybrandkit or the network.
 
 A command looks at the ffmpeg, ffprobe and Chrome it runs before any work. One that is not there, is a folder or a link to nothing, may not be run, is on a disk mounted noexec, is an empty or a text file, a script whose interpreter is missing, a program whose loader or a library it needs is missing, or a program for another processor or system stops the command at once, with no folder made and nothing left in the temp folder, in a message that starts `launch-film needs ffmpeg` (or ffprobe, or Chrome) and names the variable or the PATH entry that gave it, what is wrong with it and how to point to one that works. On PATH it is the one the system would start, past a folder and a file it may not run. ffmpeg and ffprobe are asked their version as well, so one that answers as another program is refused too. Chrome is asked only when it is a program itself: Google Chrome's own `google-chrome` is a script that starts it, so a library missing behind it shows only once a render or stills start Chrome, which then fails in the loader's words, the folder as it was. A plan starts launch-film's own Chrome only to read the page's words when its HTML does not hold them, and looks at that Chrome only then: one that cannot be started is told of in those words, and the plan goes on with the words of the HTML, as it does when no Chrome is found. easybrandkit looks at the Chrome it starts itself. A plan looks at ffmpeg and ffprobe only for a store's address, as it runs them only then. A command given wrong is told so first, and so is a plan given a `--words` or a `--brand` it cannot read, or one without `--brand` into a folder whose brand/ holds files but no brand.json, where easybrandkit would make no kit. With no Chrome to be found at all, the message is "Chrome was not found."
 
 ## Use it with your agent
 
-launch-film ships as an [Agent Skill](https://agentskills.io). Your agent gets the brand, picks a look, writes the scenes from the page's words, renders the film, checks it and hands you the MP4, with the launch pictures if you ask for them.
+launch-film ships as an [Agent Skill](https://agentskills.io). Your agent gets the brand, picks a look, writes the scenes from the page's words, renders the film, checks it and hands you the MP4, with the launch pictures if you ask for them. The skill has your agent write each run's parameters into a new file with its own file tool and run launch-film with `--params-once` and that file alone, so it types no address, name or words of yours into a shell.
 
 ```bash
 npx skills add MakersMCP/launch-film
@@ -93,6 +99,7 @@ npx launch-film frames <film.mp4>        save stills of each clip and a contact 
 npx launch-film check <film.mp4>         measure a render and write pass or fail
 npx launch-film stills <url|film.json>   launch pictures at store and site sizes
 npx launch-film looks | types | icons <word> | doctor
+npx launch-film --params - | --params-once <file> | --params <file>
 
   --out <dir>           folder for the brand, film.json and the film (default ./launch-film-<site>)
   --look <name>         launch, aurora, gridline, pop or journal (default: picked from the brand)
@@ -107,6 +114,10 @@ npx launch-film looks | types | icons <word> | doctor
   --output <file>       where render writes the film (default film.mp4 next to film.json)
   --verbose             also print what easybrandkit says as it works
 ```
+
+The options can come as one JSON object instead, alone on the command line: `--params -` reads it from stdin, `--params-once <file>` from a file it removes once the parameters are read and checked, before any folder is looked at or any program starts, and `--params <file>` from a file it keeps, as a job file of your own. Its members are `command` (`plan`, `render`, `frames`, `check`, `stills`, `looks`, `types`, `icons` or `doctor`, and the film in one go when left out or given as `make`), what the command reads, `url` for a plan and the film in one go, `film` for render, frames and check, `source` for stills and `word` for icons, and each option by its flag's name without the two dashes: `seconds`, `jobs` and `lufs` as text, read as the flag reads it, or as a JSON number, `for` and `allow` as a comma text or a list of texts, `cuts` as text, read as `--cuts` reads it, or as a list of numbers of seconds, which is never read as a file, and the switches `keep`, `verbose`, `no-music` and `no-sfx` as true or false. So `{"command": "check", "film": "film.mp4", "expect": "1920x1080@25", "lufs": -14, "allow": ["27-30", "0-0.5"]}` is `check film.mp4 --expect 1920x1080@25 --lufs -14 --allow 27-30,0-0.5`. An option a command does not take is refused in the words its flag's refusal uses, and so is a member no option has; `help`, `version`, a member a command does not read, a value of another kind, a NUL and a text nested more than 8 levels deep or holding more than 64 members are refused in words of their own, each with exit code 1 and on one line, as every refusal of launch-film's is. stdin is read to its end within 120 s and 64 MiB, and never from a terminal; a file only as a regular file of 64 MiB at most, not a link, owned by the user who runs launch-film (on Windows the owner is not checked). A `--params-once` file is removed only once its parameters are read and checked: one launch-film refuses, as a film, a film.json or another JSON file given there by mistake, is left as it was, and every refusal of such a run ends saying whether the file was left or removed; one that cannot be removed refuses the run. launch-film itself hands easybrandkit its options this way, on its stdin with `--params -`.
+
+`--` ends the options on the command line: a film, a film.json or a word after it that starts with a dash is read as what the command reads, as `launch-film check -- -take.mp4`. Before it, `-h`, `--help`, `-v` and `--version` win anywhere, as before, and any other word of its own that starts with a dash is refused as an option the command does not take, while an option's value may start with one, as in `--lufs -14`. Of the words that start with `--no-`, only `--no-music` and `--no-sfx` are options; `--no-keep` and the like are refused by name, where 0.3.5 read any `--no-` word as the option after it turned off. For people typing flags, 0.4.0 also holds a path to 4096 bytes, an address to 8192 bytes, the word `icons` looks for to 100 characters, `--for` and `--allow` to 64 KB and `--cuts` given as seconds to the 1 MB a file of cuts may hold, refusing a longer one before any work, where the command line gave a word up to 128 KB; checks the values of `--expect`, `--seconds`, `--lufs`, `--allow` and `--for` before it looks at ffmpeg; and writes every refusal on one line, and every line of a failure and every path a progress line names with a line break or another control character in a name written as its escape.
 
 A command refuses what it would not read, by name, before anything runs: an option it does not take (the refusal lists the ones it does), an option with no value after it, an argument past the ones it reads, and a value it cannot use: an `--aspect` other than 16:9 or 9:16, a `--seconds` outside 20 to 40 for a plan, a `--jobs` other than 1 to 4, a value given to `--keep` or `--verbose`, and a size or frame rate of 0 in `--expect`. A plan, the one-go command and stills refuse an `--easybrandkit`, or a `LAUNCH_FILM_EASYBRANDKIT`, that is not the path of easybrandkit's own script or program, as a command with arguments, another program or a blank value is not, and a `LAUNCH_FILM_EASYBRANDKIT` that is not a full path, also where they are given a kit and would not run easybrandkit. A render refuses an `--output` it could not write the film to before any clip renders: a folder, a name with no extension, a name that starts with `.launch-film-`, or a kind of file ffmpeg cannot put H.264 video and AAC sound in, such as .webm. A plan reads a `--words` file only up to 16 MB, where a site's words are a few kilobytes, and refuses a larger one, or one that is no file, as a pipe or a device, before anything runs; it writes no larger words.json, leaving out the paragraphs of a page past that with a note. A kit's brand.json is read only up to 16 MB too, where a site's kit is a few kilobytes: a larger one, or one that is no file, as a pipe or a device, is refused before anything runs where `--brand` gives it, and before the film is planned, rendered or made into stills where easybrandkit made it or film.json's `brand` names it, though where easybrandkit made it for an App Store listing, launch-film reads the listing from the App Store instead, and where it made it for the site an App Store listing names, the film is made from the listing alone.
 
@@ -142,8 +153,12 @@ A run makes its files in a folder whose name starts with `.launch-film-part-`, i
 
 ## Launch stills
 
+```json
+{"command": "stills", "source": "linear.app", "for": "ph,og,x,play,chrome"}
+```
+
 ```bash
-npx launch-film@latest stills linear.app --for ph,og,x,play,chrome
+npx launch-film@latest --params-once job.json
 ```
 
 `stills` makes the pictures a launch needs, at the exact size each place asks for, from the film's look, the brand's logo and the site's real screen. Give it a site and it plans the film first, or give it a `film.json` you already have, so the pictures match the film you edited.
@@ -163,8 +178,12 @@ Every picture is an opaque PNG, since Google Play refuses transparency. `stills/
 
 ## Check a render
 
+```json
+{"command": "check", "film": "film.mp4", "expect": "1920x1080@30", "seconds": 30, "lufs": -14, "cues": "cues.json"}
+```
+
 ```bash
-npx launch-film@latest check film.mp4 --expect 1920x1080@30 --seconds 30 --lufs -14 --cues cues.json
+npx launch-film@latest --params-once job.json
 ```
 
 An agent can't watch a film or listen to it. `check` measures it with ffmpeg's own filters and writes down what it found:
@@ -186,7 +205,7 @@ An agent can't watch a film or listen to it. `check` measures it with ffmpeg's o
 
 Holds are often meant, so they don't raise alarms: up to 1 s of black at the start and 2 s at the end, an end card that stands still for up to 6 s, and a still picture shorter than 2 s inside the film all pass. A longer stretch is a warning, not a failure, unless most of the film is black or silent. Give the stretches you meant with `--allow 27-30` and they count as meant. `check` exits with 1 when the film fails, so a script can stop on it.
 
-The cuts come from the timeline launch-film writes next to its film. For a film made elsewhere, give them with `--cuts 3.2,7.5` or a JSON file. Without either, `check` finds the hard cuts in the picture, and lists soft changes (a crossfade, or something starting to move) without judging them. The timeline and a JSON file of cuts are read only up to 1 MB, where a timeline is a few kilobytes: a timeline that is larger, or no file, as a pipe or a device, is passed over as one that is not there, and a `--cuts` file that is larger is refused. `--cuts` is read as a file where a regular file has its name, links followed, and as seconds otherwise, a pipe or a folder of that name among it, and a file that is no file by the time it is read, as a pipe put in its place, is refused as what it is.
+The cuts come from the timeline launch-film writes next to its film. For a film made elsewhere, give them with `--cuts 3.2,7.5` or a JSON file, or in the parameters as `"cuts": [3.2, 7.5]`, a list that is never read as a file. Without either, `check` finds the hard cuts in the picture, and lists soft changes (a crossfade, or something starting to move) without judging them. The timeline and a JSON file of cuts are read only up to 1 MB, where a timeline is a few kilobytes: a timeline that is larger, or no file, as a pipe or a device, is passed over as one that is not there, and a `--cuts` file that is larger is refused. `--cuts` is read as a file where a regular file has its name, links followed, and as seconds otherwise, a pipe or a folder of that name among it, and a file that is no file by the time it is read, as a pipe put in its place, is refused as what it is.
 
 ### cues.json
 
@@ -268,7 +287,7 @@ A film.json is read only up to 1 MB, the most makersmcp reads of one too, where 
 - A site under development whose page is filled by scripts from another port, as Vite's dev server beside a Laravel, Rails or Django app, shows nothing to easybrandkit, and the plan stops with easybrandkit's `still shows no content after 30 s`: serve the site whole from one port, as a build of its assets, and plan again.
 - A site that answers launch-film's own reading of the page with a bot check gives `words.json` that check's words: give the page's words with `--words`.
 - Where a page is read a second time, as above, that reading has 30 s of its own to load, so reading a page's words can hold a plan for about two minutes. A site whose server drops many attempts to connect can hold a plan for about a minute and a half while the Chrome that reads the page's words waits on it, and its note then says Chrome did not answer, which there means the site, not the machine. The plan goes on with the words of the page's HTML, and stops where that could not be fetched either: give the page's words with `--words`.
-- A page that keeps easybrandkit busy past its own time stops a plan with easybrandkit's words to give it more time with `--timeout`, which a plan does not take: install easybrandkit with `npm install -g easybrandkit@0.5.0`, run `easybrandkit <url> --timeout 240 --out <kit>`, then plan with `--brand <kit>`. Do not run it through npx in your own folder, as npx started there can run a program put in a `node_modules` folder there or in any folder above it, such as `C:\node_modules` on Windows.
+- A page that keeps easybrandkit busy past its own time stops a plan with easybrandkit's words to give it more time with `--timeout`, which a plan does not take: install easybrandkit with `npm install -g easybrandkit@0.5.0`, write `{"url": "<url>", "timeout": 240, "out": "<kit>"}` into a file of your own and run `easybrandkit --params-once <that file>`, then plan with `--brand <kit>`. Do not run it through npx in your own folder, as npx started there can run a program put in a `node_modules` folder there or in any folder above it, such as `C:\node_modules` on Windows.
 - A Chrome policy set by an administrator that gives WebRTC a handling of its own for some sites (WebRtcIPHandlingUrl) holds for those sites, and launch-film's check of its Chrome does not tell it.
 - A 30 second film takes one to three minutes to render on a laptop. On a machine too busy for Chrome, a clip can fail with "Chrome did not answer ... within 60 s" or "the page did not load within 30 s": render again once it is less busy, or with `--jobs 1`. On one short of memory, two clips at once can run Chrome out of it, and a clip fails with "Chrome's page crashed", "Chrome could not capture frame ...", "Chrome was stopped by SIGKILL" or "ffmpeg was stopped by SIGKILL", each followed by "most often because the system ran out of memory": render again with `--jobs 1`, which needs less. A `LAUNCH_FILM_CHROME` that names something that cannot be run, such as the folder Google Chrome.app, stops the render before it starts, with that reason.
 - The music is simple by design. To use your own track, give its path as `music` in film.json and render again. The cuts still fall on the bars of the look's own tempo (launch 112 BPM, aurora 96, gridline 120, pop 124, journal 90), so a track's beats meet every cut when a bar of the look holds a whole number of the track's beats, with its hit on a cut such as the logo close: four at the look's own tempo, two at half of it, eight at twice it, or five for a 120 BPM track in aurora. So read the track's tempo with musicfit before you plan the film, `{"track": "track.mp3", "analyze": true}` in a file of your own and `npx -y musicfit@0.3.0 --params-once <that file>`, and fit the track once the film is rendered.

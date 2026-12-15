@@ -238,11 +238,14 @@ test("the README and SKILL.md give easybrandkit more time as an installed progra
     } else {
       assert.deepEqual(npx, [], `${name} has easybrandkit run through npx`);
     }
+    // The run itself is easybrandkit's parameters in a file, so no address
+    // or folder stands on its command line.
+    const run = 'write `{"url": "<url>", "timeout": 240, "out": "<kit>"}`';
     const install = name === "README.md"
-      ? `install easybrandkit with \`npm install -g ${npm}\`, run \`easybrandkit <url> --timeout 240 --out <kit>\``
-      : `tell the user they can install easybrandkit with \`npm install -g ${npm}\`, and once it is installed, run \`easybrandkit <url> --timeout 240 --out <kit>\``;
+      ? `install easybrandkit with \`npm install -g ${npm}\`, ${run} into a file of your own and run \`easybrandkit --params-once <that file>\`, then plan with \`--brand <kit>\``
+      : `tell the user they can install easybrandkit with \`npm install -g ${npm}\`, and once it is installed, ${run} with your own file tool into a new file, run \`easybrandkit --params-once <that file>\`, and then plan with \`<kit>\` as \`brand\``;
     assert.ok(text.includes(install), `${name} gives easybrandkit more time otherwise than as an installed program${name === "README.md" ? "" : " that the user installs"}`);
-    assert.match(text, /`easybrandkit <url> --timeout 240 --out <kit>`,? (?:and )?then plan with `--brand <kit>`/, name);
+    assert.doesNotMatch(text, /`easybrandkit <url>/, name);
   }
 });
 

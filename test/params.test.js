@@ -813,3 +813,39 @@ test("--help says the three spellings, their members and --, and the bin, its re
   assert.match(text, /-- ends the options/);
   for (const file of [CLI, PARAMS]) assert.doesNotMatch(fs.readFileSync(file, "utf8"), /[\u2013\u2014]/, file);
 });
+
+// The skill has an assistant run launch-film only with --params-once and a
+// file it wrote, or with doctor, looks and types, which take nothing, and
+// every run it gives is parameters launch-film takes; every npx run it
+// names is at an exact release. The README leads with the same run.
+test("SKILL.md runs launch-film only as its parameters in a file, or doctor, looks and types, each object it gives builds, and every npx run it names is pinned; the README leads with that run", () => {
+  const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
+  const skill = read(path.join("skills", "launch-film", "SKILL.md"));
+  const fence = /^```([^\n]*)\n([\s\S]*?)^```/gm;
+  const blocks = [...skill.matchAll(fence)].map((m) => ({ kind: m[1], lines: m[2].split("\n").filter(Boolean) }));
+  const spans = [...skill.replace(fence, "").matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const { version } = require("../package.json");
+  for (const line of blocks.filter((b) => b.kind === "bash").flatMap((b) => b.lines)) {
+    assert.ok([`npx -y launch-film@${version} --params-once <that file>`, ...["doctor", "looks", "types"].map((c) => `npx -y launch-film@${version} ${c}`)].includes(line), line);
+  }
+  for (const span of spans.filter((s) => /\bnpx\b/.test(s))) {
+    assert.match(span, /^npx -y (?:launch-film|musicfit)@\d+\.\d+\.\d+(?: (?:--params-once <that file>|doctor|looks|types))?$/, span);
+  }
+  assert.doesNotMatch(skill, /@latest/);
+  // Each object it gives, in a block or a span, is parameters launch-film
+  // takes, but musicfit's and easybrandkit's, which name a track or a timeout.
+  const objects = [...blocks.filter((b) => b.kind === "json").flatMap((b) => b.lines.filter((l) => /"command"|"url"/.test(l))), ...spans.filter((s) => /^\{.*\}$/.test(s) && /"command"|"url"/.test(s))]
+    .filter((text) => !/"track"|"timeout"/.test(text));
+  assert.ok(objects.length >= 7, objects.join("\n"));
+  for (const text of objects) assert.doesNotThrow(() => build(readObject(JSON.parse(text))), text);
+  assert.ok(skill.includes("Never type a name, an address or words from the user, a page or a file into a shell command"));
+  assert.ok(skill.replace(/\s+/g, " ").includes("`--out` is `out`, `--seconds 30` is `\"seconds\": 30`"));
+  // The README's first run is that one.
+  const readme = read("README.md");
+  const first = [...readme.matchAll(fence)].slice(0, 2).map((m) => m[2].trim());
+  assert.deepEqual(first, ['{"url": "linear.app"}', "npx launch-film@latest --params-once job.json"]);
+  assert.doesNotThrow(() => build(readObject(JSON.parse(first[0]))));
+  for (const m of readme.matchAll(/^```json\n([\s\S]*?)^```/gm)) {
+    if (/"command"|"url"/.test(m[1]) && !/"clips"/.test(m[1])) assert.doesNotThrow(() => build(readObject(JSON.parse(m[1]))), m[1]);
+  }
+});
