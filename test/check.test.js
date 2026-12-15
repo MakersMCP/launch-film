@@ -121,18 +121,20 @@ test("cuts can be given as seconds, as frames or as a timeline", () => {
 // What `code` writes to its output, read as JSON, run in a process of its
 // own that has 20 s to end and is killed outright then: a read that waits
 // on a pipe holds that process, not the one the tests run in.
-function inChild(code) {
-  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
+function inChild(code, cwd = root) {
+  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", cwd });
   assert.equal(r.signal, null, `it did not end in 20 s: ${r.stderr}`);
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
-// What a call of `fn` of src/<lib>.js with `file` gives, in such a process:
-// { gave } with what it returned, or { threw } with its message.
-const inChildOf = (lib, fn, file) => inChild(`let said;
+// What a call of `fn` of src/<lib>.js with `file` gives, in such a process
+// started in `cwd` after `first`, code of its own: { gave } with what it
+// returned, or { threw } with its message.
+const inChildOf = (lib, fn, file, { cwd = root, first = "" } = {}) => inChild(`${first}
+let said;
 try { said = { gave: require(${JSON.stringify(path.join(root, "src", `${lib}.js`))}).${fn}(${JSON.stringify(file)}) }; }
 catch (err) { said = { threw: err.message } }
-process.stdout.write(JSON.stringify(said));`);
+process.stdout.write(JSON.stringify(said));`, cwd);
 // A file at `file` that is a pipe, then one that is a link to a device: what
 // `fn` of src/<lib>.js gives for each, given `arg`, in a process of its own.
 function pipeAndDevice(lib, fn, file, arg = file) {
@@ -149,8 +151,10 @@ function pipeAndDevice(lib, fn, file, arg = file) {
 // timeline beside the film as one of at most 1 MB, which is passed over
 // otherwise, as one that is not there is (cues.js and frames.js). 0.3.4 read
 // each whole; a pipe given as cues, or as the timeline, held the check for
-// good, and one given as cuts was taken for a list of seconds.
-test("a cues file or a file of cuts larger than its bound, a pipe or a link to a device is refused, by the bound or by what it is, and such a timeline is passed over", { skip: process.platform === "win32" && "pipes" }, () => {
+// good. --cuts reads as a file only a regular file of its name, as 0.3.4
+// did, so a pipe or a device given there is read as seconds, which it is
+// not.
+test("a cues file or a file of cuts larger than its bound is refused by the bound, a pipe or a link to a device as cues by what it is and as cuts as no seconds, and such a timeline is passed over", { skip: process.platform === "win32" && "pipes" }, () => {
   const dir = tmp();
   const MB = 1024 * 1024;
   const cuesFile = path.join(dir, "cues.json");
@@ -164,7 +168,8 @@ test("a cues file or a file of cuts larger than its bound, a pipe or a link to a
   fs.writeFileSync(cutsFile, JSON.stringify([0, 3.2, 7.5]).padEnd(MB + 1));
   assert.throws(() => givenCuts(cutsFile), { message: `launch-film takes a file here only up to 1 MB, and ${cutsFile} is larger` });
   fs.rmSync(cutsFile);
-  assert.deepEqual(pipeAndDevice("frames", "givenCuts", cutsFile), [{ threw: `${cutsFile} is a pipe, not a file` }, { threw: `${cutsFile} is a device, not a file` }]);
+  const noSeconds = { threw: `--cuts "${cutsFile}" is not a list of seconds or a file` };
+  assert.deepEqual(pipeAndDevice("frames", "givenCuts", cutsFile), [noSeconds, noSeconds]);
   // A launch-film timeline beside the film, one byte past the bound.
   const timeline = path.join(dir, "film.timeline.json");
   fs.writeFileSync(timeline, JSON.stringify({ clips: [{ start: 0 }, { start: 3.871 }] }).padEnd(MB + 1));
@@ -173,6 +178,40 @@ test("a cues file or a file of cuts larger than its bound, a pipe or a link to a
   assert.deepEqual(readTimeline(path.join(dir, "film.mp4")), [{ start: 0 }, { start: 3.871 }]);
   fs.rmSync(timeline);
   assert.deepEqual(pipeAndDevice("frames", "readTimeline", timeline, path.join(dir, "film.mp4")).map((said) => said.gave), [null, null]);
+});
+
+// --cuts is read as a file only where a regular file has its name, links
+// followed, as 0.3.4 read it and makersmcp's kit file for check_video says
+// (readsFirst "file"), and as seconds otherwise: 0.3.5 read anything of that
+// name but a folder as a file, so cuts given as 7.5 where a pipe named 7.5
+// was in the folder the check ran in were refused as a pipe. A file that is
+// swapped for a pipe after it was looked at and before it is read is
+// refused as a pipe at once, where 0.3.4 waited on it for good.
+test("a cuts text is read as seconds while a pipe or a folder of its name is there, a link to a file of cuts as that file, and a file of cuts swapped for a pipe is refused as one", { skip: process.platform === "win32" && "pipes" }, () => {
+  const dir = tmp();
+  assert.equal(spawnSync("mkfifo", [path.join(dir, "7.5")]).status, 0);
+  fs.mkdirSync(path.join(dir, "3.2"));
+  assert.deepEqual(inChildOf("frames", "givenCuts", "7.5", { cwd: dir }), { gave: [7.5] });
+  assert.deepEqual(inChildOf("frames", "givenCuts", "3.2", { cwd: dir }), { gave: [3.2] });
+  const cutsFile = path.join(dir, "cuts.json");
+  fs.writeFileSync(cutsFile, JSON.stringify({ fps: 25, cuts: [0, 50, 125] }));
+  fs.symlinkSync(cutsFile, path.join(dir, "linked.json"));
+  assert.deepEqual(inChildOf("frames", "givenCuts", "linked.json", { cwd: dir }), { gave: [0, 2, 5] });
+  // Once the file has been looked at, a pipe takes its name.
+  const swapped = `const fs = require("fs");
+const stat = fs.statSync;
+let looked = false;
+fs.statSync = (at, ...rest) => {
+  const said = stat(at, ...rest);
+  if (at === ${JSON.stringify(cutsFile)} && !looked) {
+    looked = true;
+    fs.rmSync(at);
+    require("child_process").execFileSync("mkfifo", [at]);
+  }
+  return said;
+};`;
+  assert.deepEqual(inChildOf("frames", "givenCuts", cutsFile, { first: swapped }), { threw: `${cutsFile} is a pipe, not a file` });
+  assert.ok(fs.lstatSync(cutsFile).isFIFO(), "the file was swapped for a pipe");
 });
 
 test("the pixel face has every glyph it lists, seven rows of five", () => {

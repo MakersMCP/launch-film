@@ -143,20 +143,16 @@ function detectCuts(frames) {
 
 // Cuts given by hand: seconds as "3.2,7.5", or a JSON file holding seconds
 // ([3.2, 7.5]), frames ({ "fps": 30, "cuts": [96, 225] }) or a launch-film
-// timeline ({ "clips": [{ "start": 3.2 }] }). What is there by that name,
-// but a folder, is read as such a file: one that is no file, as a pipe or a
-// device, or that is larger than CUTS_MOST, is refused as that before it
-// is read (doc.js), where it was taken for a list of seconds and refused as
-// none.
+// timeline ({ "clips": [{ "start": 3.2 }] }). A regular file by that name,
+// links followed, is read as such a file, and the text is read as seconds
+// otherwise, also where a pipe or a folder has that name, as 0.3.4 read it
+// and makersmcp's kit file says (check_video's cuts, readsFirst "file").
+// The file is read only up to CUTS_MOST, and one that is no file by the
+// time it is opened, as a pipe put in its place, is refused as what it is
+// (doc.js).
 function givenCuts(given) {
   const text = String(given);
-  let there = null;
-  try {
-    there = fs.statSync(text);
-  } catch {
-    // No file by that name: a list of seconds.
-  }
-  if (there && !there.isDirectory()) {
+  if (fs.existsSync(text) && fs.statSync(text).isFile()) {
     let raw;
     try {
       raw = JSON.parse(readDoc(text, CUTS_MOST));
