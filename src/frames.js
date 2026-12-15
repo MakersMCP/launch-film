@@ -15,6 +15,19 @@ const { input, writePicture, mustRun, probe, readPixels, writePng } = require(".
 const draw = require("./draw");
 const { within } = require("./out");
 const { filmListed } = require("./confine");
+const { readDoc } = require("./doc");
+
+// The largest timeline read beside a film, 1 MB (doc.js). launch-film's
+// render writes it (film.js, renderInto): the path of film.json from the
+// film's folder, and an entry for each clip, of which a film has 45 at the
+// most, as it lasts 90 s at the most and each clip 2 s or more, a few
+// kilobytes in all.
+const TIMELINE_MOST = 1024 * 1024;
+
+// The largest file of cuts read (--cuts), 1 MB: a launch-film timeline, as
+// above, or the seconds or frames of the cuts written out, of which one cut
+// a second for an hour comes to about 30 KB.
+const CUTS_MOST = 1024 * 1024;
 
 // A path as one value inside an ffmpeg filter graph. ffmpeg unquotes the
 // graph twice: once to split it into filters, where '...' is taken as it is
@@ -28,10 +41,13 @@ function filterPath(p) {
   return `'${s.replace(/[\\':]/g, (c) => `\\${c}`).replace(/'/g, "'\\''")}'`;
 }
 
-// The clips launch-film's render listed next to the film, or null.
+// The clips launch-film's render listed next to the film, or null: for no
+// timeline there, or one that is no JSON, and so for one that is no file,
+// as a pipe or a device, or that is larger than TIMELINE_MOST, passed over
+// unread (doc.js).
 function readTimeline(film) {
   try {
-    const t = JSON.parse(fs.readFileSync(film.replace(/\.mp4$/i, "") + ".timeline.json", "utf8"));
+    const t = JSON.parse(readDoc(film.replace(/\.mp4$/i, "") + ".timeline.json", TIMELINE_MOST));
     return Array.isArray(t.clips) && t.clips.length ? t.clips : null;
   } catch {
     return null;
@@ -127,15 +143,25 @@ function detectCuts(frames) {
 
 // Cuts given by hand: seconds as "3.2,7.5", or a JSON file holding seconds
 // ([3.2, 7.5]), frames ({ "fps": 30, "cuts": [96, 225] }) or a launch-film
-// timeline ({ "clips": [{ "start": 3.2 }] }).
+// timeline ({ "clips": [{ "start": 3.2 }] }). What is there by that name,
+// but a folder, is read as such a file: one that is no file, as a pipe or a
+// device, or that is larger than CUTS_MOST, is refused as that before it
+// is read (doc.js), where it was taken for a list of seconds and refused as
+// none.
 function givenCuts(given) {
   const text = String(given);
-  if (fs.existsSync(text) && fs.statSync(text).isFile()) {
+  let there = null;
+  try {
+    there = fs.statSync(text);
+  } catch {
+    // No file by that name: a list of seconds.
+  }
+  if (there && !there.isDirectory()) {
     let raw;
     try {
-      raw = JSON.parse(fs.readFileSync(text, "utf8"));
+      raw = JSON.parse(readDoc(text, CUTS_MOST));
     } catch (err) {
-      throw new Error(`${text} could not be read as JSON: ${err.message}`);
+      throw new Error(err.refused ? err.message : `${text} could not be read as JSON: ${err.message}`);
     }
     let seconds = null;
     if (Array.isArray(raw)) seconds = raw.map(Number);

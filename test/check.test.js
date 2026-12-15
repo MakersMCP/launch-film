@@ -9,7 +9,7 @@ const { spawnSync } = require("child_process");
 const { available, mustRun, probe } = require("../src/ffmpeg");
 const { checkFilm, parseExpect, parseSeconds, parseAllow, judgeStretches } = require("../src/check");
 const { readCues } = require("../src/cues");
-const { detectCuts, givenCuts, saveFrames } = require("../src/frames");
+const { detectCuts, givenCuts, readTimeline, saveFrames } = require("../src/frames");
 const draw = require("../src/draw");
 
 const skip = !available() ? "ffmpeg not found" : false;
@@ -116,6 +116,63 @@ test("cuts can be given as seconds, as frames or as a timeline", () => {
   fs.writeFileSync(timeline, JSON.stringify({ clips: [{ start: 0 }, { start: 3.871 }] }));
   assert.deepEqual(givenCuts(timeline), [0, 3.871]);
   assert.throws(() => givenCuts("soon"), /not a list of seconds or a file/);
+});
+
+// What `code` writes to its output, read as JSON, run in a process of its
+// own that has 20 s to end: a read that waits on a pipe holds that process,
+// not the one the tests run in.
+function inChild(code) {
+  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20_000 });
+  assert.equal(r.signal, null, `it did not end in 20 s: ${r.stderr}`);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+// What a call of `fn` of src/<lib>.js with `file` gives, in such a process:
+// { gave } with what it returned, or { threw } with its message.
+const inChildOf = (lib, fn, file) => inChild(`let said;
+try { said = { gave: require(${JSON.stringify(path.join(root, "src", `${lib}.js`))}).${fn}(${JSON.stringify(file)}) }; }
+catch (err) { said = { threw: err.message } }
+process.stdout.write(JSON.stringify(said));`);
+// A file at `file` that is a pipe, then one that is a link to a device: what
+// `fn` of src/<lib>.js gives for each, given `arg`, in a process of its own.
+function pipeAndDevice(lib, fn, file, arg = file) {
+  assert.equal(spawnSync("mkfifo", [file]).status, 0);
+  const pipe = inChildOf(lib, fn, arg);
+  fs.rmSync(file);
+  fs.symlinkSync("/dev/null", file);
+  const device = inChildOf(lib, fn, arg);
+  fs.rmSync(file);
+  return [pipe, device];
+}
+
+// --cues and --cuts are read only as files of at most 16 MB and 1 MB, and a
+// timeline beside the film as one of at most 1 MB, which is passed over
+// otherwise, as one that is not there is (cues.js and frames.js). 0.3.4 read
+// each whole; a pipe given as cues, or as the timeline, held the check for
+// good, and one given as cuts was taken for a list of seconds.
+test("a cues file or a file of cuts larger than its bound, a pipe or a link to a device is refused, by the bound or by what it is, and such a timeline is passed over", { skip: process.platform === "win32" && "pipes" }, () => {
+  const dir = tmp();
+  const MB = 1024 * 1024;
+  const cuesFile = path.join(dir, "cues.json");
+  fs.writeFileSync(cuesFile, "");
+  fs.truncateSync(cuesFile, 16 * MB + 1);
+  assert.throws(() => readCues(cuesFile), { message: `launch-film takes a file here only up to 16 MB, and ${cuesFile} is larger` });
+  fs.rmSync(cuesFile);
+  assert.deepEqual(pipeAndDevice("cues", "readCues", cuesFile), [{ threw: `${cuesFile} is a pipe, not a file` }, { threw: `${cuesFile} is a device, not a file` }]);
+  // A list of seconds, as a file of cuts holds, one byte past the bound.
+  const cutsFile = path.join(dir, "cuts.json");
+  fs.writeFileSync(cutsFile, JSON.stringify([0, 3.2, 7.5]).padEnd(MB + 1));
+  assert.throws(() => givenCuts(cutsFile), { message: `launch-film takes a file here only up to 1 MB, and ${cutsFile} is larger` });
+  fs.rmSync(cutsFile);
+  assert.deepEqual(pipeAndDevice("frames", "givenCuts", cutsFile), [{ threw: `${cutsFile} is a pipe, not a file` }, { threw: `${cutsFile} is a device, not a file` }]);
+  // A launch-film timeline beside the film, one byte past the bound.
+  const timeline = path.join(dir, "film.timeline.json");
+  fs.writeFileSync(timeline, JSON.stringify({ clips: [{ start: 0 }, { start: 3.871 }] }).padEnd(MB + 1));
+  assert.equal(readTimeline(path.join(dir, "film.mp4")), null);
+  fs.truncateSync(timeline, MB);
+  assert.deepEqual(readTimeline(path.join(dir, "film.mp4")), [{ start: 0 }, { start: 3.871 }]);
+  fs.rmSync(timeline);
+  assert.deepEqual(pipeAndDevice("frames", "readTimeline", timeline, path.join(dir, "film.mp4")).map((said) => said.gave), [null, null]);
 });
 
 test("the pixel face has every glyph it lists, seven rows of five", () => {

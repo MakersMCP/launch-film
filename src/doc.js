@@ -1,10 +1,12 @@
 "use strict";
 // ─── documents ─────────────────────────────────────────────────────────────
-// A JSON file launch-film reads whole, as film.json. A person names it, so
-// the name can lead to anything: a film.json of gigabytes was held in
-// memory before a word was said, a named pipe with nothing writing to it
-// held the run for good, and a device was read on until the run was
-// killed. It is read here only as a regular file of at most a bound its
+// The JSON files launch-film reads whole: film.json, a kit's brand.json, the
+// page's words a plan is given (--words), a track's cues.json, a film's
+// timeline and a file of cuts. A person, a film.json or a run of another kit
+// names each, so a name can lead to anything: a film.json of gigabytes was
+// held in memory before a word was said, a named pipe with nothing writing
+// to it held the run for good, and a device was read on until the run was
+// killed. Each is read here only as a regular file of at most a bound its
 // reader gives, said beside that bound with what it rests on (kit lessons
 // 3.2 and 5.12), and as the text it holds: nothing is taken off it, a byte
 // order mark included, so JSON.parse reads it as it read the whole file.

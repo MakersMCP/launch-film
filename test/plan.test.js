@@ -152,6 +152,38 @@ test("a document is read as the text it holds, so a film.json with a byte order 
   if (process.platform === "linux") assert.equal(readDoc("/proc/self/status", MB), "");
 });
 
+// What `code` writes to its output, read as JSON, run in a process of its
+// own that has 20 s to end: a read that waits on a pipe holds that process,
+// not the one the tests run in.
+function inChild(code) {
+  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20_000 });
+  assert.equal(r.signal, null, `it did not end in 20 s: ${r.stderr}`);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const filmModule = JSON.stringify(path.join(__dirname, "..", "src", "film.js"));
+
+// A kit's brand.json, as film.json names it, is read only as a file of at
+// most 16 MB (brand.js, BRAND_MOST). 0.3.4 read it whole, and a pipe held
+// render and stills for good.
+test("a brand.json that film.json names is refused when it is larger than 16 MB, a pipe or a link to a device, by the bound or by what it is", { skip: process.platform === "win32" && "pipes" }, () => {
+  const dir = tmp();
+  fs.cpSync(fixture, path.join(dir, "brand"), { recursive: true });
+  const file = path.join(dir, "film.json");
+  fs.writeFileSync(file, JSON.stringify({ look: "launch", brand: "kit.json", clips: [{ kind: "logo", seconds: 2.5, logo: "brand/logo-header.png" }] }));
+  const kit = path.join(dir, "kit.json");
+  fs.writeFileSync(kit, "");
+  fs.truncateSync(kit, 16 * MB + 1);
+  assert.deepEqual(loadFilm(file).problems, ["the brand could not be read from kit.json: launch-film takes a file here only up to 16 MB, and kit.json is larger"]);
+  fs.rmSync(kit);
+  assert.equal(spawnSync("mkfifo", [kit]).status, 0);
+  const problems = () => inChild(`process.stdout.write(JSON.stringify(require(${filmModule}).loadFilm(${JSON.stringify(file)}).problems))`);
+  assert.deepEqual(problems(), ["the brand could not be read from kit.json: kit.json is a pipe, not a file"]);
+  fs.rmSync(kit);
+  fs.symlinkSync("/dev/null", kit);
+  assert.deepEqual(problems(), ["the brand could not be read from kit.json: kit.json is a device, not a file"]);
+});
+
 test("the look follows the brand", () => {
   const base = { headingFont: "Inter", bodyFont: "Inter", stores: [], accent: "#3366FF", darkSite: false };
   assert.equal(pickLook({ ...base, darkSite: true }), "launch");
@@ -634,6 +666,35 @@ test("the musicfit command for a short earlier fit names the track it was fitted
   // A track of the user's in the music folder is fitted as it is.
   wav(path.join(music, "mine.wav"), 1);
   assert.match((await checkMusic(load("music/mine.wav"))).problems[0], new RegExp(`5\\.00 s: give a track at least as long as the film\\. musicfit makes one .*: npx musicfit@0.2.3 ${shellWord(path.join(music, "mine.wav")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} --length 5`));
+});
+
+// The cues.json beside a track is read only as a file of at most 16 MB, the
+// most musicfit reads one back itself (cues.js, CUES_MOST), and passed over
+// otherwise, as one that is not there is. 0.3.4 read it whole, and a pipe
+// held the render for good.
+test("a cues.json beside an earlier fit that is larger than 16 MB, a pipe or a link to a device is passed over, as one that is not there", { skip: (process.platform === "win32" || !available()) && "pipes, and ffmpeg" }, async () => {
+  const { dir, load } = filmWithMusic();
+  const music = path.join(dir, "music");
+  fs.mkdirSync(music);
+  const bus = new Bus(1);
+  for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  writeWav(path.join(music, "fitted.wav"), bus);
+  // As it is told without a cues.json, by its name in the music folder.
+  const passed = '"music" "music/fitted.wav" lasts 1.00 s and the film 5.00 s: give a track at least as long as the film. That track is an earlier fit, so fit the track it was made from again: ' +
+    `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at 2.50 s: npx musicfit@0.2.3 '<track>' --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ` +
+    '<track> being the path of the track it was made from, then set "music" in film.json to "music/fitted.wav"';
+  const cues = path.join(music, "cues.json");
+  // musicfit's, naming the track it was made from, one byte past the bound.
+  fs.writeFileSync(cues, JSON.stringify({ musicfit: "0.2.3", track: "song.wav", file: "fitted.wav", fps: 25 }).padEnd(16 * MB + 1));
+  assert.deepEqual((await checkMusic(load("music/fitted.wav"))).problems, [passed]);
+  fs.rmSync(cues);
+  assert.equal(spawnSync("mkfifo", [cues]).status, 0);
+  load("music/fitted.wav");
+  const problems = () => inChild(`const f = require(${filmModule}); f.checkMusic(f.loadFilm(${JSON.stringify(path.join(dir, "film.json"))})).then((r) => process.stdout.write(JSON.stringify(r.problems)))`);
+  assert.deepEqual(problems(), [passed]);
+  fs.rmSync(cues);
+  fs.symlinkSync("/dev/null", cues);
+  assert.deepEqual(problems(), [passed]);
 });
 
 // A track's name in cues.json is anyone's: an apostrophe in a song's title

@@ -1,9 +1,13 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { appStoreId, isStoreUrl, wordsFromListing } = require("../src/store");
+const fs = require("fs");
+const path = require("path");
+const { appStoreId, isStoreUrl, wordsFromListing, storeBrand } = require("../src/store");
 const { copyFrom } = require("../src/plan");
 const motion = require("../src/motion");
+const web = require("../src/web");
+const { tmp } = require("./tmp");
 
 test("App Store addresses are told apart from sites", () => {
   assert.deepEqual(appStoreId("https://apps.apple.com/gb/app/some-app/id123456789"), { id: "123456789", country: "gb" });
@@ -57,6 +61,28 @@ test("an app's film copy comes from its listing", () => {
   assert.equal(copy.promise, "Get it all down!");
   assert.equal(copy.statement, "Acme Notes keeps your notes, meetings and tasks in one calm place");
   assert.deepEqual(copy.features.map((f) => f.title), ["Your Notes", "Reminders", "Tags"]);
+});
+
+// The brand.json easybrandkit writes for the maker's site an App Store
+// listing names is read only as a file of at most 16 MB (brand.js,
+// BRAND_MOST), and a larger one is passed over as a kit that could not be
+// read, so the film is made from the listing alone. 0.3.4 read it whole.
+// Here Apple's lookup answers with a listing that names the site and no
+// pictures, and easybrandkit writes a brand.json a byte past the bound.
+test("a kit of the maker's site whose brand.json is larger than 16 MB is passed over, and the film made from the App Store listing alone", async (t) => {
+  const lookup = { results: [{ kind: "software", trackName: "Acme Notes", sellerName: "Acme", sellerUrl: "https://acme-notes.example/", description: "Notes that think with you." }] };
+  t.mock.method(web, "get", async () => ({ ok: true, status: 200, body: Buffer.from(JSON.stringify(lookup)) }));
+  const dir = path.join(tmp(), "brand");
+  const said = [];
+  const runEasybrandkit = async (url, out) => {
+    fs.writeFileSync(path.join(out, "brand.json"), "");
+    fs.truncateSync(path.join(out, "brand.json"), 16 * 1024 * 1024 + 1);
+  };
+  const { brandFile } = await storeBrand("https://apps.apple.com/us/app/acme-notes/id1234567890", dir, { runEasybrandkit, log: (line) => said.push(line), guard: { judge: async () => "" } });
+  assert.deepEqual(said, ["Reading the maker's site https://acme-notes.example/ with easybrandkit...\n",
+    "The maker's site could not be read (launch-film takes a file here only up to 16 MB, and brand.json is larger); the film is made from the App Store listing alone.\n"]);
+  const kit = JSON.parse(fs.readFileSync(brandFile, "utf8"));
+  assert.deepEqual([kit.name, kit.notes], ["Acme Notes", ["Made from the App Store listing alone: the colors are the app icon's."]]);
 });
 
 test("store screenshots are drawn side by side in every look", () => {

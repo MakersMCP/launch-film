@@ -15,6 +15,15 @@ const { launch, evaluate, late: lateCall, proxyFailure, proxyNotes, updaterWhy, 
 const web = require("./web");
 const { said } = require("./confine");
 
+// The largest words.json a plan is given (--words), 16 MB (doc.js). A plan
+// writes one of the words it read (bin/launch-film.js, makePlan): the
+// title, description, headings, button labels and paragraphs of a page
+// (fromHtml, IN_PAGE), or a store listing's (store.js, wordsFromListing).
+// A site's are a few kilobytes, 8 KB the largest of those on the machine
+// this was written on. As a page's paragraphs are all kept, one passes the
+// bound only for a page of millions of words, as no site's page holds.
+const WORDS_MOST = 16 * 1024 * 1024;
+
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "\u2019", lsquo: "\u2018", rdquo: "\u201d", ldquo: "\u201c",
   hellip: "\u2026", mdash: "\u2014", ndash: "\u2013", middot: "\u00b7", bull: "\u2022", copy: "\u00a9", reg: "\u00ae", trade: "\u2122", times: "\u00d7" };
 function decode(text) {
@@ -779,4 +788,4 @@ async function readWords(url, { log = () => {}, guard = null, notes = null } = {
   return words;
 }
 
-module.exports = { readWords, fromChrome, navigate, readPage, fromHtml, decode, webPage };
+module.exports = { readWords, fromChrome, navigate, readPage, fromHtml, decode, webPage, WORDS_MOST };

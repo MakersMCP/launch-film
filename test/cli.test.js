@@ -161,6 +161,73 @@ test("a plan given another kit and a words.json that is not there, or a kit with
   }
 });
 
+// A words.json and a kit's brand.json are read only as files of at most 16
+// MB (src/words.js WORDS_MOST, src/brand.js BRAND_MOST), the kit's looked at
+// before it is copied. 0.3.4 read them whole: a pipe given as --words held
+// the plan for good, and a kit's brand.json that was a pipe or a device was
+// left out of the kit's copy and told of as not there. Each plan here has
+// 20 s to end.
+test("a plan refuses a words.json or a kit's brand.json larger than 16 MB, a pipe or a link to a device before it begins, by the bound or by what it is", { skip: process.platform === "win32" && "pipes" }, () => {
+  const plan = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", "https://acme-notes.example", ...args], { encoding: "utf8", timeout: 20_000 });
+  const words = path.join(tmp(), "words.json");
+  const kit = otherKit();
+  const brand = path.join(kit, "brand.json");
+  const kinds = (file) => [["larger than 16 MB", () => {
+    fs.writeFileSync(file, "");
+    fs.truncateSync(file, 16 * 1024 * 1024 + 1);
+  }], ["a pipe", () => assert.equal(spawnSync("mkfifo", [file]).status, 0)], ["a link to a device", () => fs.symlinkSync("/dev/null", file)]];
+  // The line a refusal is, as the command writes it: after "launch-film: ",
+  // but for one that starts with launch-film's name.
+  const said = { "larger than 16 MB": (name) => `launch-film takes a file here only up to 16 MB, and ${name} is larger\n`, "a pipe": (name) => `launch-film: ${name} is a pipe, not a file\n`,
+    "a link to a device": (name) => `launch-film: ${name} is a device, not a file\n` };
+  for (const [what, make] of kinds(words)) {
+    make();
+    const dir = filmFolder();
+    const before = snap(dir);
+    const r = plan("--out", dir, "--brand", kit, "--words", words);
+    assert.equal(r.signal, null, `--words ${what}: it did not end in 20 s`);
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stderr, said[what](`--words ${words}`), `--words ${what}`);
+    assert.deepEqual(snap(dir), before, `--words ${what}`);
+    fs.rmSync(words);
+  }
+  const kitText = fs.readFileSync(brand);
+  fs.rmSync(brand);
+  for (const [what, make] of kinds(brand)) {
+    make();
+    const dir = filmFolder();
+    const before = snap(dir);
+    const r = plan("--out", dir, "--brand", kit, "--words", path.join(fixture, "words.json"));
+    assert.equal(r.signal, null, `the kit's brand.json ${what}: it did not end in 20 s`);
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stderr, said[what](brand), `the kit's brand.json ${what}`);
+    assert.deepEqual(snap(dir), before, `the kit's brand.json ${what}`);
+    fs.rmSync(brand);
+  }
+  // As it was, the kit plans.
+  fs.writeFileSync(brand, kitText);
+  const dir = filmFolder();
+  const r = plan("--out", dir, "--brand", kit, "--words", path.join(fixture, "words.json"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Planned \d+ clips/);
+});
+
+// The brand.json easybrandkit writes for a store listing is read only as a
+// file of at most 16 MB (src/brand.js BRAND_MOST), as any kit's. 0.3.4 read
+// it whole.
+test("a plan of a Google Play listing whose kit's brand.json is larger than 16 MB is refused by the bound", { skip: (!available() && "ffmpeg not found") || noChromeHere }, () => {
+  const kit = path.join(tmp(), "easybrandkit.js");
+  fs.writeFileSync(kit, `const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1];
+fs.cpSync(${JSON.stringify(fixture)}, out, { recursive: true, force: true });
+fs.truncateSync(out + "/brand.json", 16 * 1024 * 1024 + 1);`);
+  const dir = filmFolder();
+  const before = snap(dir);
+  const r = cliWith({}, "plan", "https://play.google.com/store/apps/details?id=com.acme.notes", "--out", dir, "--easybrandkit", kit, "--words", path.join(fixture, "words.json"));
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stderr, `Reading the store listing with easybrandkit...\nlaunch-film takes a file here only up to 16 MB, and brand.json is larger\nlaunch-film: ${dir} is as it was.\n`);
+  assert.deepEqual(snap(dir), before);
+});
+
 // easybrandkit makes no kit in a brand/ of files that are not a kit's, so a
 // plan without --brand into such a folder is refused as that before it looks
 // at any program or starts easybrandkit: here the Chrome and the ffmpeg it

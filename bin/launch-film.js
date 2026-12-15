@@ -312,7 +312,10 @@ function folderFor(url, flags) {
 // from the store when easybrandkit cannot read it. An earlier file of the
 // folder's that the run would not replace, among `outputs`, refuses it too,
 // before the site is read (out.js heldBack), and so does a folder among them
-// this user may not write in.
+// this user may not write in. A words.json or a kit's brand.json that is no
+// file, as a pipe or a device, or that is larger than launch-film reads
+// one, refuses it too, before it is read (src/doc.js), the kit's before it
+// is copied.
 function planArgs(flags, url, outputs) {
   if (!flags.brand && !require("../src/store").appStoreId(url)) {
     const own = path.join(folderFor(url, flags), "brand");
@@ -330,10 +333,12 @@ function planArgs(flags, url, outputs) {
   if (held) throw new Error(held);
   let words = null;
   if (flags.words) {
+    const { readDoc } = require("../src/doc");
+    const { WORDS_MOST } = require("../src/words");
     try {
-      words = JSON.parse(fs.readFileSync(path.resolve(flags.words), "utf8"));
+      words = JSON.parse(readDoc(path.resolve(flags.words), WORDS_MOST, `--words ${flags.words}`));
     } catch (err) {
-      throw new Error(`--words ${flags.words}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+      throw new Error(err.refused ? err.message : `--words ${flags.words}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
     }
   }
   let brandFile = null;
@@ -341,6 +346,7 @@ function planArgs(flags, url, outputs) {
     brandFile = path.resolve(flags.brand);
     if (isDir(brandFile)) brandFile = path.join(brandFile, "brand.json");
     if (!fs.existsSync(brandFile)) throw new Error(`no brand.json at ${brandFile}`);
+    require("../src/brand").lookAtBrand(brandFile);
   }
   return { words, brandFile };
 }
@@ -350,7 +356,7 @@ function planArgs(flags, url, outputs) {
 // own when the run ends well. `inputs` is what planArgs read. Returns the
 // film.json and the film it holds.
 async function makePlan(url, flags, run, inputs) {
-  const { runEasybrandkit, readBrand } = require("../src/brand");
+  const { runEasybrandkit, readBrand, brandText } = require("../src/brand");
   const { readWords, webPage } = require("../src/words");
   const { planFilm } = require("../src/plan");
   const { isStoreUrl, appStoreId, storeBrand } = require("../src/store");
@@ -403,7 +409,7 @@ async function makePlan(url, flags, run, inputs) {
       say(`Reading the store listing with easybrandkit...\n`);
       try {
         brandFile = await runEasybrandkit(url, local, { command: flags.easybrandkit, log: (t) => flags.verbose && say(shown(t)) });
-        const kit = JSON.parse(fs.readFileSync(brandFile, "utf8"));
+        const kit = JSON.parse(brandText(brandFile));
         const listing = (kit.stores || []).find((s) => s && /appstore|googleplay/i.test(String(s.type)) && s.ok !== false);
         if (!listing) throw new Error("easybrandkit read no store listing from it");
         kit.app = { name: listing.name || kit.name || "", by: listing.by || "", site: listing.site || "" };

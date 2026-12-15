@@ -12,6 +12,29 @@ const { spawn } = require("child_process");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
 const { track, tempDir, tempEnv, release, stopping, save } = require("./out");
 const confine = require("./confine");
+const { readDoc, lookAt } = require("./doc");
+
+// The largest brand.json read, 16 MB (doc.js): a kit's that film.json
+// names or that a plan is given (--brand), and the one an easybrandkit run
+// of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5
+// writes it (its kit.js) and cuts each text it takes from a page or a
+// listing, a listing's description at 4000 characters and the rest
+// shorter, and most of its lists, as 6 logos, 8 colors and the listing
+// with 6 more listings or profiles, so a site's kit is a few kilobytes, 12
+// KB the largest of those on the machine this was written on, an App Store
+// listing's. Only the icons, preview pictures and links to listings and
+// profiles that a page names have no count there, and a page passes the
+// bound with them only as one made to.
+const BRAND_MOST = 16 * 1024 * 1024;
+
+// The text of the brand.json `file`, named by its file's name in messages:
+// one that is no file, as a pipe or a device, or that is larger than
+// BRAND_MOST, is refused as that before it is read (doc.js).
+const brandText = (file) => readDoc(file, BRAND_MOST, path.basename(file));
+
+// Throws brandText's refusal of `file` without opening it, as a plan does
+// for the kit it is given before any work (bin/launch-film.js, planArgs).
+const lookAtBrand = (file) => lookAt(file, BRAND_MOST);
 
 // ─── colour ────────────────────────────────────────────────────────────────
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
@@ -350,10 +373,11 @@ function unreachedNote(note) {
 // brand.json read and put in the shape the film uses. Files that are
 // missing are left out with a note. With LAUNCH_FILM_CONFINE set, a file
 // named outside the kit's folder makes the kit one that cannot be read
-// (confine.js).
+// (confine.js). A brand.json that is no file, or that is larger than
+// BRAND_MOST, cannot be read either (brandText).
 function readBrand(file) {
   const dir = path.dirname(path.resolve(file));
-  const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+  const raw = JSON.parse(brandText(file));
   // One that holds null ended the plan in Node's own words, and one that
   // holds a list was planned as a brand with nothing in it.
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${path.basename(file)} must hold an object, as easybrandkit's brand.json does`);
@@ -473,4 +497,4 @@ function pickLook(brand) {
   return "gridline";
 }
 
-module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, readBrand, pickLook, familyName, luminance, saturation, hue, normHex };
+module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, readBrand, brandText, lookAtBrand, pickLook, familyName, luminance, saturation, hue, normHex };

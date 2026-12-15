@@ -19,6 +19,7 @@ const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
 const confine = require("./confine");
 const { readDoc } = require("./doc");
+const { CUES_MOST } = require("./cues");
 
 const FPS = 25;
 // The largest film.json read, 1 MB (doc.js). makersmcp reads a film.json
@@ -254,12 +255,14 @@ function linkEnd(file) {
 // and its path when it is found beside the fit or beside film.json (`dir`).
 // With LAUNCH_FILM_CONFINE set, a path outside film.json's folder is not
 // looked at: the command would tell whether any file of the machine is
-// there.
+// there. A cues.json that is no file, as a pipe or a device, or that is
+// larger than musicfit writes one (cues.js, CUES_MOST), is passed over
+// unread, as one that is not there is (doc.js).
 function earlierFit(track, folder, dir) {
   const beside = path.dirname(track);
   let cues = null;
   try {
-    const read = JSON.parse(fs.readFileSync(path.join(beside, "cues.json"), "utf8"));
+    const read = JSON.parse(readDoc(path.join(beside, "cues.json"), CUES_MOST));
     if (read && typeof read === "object" && read.musicfit !== undefined) cues = read;
   } catch {
     // No cues.json of musicfit's there.

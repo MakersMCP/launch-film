@@ -15,6 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const { readPixels } = require("./ffmpeg");
 const { save } = require("./out");
+const { brandText } = require("./brand");
 const web = require("./web");
 
 const STORE_HOSTS = /(^|\.)(apple\.com|google\.com|youtube\.com|instagram\.com|x\.com|twitter\.com|facebook\.com|linkedin\.com|tiktok\.com|linktr\.ee)$/i;
@@ -136,7 +137,9 @@ function wordsFromListing(listing) {
 // refuses leaves the film to the listing alone; easybrandkit is told that
 // the listing named it (--named-by), so it holds that site, each hop of its
 // redirects and every request of its browser to its rule for a page it
-// chose, never to the one for the address given.
+// chose, never to the one for the address given. A kit of the maker's site
+// whose brand.json is no file, or is larger than launch-film reads one
+// (brand.js, brandText), is passed over as one that could not be read.
 async function storeBrand(url, dir, { runEasybrandkit, log = () => {}, guard = null }) {
   guard = guard || web.ruleFor(url);
   const listing = await appStoreListing(url, guard);
@@ -148,7 +151,7 @@ async function storeBrand(url, dir, { runEasybrandkit, log = () => {}, guard = n
     log(`Reading the maker's site ${listing.seller} with easybrandkit...\n`);
     try {
       await runEasybrandkit(listing.seller, dir, { log: () => {}, namedBy: url });
-      brand = JSON.parse(fs.readFileSync(path.join(dir, "brand.json"), "utf8"));
+      brand = JSON.parse(brandText(path.join(dir, "brand.json")));
     } catch (err) {
       log(`The maker's site could not be read (${err.message}); the film is made from the App Store listing alone.\n`);
     }

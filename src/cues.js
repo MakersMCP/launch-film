@@ -12,14 +12,26 @@
 // edit should land on, such as the drop), frames (the track's length) and
 // bpm are optional. Other keys are left alone, so a tool can add its own.
 
-const fs = require("fs");
+const { readDoc } = require("./doc");
 
+// The largest cues.json read, 16 MB (doc.js): here, and beside a track
+// film.json names, where an earlier fit of musicfit's is told by it
+// (film.js, earlierFit). musicfit 0.2.3 writes one with each fit and
+// analysis (its report.js, cues) and reads one back itself only up to 16
+// MB (its out.js, readSmall), so none it takes is larger; a fit's is a few
+// kilobytes, 11 KB the largest of those on the machine this was written
+// on, of a fit of a minute.
+const CUES_MOST = 16 * 1024 * 1024;
+
+// A cues.json that is no file, as a pipe or a device, or that is larger
+// than CUES_MOST, is refused as that before it is read (doc.js), and one
+// that is not there, or is no JSON, as before.
 function readCues(file) {
   let raw;
   try {
-    raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    raw = JSON.parse(readDoc(file, CUES_MOST));
   } catch (err) {
-    throw new Error(`${file} could not be read as JSON: ${err.message}`);
+    throw new Error(err.refused ? err.message : `${file} could not be read as JSON: ${err.message}`);
   }
   const problems = [];
   const fps = Number(raw && raw.fps);
@@ -52,4 +64,4 @@ function readCues(file) {
   };
 }
 
-module.exports = { readCues };
+module.exports = { readCues, CUES_MOST };
