@@ -17,17 +17,22 @@ const fs = require("fs");
 // has for it (film.js, checkMusic). null for a regular file.
 const kindOf = (stat) => (stat.isFile() ? null : stat.isDirectory() ? "a folder" : stat.isFIFO() ? "a pipe" : stat.isSocket() ? "a socket" : "a device");
 
+// The refusal of a file named `name` in messages that is larger than `most`
+// bytes, a whole number of MB, in the words makersmcp's refusal has for a
+// kit's own bound, where it reads the file first and its kit file gives it
+// that bound (readsMost): "launch-film takes a file here only up to 1 MB",
+// so a person reads one bound in both. Marked refused, with code EFBIG. A
+// plan refuses so a film.json it would write past the bound it reads one up
+// to (film.js, filmText).
+const largerThan = (name, most) => Object.assign(new Error(`launch-film takes a file here only up to ${most / (1024 * 1024)} MB, and ${name} is larger`), { code: "EFBIG", refused: true });
+
 // Why a file the system says `stat` of, named `name` in messages, is not
-// read, or null when it may be: it is no regular file, or it is larger than
-// `most` bytes, which the refusal says in the words makersmcp's refusal has
-// for a kit's own bound, where it reads the file first and its kit file
-// gives it that bound (readsMost): "launch-film takes a file here only up
-// to 1 MB", so a person reads one bound in both. Marked refused, with code
-// ENOTREG and the kind for what is no file, and EFBIG for one too large.
+// read, or null when it may be: it is no regular file, marked refused with
+// code ENOTREG and the kind, or it is larger than `most` bytes (largerThan).
 function refusal(stat, most, name) {
   const kind = kindOf(stat);
   if (kind) return Object.assign(new Error(`${name} is ${kind}, not a file`), { code: "ENOTREG", kind, refused: true });
-  if (stat.size > most) return Object.assign(new Error(`launch-film takes a file here only up to ${most / (1024 * 1024)} MB, and ${name} is larger`), { code: "EFBIG", refused: true });
+  if (stat.size > most) return largerThan(name, most);
   return null;
 }
 
@@ -65,4 +70,4 @@ function readDoc(file, most, name = file) {
   }
 }
 
-module.exports = { readDoc, lookAt };
+module.exports = { readDoc, lookAt, largerThan };

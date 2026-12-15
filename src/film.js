@@ -18,7 +18,7 @@ const { readBrand } = require("./brand");
 const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
 const confine = require("./confine");
-const { readDoc } = require("./doc");
+const { readDoc, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
 
 const FPS = 25;
@@ -26,11 +26,14 @@ const FPS = 25;
 // before it starts launch-film, for the files its clips name, and holds it
 // to 1 MB as well (its src/args.ts, MAX_NAMING_BYTES), which is also the
 // most its kit file may let it read of a file that names others through a
-// list, as film.json's clips (readsMost, its docs/kits.md). The plans
-// launch-film writes are far under it: about ten clips whose words are cut
-// to a few dozen characters each (plan.js), 569 bytes at the median and
-// under 2 KB at the most of the 2685 plans on the machine this was written
-// on.
+// list, as film.json's clips (readsMost, its docs/kits.md). A plan of a
+// site is far under it: about ten clips whose words are cut to a few dozen
+// characters each, and the page's address up to 8192 characters (plan.js,
+// ADDRESS_MOST), a few kilobytes, 569 bytes at the median and under 2 KB at
+// the most of the 2685 plans on the machine this was written on. Only a kit
+// or a page made to can make one larger, as with a name of a megabyte,
+// which the close of an app shows as its site where the kit names none, and
+// a plan does not write such a film.json (filmText).
 const FILM_MOST = 1024 * 1024;
 // The musicfit the command for a track names, at an exact release, as every
 // package a skill runs through npx is named (kit lesson 9.2).
@@ -156,6 +159,16 @@ function loadFilm(file) {
   if (![undefined, null, true, false].includes(film.sfx)) problems.push(`"sfx" must be true or false (it is ${shown(film.sfx)})`);
   const music = musicOf(film.music, dir, problems);
   return { film, dir, brand, clips: out, bar, music, seconds: total, problems };
+}
+
+// The text of the film.json a plan writes (bin/launch-film.js, makePlan),
+// JSON with two spaces: one larger than FILM_MOST, which render and stills
+// would refuse, is refused before it is written, in the words they refuse
+// one in (doc.js, largerThan), so a plan never writes one they do not read.
+function filmText(film) {
+  const text = JSON.stringify(film, null, 2) + "\n";
+  if (Buffer.byteLength(text) > FILM_MOST) throw largerThan("the film.json this plan makes", FILM_MOST);
+  return text;
 }
 
 // What film.json's "music" asks for: the look's bed (true, or left out), no
@@ -741,4 +754,4 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
   }
 }
 
-module.exports = { loadFilm, checkMusic, shellWord, musicfitCommand, trackNote, renderFilm, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };
+module.exports = { loadFilm, filmText, checkMusic, shellWord, musicfitCommand, trackNote, renderFilm, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };

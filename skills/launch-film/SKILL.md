@@ -47,7 +47,7 @@ The plan already picked one from the brand: `launch` (dark stage, depth, one bri
 
 ## 3. Write the scenes
 
-film.json holds `look`, `aspect` (`16:9` or `9:16`), `music` and `clips`, played in order. `music` is `true` for the look's own bed, `false` for none, `{ "volume": 0.55 }` for the bed at another level (0 to 2), or the path of a track, from film.json's folder or absolute, at least as long as the film. Each clip has a `kind` and a length in `bars` of the look's music (one bar is about 2 seconds; cuts land on the beat). You may give `seconds` instead. launch-film reads a film.json only up to 1 MB, where a plan is a few kilobytes, and refuses a larger one before it renders, with `launch-film takes a file here only up to 1 MB`.
+film.json holds `look`, `aspect` (`16:9` or `9:16`), `music` and `clips`, played in order. `music` is `true` for the look's own bed, `false` for none, `{ "volume": 0.55 }` for the bed at another level (0 to 2), or the path of a track, from film.json's folder or absolute, at least as long as the film. Each clip has a `kind` and a length in `bars` of the look's music (one bar is about 2 seconds; cuts land on the beat). You may give `seconds` instead. launch-film reads a film.json only up to 1 MB, where a plan of a site is a few kilobytes, and refuses a larger one before it renders, with `launch-film takes a file here only up to 1 MB`; a plan writes none larger.
 
 | kind | what it shows | fields |
 | --- | --- | --- |

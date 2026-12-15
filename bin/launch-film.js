@@ -358,7 +358,8 @@ function planArgs(flags, url, outputs) {
 async function makePlan(url, flags, run, inputs) {
   const { runEasybrandkit, readBrand, brandText } = require("../src/brand");
   const { readWords, webPage } = require("../src/words");
-  const { planFilm } = require("../src/plan");
+  const { planFilm, ADDRESS_MOST } = require("../src/plan");
+  const { filmText } = require("../src/film");
   const { isStoreUrl, appStoreId, storeBrand } = require("../src/store");
   // The film refers to the brand by a path from its own folder. A kit is
   // copied as plain files, every link in it followed, so nothing this run
@@ -450,8 +451,12 @@ async function makePlan(url, flags, run, inputs) {
   const film = planFilm(brand, words, { look: flags.look, seconds, aspect: flags.aspect === "9:16" ? "9:16" : "16:9", filmDir: run.part });
   if (flags.music === false) film.music = false;
   if (flags.sfx === false) film.sfx = false;
+  const left = [];
+  if (brand.url.length > ADDRESS_MOST) left.push(`film.json leaves out the page's address, which is ${brand.url.length} characters long, more than the ${ADDRESS_MOST} it keeps; render and stills do not read it.`);
+  // film.json is never written larger than a render reads (film.js,
+  // filmText): such a plan is refused before it is written.
   const filmFile = run.out("film.json");
-  save(filmFile, JSON.stringify(film, null, 2) + "\n");
+  save(filmFile, filmText(film));
   // An address no page shows that a page of the site asked for, which
   // Chrome would hand to a program of the machine: on Linux the stand-ins
   // kept it from that (chrome.js), here and in easybrandkit's Chrome.
@@ -462,7 +467,7 @@ async function makePlan(url, flags, run, inputs) {
   const tried = list.map((a) => `The page tried to open ${a.length > 120 ? `${a.slice(0, 120)}...` : a}, which is not a web address: ` +
     `${linux ? "it was not opened." : "Chrome hands such an address to the system, which may have opened a program for it."}`);
   if (more) tried.push(`The page tried to open such an address ${more} more time${more > 1 ? "s" : ""}: ${linux ? "none was opened." : "Chrome hands each to the system, which may have opened a program for it."}`);
-  for (const note of [...brand.notes, ...brand.unreached, ...unreached, ...tried]) say(`note: ${note}\n`);
+  for (const note of [...brand.notes, ...brand.unreached, ...unreached, ...tried, ...left]) say(`note: ${note}\n`);
   say(`Planned ${film.clips.length} clips in the ${film.look} look: ${where(filmFile)}\n`);
   return { filmFile, film };
 }

@@ -67,6 +67,28 @@ test("a planned film.json loads without problems", () => {
   }
 });
 
+// A plan keeps the page's address in film.json up to 8192 characters, more
+// than a page a server sends has, and leaves a longer one out: render and
+// stills never read it, and kept whole, an address a page wrote of a
+// megabyte made a plan larger than its render reads. Whatever is left, the
+// text a plan writes is refused before it is written where it is larger
+// than the 1 MB a render reads, as with a kit's name of more than a megabyte
+// that the close of an app shows as its site.
+test("a plan keeps the page's address up to 8192 characters and leaves a longer one out, and its text past 1 MB is refused in the words of the bound", () => {
+  const { filmText } = require("../src/film");
+  const brand = readBrand(path.join(fixture, "brand.json"));
+  const at = (length) => `https://acme-notes.example/?${"a".repeat(length - 28)}`;
+  assert.equal(planFilm({ ...brand, url: at(8192) }, words, { filmDir: fixture }).url, at(8192));
+  for (const length of [8193, 1101611]) assert.equal(planFilm({ ...brand, url: at(length) }, words, { filmDir: fixture }).url, undefined, String(length));
+  const film = planFilm({ ...brand, url: at(1101611) }, words, { filmDir: fixture });
+  assert.equal(filmText(film), JSON.stringify(film, null, 2) + "\n");
+  assert.ok(Buffer.byteLength(filmText(film)) < 8192, `${Buffer.byteLength(filmText(film))} bytes`);
+  // A name of more than a megabyte, which an app's close shows as its site.
+  const named = planFilm({ ...brand, name: `Acme ${"n".repeat(1100000)}`, app: { name: "Acme Notes", by: "Acme", site: "" } }, words, { filmDir: fixture });
+  assert.equal(named.clips.at(-1).site.length, 1100005);
+  assert.throws(() => filmText(named), { message: "launch-film takes a file here only up to 1 MB, and the film.json this plan makes is larger", code: "EFBIG" });
+});
+
 test("a broken film.json says what is wrong", () => {
   const file = path.join(fixture, ".film-bad.json");
   fs.writeFileSync(file, JSON.stringify({ look: "neon", clips: [{ kind: "scene", scene: { type: "headline" } }, { kind: "screen", image: "nope.png" }] }));

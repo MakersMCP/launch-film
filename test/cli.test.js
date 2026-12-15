@@ -229,6 +229,37 @@ fs.truncateSync(out + "/brand.json", 16 * 1024 * 1024 + 1);`);
   assert.deepEqual(snap(dir), before);
 });
 
+// A plan writes no film.json a render refuses: a page's address of more
+// than 8192 characters, which a page can write for itself, is left out of
+// it with a note, as render and stills never read it, and a plan whose
+// film.json would still be larger than the 1 MB a render reads, as with a
+// kit's name of a megabyte that an app's close shows as its site, is refused
+// before it is written. A plan of a kit whose address was of a megabyte
+// wrote a film.json of a megabyte that its render refused.
+test("a plan leaves a page's address of more than 8192 characters out of film.json, which renders, and refuses one whose film.json would be larger than 1 MB before it is written", () => {
+  const kit = otherKit();
+  const brandFile = path.join(kit, "brand.json");
+  const brand = JSON.parse(fs.readFileSync(brandFile, "utf8"));
+  const address = `https://acme-notes.example/?${"a".repeat(1101583)}`;
+  fs.writeFileSync(brandFile, JSON.stringify({ ...brand, url: address }));
+  const dir = filmFolder();
+  const r = cli("plan", "https://acme-notes.example", "--out", dir, "--brand", kit, "--words", path.join(fixture, "words.json"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stderr.includes(`note: film.json leaves out the page's address, which is ${address.length} characters long, more than the 8192 it keeps; render and stills do not read it.\n`), r.stderr);
+  const filmFile = path.join(dir, "film.json");
+  const film = JSON.parse(fs.readFileSync(filmFile, "utf8"));
+  assert.equal(film.url, undefined);
+  assert.ok(fs.statSync(filmFile).size < 8192, `${fs.statSync(filmFile).size} bytes`);
+  assert.deepEqual(require("../src/film").loadFilm(filmFile).problems, []);
+  // An app whose kit names no site of its own closes on its name.
+  fs.writeFileSync(brandFile, JSON.stringify({ ...brand, name: `Acme ${"n".repeat(1100000)}`, app: { name: "Acme Notes", by: "Acme", site: "" } }));
+  const before = snap(dir);
+  const refused = cli("plan", "https://acme-notes.example", "--out", dir, "--brand", kit, "--words", path.join(fixture, "words.json"));
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.equal(refused.stderr, `launch-film takes a file here only up to 1 MB, and the film.json this plan makes is larger\nlaunch-film: ${dir} is as it was.\n`);
+  assert.deepEqual(snap(dir), before);
+});
+
 // easybrandkit makes no kit in a brand/ of files that are not a kit's, so a
 // plan without --brand into such a folder is refused as that before it looks
 // at any program or starts easybrandkit: here the Chrome and the ffmpeg it

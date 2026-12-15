@@ -256,6 +256,19 @@ function copyFrom(brand, words) {
 }
 
 // ─── clips ─────────────────────────────────────────────────────────────────
+// The page's address, which film.json keeps for whoever reads the plan:
+// render and stills never read it (film.js, loadFilm), nor does makersmcp,
+// which shows film.json in a plan's result as it is. One of more than
+// ADDRESS_MOST characters is left out of it, and the plan says so
+// (bin/launch-film.js, makePlan): servers refuse a request line past about
+// 8 KB (Apache's LimitRequestLine of 8190 bytes, nginx's buffers of 8 KB),
+// so only a page that writes its own address longer, as through
+// history.replaceState or after a #, which Chrome takes up to 2 MB, has
+// one; the longest of the 2685 plans on the machine this was written on
+// is 91 characters. Kept whole, such an address could make that page's
+// plan larger than a render reads (film.js, FILM_MOST).
+const ADDRESS_MOST = 8192;
+
 // Lengths are whole bars of the look's music, so cuts land on downbeats.
 function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", filmDir = path.dirname(brand.dir) } = {}) {
   const chosen = look && Object.hasOwn(LOOKS, look) ? look : pickLook(brand);
@@ -313,7 +326,7 @@ function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", fi
   else scene({ type: "bigword", title: fit(copy.name, 24) }, 2);
   return {
     version: 1,
-    url: brand.url,
+    url: !brand.url || brand.url.length <= ADDRESS_MOST ? brand.url : undefined,
     brand: rel(path.join(brand.dir, "brand.json")),
     look: chosen,
     aspect,
@@ -324,4 +337,4 @@ function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", fi
   };
 }
 
-module.exports = { planFilm, copyFrom, markEnd, findNumber, fit, withoutName };
+module.exports = { planFilm, copyFrom, markEnd, findNumber, fit, withoutName, ADDRESS_MOST };
