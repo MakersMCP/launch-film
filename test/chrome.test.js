@@ -635,19 +635,17 @@ test("no Chrome starts where the temp folder's path is too long for Chrome's soc
   assert.deepEqual(fs.readdirSync(letters), []);
 });
 
-// The stand-ins are tried for as long as a program is given to say its
-// version. Given 10 s, a machine too busy to start one in that time was told
-// that its temp folder runs no programs.
-test("stand-ins that do not answer within two minutes are told of as a machine too busy, not as a temp folder that runs no programs", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome }, () => {
-  const asked = path.join(tmp(), "asked");
-  const stub = path.join(tmp(), "late.js");
-  fs.writeFileSync(stub, `const fs = require("fs");
-const cp = require("child_process");
+// Each stand-in is a link to itself, which the system will not run, and
+// each is tried by its path before any Chrome starts: one that the system
+// ran, where it should refuse to, would keep no page from starting a program
+// of the machine's, so no Chrome starts then.
+test("no Chrome starts where the system would run a stand-in for xdg-open and the like, and a render says so before any work", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome }, () => {
+  const stub = path.join(tmp(), "runs.js");
+  fs.writeFileSync(stub, `const cp = require("child_process");
 const real = cp.spawnSync;
 cp.spawnSync = (file, args, opts = {}) => {
   if (!/\\/launch-film-bin-[^/]+\\/xdg-open$/.test(String(file))) return real(file, args, opts);
-  fs.writeFileSync(${JSON.stringify(asked)}, String(opts.timeout));
-  return { error: Object.assign(new Error(\`spawnSync \${file} ETIMEDOUT\`), { code: "ETIMEDOUT", errno: -110 }), status: null, signal: "SIGTERM", stdout: null, stderr: null };
+  return { status: 0, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
 };
 `);
   const chrome = path.join(tmp(), "chrome");
@@ -658,44 +656,43 @@ cp.spawnSync = (file, args, opts = {}) => {
   const r = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "render", path.join(dir, "film.json")],
     { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: chrome, NODE_OPTIONS: preload(stub) } });
   assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stderr, "launch-film could not run its stand-ins for xdg-open: they did not answer within two minutes, most often because the machine is too busy. Run it again once it is less busy.\n");
-  assert.equal(fs.readFileSync(asked, "utf8"), "120000");
+  assert.match(r.stderr, new RegExp(`^launch-film could not make its stand-ins for xdg-open in ${escape(temp)}/launch-film-bin-\\d+-\\w+ \\(the system ran xdg-open there, where it should refuse to\\), which keep a page from starting a program of the machine's: set TMPDIR to a folder on another disk\\n$`));
   assert.deepEqual(fs.readdirSync(dir), ["film.json"]);
   assert.deepEqual(fs.readdirSync(temp), []);
 });
 
-// A temp folder on a disk mounted noexec runs none of the stand-ins, and
-// the system then starts the real xdg-open past them: no Chrome starts.
-test("no Chrome starts where the stand-ins for xdg-open and the like cannot be run, and a render says so before any work", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome || (spawnSync("unshare", ["-rm", "true"]).status !== 0 && "unshare -rm cannot make a mount namespace here") }, () => {
+// A temp folder on a disk mounted noexec holds the stand-ins as well: the
+// system meets a link to itself before it looks at the mount. The scripts
+// they were could not run there, and the system went on to the real
+// xdg-open past them, so no Chrome started from such a folder.
+test("the stand-ins stop the search for xdg-open and the like on a temp folder mounted noexec too, and Chrome starts from it", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome || (spawnSync("unshare", ["-rm", "true"]).status !== 0 && "unshare -rm cannot make a mount namespace here") }, () => {
   const mount = tmp();
-  const said = new RegExp(`^launch-film could not run its stand-ins for xdg-open in ${escape(mount)}/launch-film-bin-\\d+-\\w+ \\(permission denied, EACCES\\), which keep a page from starting a program of the machine's: set TMPDIR to a folder on a disk where programs may run, as one mounted noexec runs none\\n$`);
-  // A Chrome of the test's own, so the one this machine may not have is not needed.
+  // A Chrome of the test's own, so the one this machine may not have is not
+  // needed: it notes it was started, and fails.
+  const started = path.join(tmp(), "started");
   const chrome = path.join(tmp(), "chrome");
-  fs.writeFileSync(chrome, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  fs.writeFileSync(chrome, `#!/bin/sh\n: > ${sh(started)}\nexit 1\n`, { mode: 0o755 });
+  // Programs of the test's own by the stand-ins' names, after them on PATH:
+  // one that ran would note it.
+  const mine = tmp();
+  const ran = path.join(tmp(), "ran");
+  for (const name of require("../src/chrome").OPENERS) fs.writeFileSync(path.join(mine, name), `#!/bin/sh\necho ${name} >> ${sh(ran)}\n`, { mode: 0o755 });
   const inside = (...args) => spawnSync("unshare", ["-rm", "sh", "-c", `mount -t tmpfs -o noexec,size=1m none ${sh(mount)} && exec "$@"`, "sh", process.execPath, ...args],
     { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: mount, LAUNCH_FILM_CHROME: chrome } });
-  const r = inside("-e", `require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).launch({ W: 320, H: 240 }).then(() => console.log("started"), (err) => console.log(err.message))`);
-  assert.match(r.stdout, said, r.stdout + r.stderr);
+  // Each name started through PATH with the stand-ins first, by env, whose
+  // execvp is the system's as Chrome's is: it ends at the stand-in, 126.
+  const tried = inside("-e", `const c = require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}); const dir = c.standIns();
+const { spawnSync } = require("child_process");
+console.log(c.OPENERS.map((name) => spawnSync("env", [name, "mailto:hello@acme-notes.example"], { env: { PATH: [dir, ${JSON.stringify(mine)}, process.env.PATH].join(":") } }).status).join(" "));`);
+  assert.equal(tried.stdout, `${require("../src/chrome").OPENERS.map(() => "126").join(" ")}\n`, tried.stderr);
+  assert.ok(!fs.existsSync(ran), fs.existsSync(ran) ? fs.readFileSync(ran, "utf8") : "");
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ look: "launch", clips: [{ kind: "scene", seconds: 3, scene: { type: "headline", title: "A title" } }] }));
   const render = inside(path.join(__dirname, "..", "bin", "launch-film.js"), "render", path.join(dir, "film.json"));
   assert.equal(render.status, 1, render.stderr);
-  assert.match(render.stderr.replace(/^launch-film: /, ""), said);
+  assert.doesNotMatch(render.stderr, /stand-in/);
+  assert.ok(fs.existsSync(started), `no Chrome was started: ${render.stderr}`);
   assert.deepEqual(fs.readdirSync(dir), ["film.json"]);
-  // A plan that may start a Chrome, as one easybrandkit reads the site for
-  // does, says so before any work too, where it began and failed as it
-  // started easybrandkit. One given its kit and the page's words starts none.
-  const fixture = path.join(__dirname, "fixtures", "acme");
-  const out = path.join(tmp(), "film");
-  const easybrandkit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(easybrandkit, "process.exit(1);\n");
-  const plan = inside(path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", out, "--easybrandkit", easybrandkit);
-  assert.equal(plan.status, 1, plan.stderr);
-  assert.match(plan.stderr.replace(/^launch-film: /, ""), said);
-  assert.ok(!fs.existsSync(out));
-  const given = inside(path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", out, "--brand", fixture, "--words", path.join(fixture, "words.json"));
-  assert.equal(given.status, 0, given.stderr);
-  assert.ok(fs.existsSync(path.join(out, "film.json")));
 });
 
 // On Linux, Chrome's crash handler keeps its database in the config folder

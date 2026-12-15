@@ -128,33 +128,32 @@ function stoppedWhy(code, signal, stderr) {
 // easybrandkit starts for it (brand.js), has a folder of stand-ins first on
 // its PATH, in a temp folder of the run's own, for each program Chrome or
 // xdg-open hands such an address to, and for xdg-settings, which Chrome asks
-// first which program takes its kind. A stand-in starts nothing and ends
-// well, and notes what it was given beside it. Linux only: macOS and Windows hand
-// the address to the system by no PATH, and no switch of Chrome's,
-// preference of its profile or call of the DevTools protocol stops these
-// three kinds there (README). A stand-in that cannot be run, from a temp
-// folder on a disk mounted noexec, would be passed over for the real
-// program, so no Chrome starts then. A plan says which addresses a page
-// asked for (opened): those a page of launch-film's Chrome went to or opened
-// a window for, and those that reached a stand-in, as from easybrandkit's.
-// A page can ask for as many as it likes, each as long as it likes: the
-// first NOTED of them are kept, each cut to NOTED_LENGTH characters, and the
-// rest are counted, in memory and in the stand-ins' note alike.
-const OPENERS = ["xdg-open", "xdg-email", "x-www-browser", "www-browser", "sensible-browser", "xdg-settings"];
+// first which program takes its kind, and xdg-mime, which xdg-settings runs.
+// Each stand-in is a link to itself. Chrome starts such a program by its name
+// with execvp, whose search of PATH ends at the first file of that name it
+// cannot run for any reason but that it is not there or may not be run: a
+// link round a loop (ELOOP) is such a file, so the search ends at the
+// stand-in and no program is started. Each was a script that noted the
+// address it was given and ended well, but it was started all the same, the
+// address on its command line, where every user of the machine could read it
+// in /proc while it ran, and on grep's after it (the injection audit, D6 of
+// the I2 design). A link to itself is that on a disk mounted noexec too, as
+// the system follows the link before it looks at the mount. Linux only:
+// macOS and Windows hand the address to the system by no PATH, and no switch
+// of Chrome's, preference of its profile or call of the DevTools protocol
+// stops these three kinds there (README). A plan says which addresses the
+// pages of launch-film's own Chrome went to or opened a window for (opened),
+// as the DevTools protocol tells it; easybrandkit's notes name those of the
+// pages it read. A page can ask for as many as it likes, each as long as it
+// likes: the first NOTED of them are kept, each cut to NOTED_LENGTH
+// characters, and the rest are counted.
+const OPENERS = ["xdg-open", "xdg-email", "x-www-browser", "www-browser", "sensible-browser", "xdg-settings", "xdg-mime"];
 const NOTED = 5;
 const NOTED_LENGTH = 200;
-const STAND_IN = `#!/bin/sh
-d=\${0%/*}
-a=$(printf '%s' "$*" | tr -d '\\r\\n' | head -c ${NOTED_LENGTH})
-grep -qxF -- "$a" "$d/opened" 2>/dev/null && exit 0
-if [ "$(wc -l < "$d/opened" 2>/dev/null || echo 0)" -lt ${NOTED} ]; then printf '%s\\n' "$a" >> "$d/opened"; else printf . >> "$d/more"; fi
-exit 0
-`;
 let openers = null;
 const asked = new Set();
 let askedMore = 0;
-// An address a page of launch-film's Chrome asked for, kept as the
-// stand-ins keep one.
+// An address a page of launch-film's Chrome asked for, kept for opened().
 function ask(url) {
   const address = String(url).replace(/[\r\n]/g, "").slice(0, NOTED_LENGTH);
   if (asked.has(address)) return;
@@ -171,9 +170,17 @@ function handedOn(url) {
     return false;
   }
 }
+// Whether `file` is a link to itself.
+function selfLink(file) {
+  try {
+    return fs.lstatSync(file).isSymbolicLink() && path.resolve(path.dirname(file), fs.readlinkSync(file)) === file;
+  } catch {
+    return false;
+  }
+}
 function openerFolder() {
   if (process.platform !== "linux") return null;
-  if (openers && fs.existsSync(path.join(openers, "opened"))) return openers;
+  if (openers && OPENERS.every((name) => selfLink(path.join(openers, name)))) return openers;
   // PATH reads a ":" as the end of a folder, so a stand-ins' folder whose
   // path holds one would be passed over for what comes after it on PATH,
   // while the try below, which runs a stand-in by its path, still passed.
@@ -191,28 +198,28 @@ function openerFolder() {
       `a socket's path may have: set TMPDIR to a folder whose path takes at most ${SOCKET_ROOM} bytes (this one takes ${Buffer.byteLength(os.tmpdir())}, and a letter outside ASCII takes two or more)`);
   }
   const dir = tempDir("launch-film-bin-");
-  for (const name of OPENERS) save(path.join(dir, name), name === "xdg-settings" ? "#!/bin/sh\nexit 0\n" : STAND_IN);
-  for (const name of OPENERS) fs.chmodSync(path.join(dir, name), 0o700);
-  // As long as a program is given to say its version (programs.js): a busy
-  // machine took more than 20 s to start one.
-  const { ASK, short: shortOf } = require("./programs");
-  const tried = require("child_process").spawnSync(path.join(dir, OPENERS[0]), [], { timeout: ASK });
-  if (tried.error || tried.status !== 0) {
+  const said = (err) => `${(getSystemErrorMap().get(err.errno) || [])[1] || err.code}, ${err.code}`;
+  try {
+    for (const name of OPENERS) fs.symlinkSync(path.join(dir, name), path.join(dir, name));
+  } catch (err) {
     release(dir);
-    // The system short of a file descriptor or a process is not the disk,
-    // and neither is a machine too busy to start the stand-in in that time.
+    throw new Error(`launch-film could not make its stand-ins for xdg-open in ${dir} (${said(err)}), which keep a page from starting a program of the machine's: ` +
+      "set TMPDIR to a folder on a disk that takes links");
+  }
+  // Each name Chrome would start leads to its stand-in, which the system
+  // will not run: a try of each by its path ends with ELOOP, as the search
+  // of PATH does at it, and starts nothing.
+  const { short: shortOf } = require("./programs");
+  for (const name of OPENERS) {
+    const tried = require("child_process").spawnSync(path.join(dir, name), []);
+    if (tried.error && tried.error.code === "ELOOP" && selfLink(path.join(dir, name))) continue;
+    release(dir);
+    // The system short of a file descriptor or a process is not the disk.
     const short = shortOf(tried.error, "its stand-ins for xdg-open");
     if (short) throw Object.assign(new Error(short), { short: true });
-    if (tried.error && tried.error.code === "ETIMEDOUT") {
-      throw Object.assign(new Error("launch-film could not run its stand-ins for xdg-open: they did not answer within two minutes, most often because the machine is too busy. Run it again once it is less busy."), { short: true });
-    }
-    const why = tried.error && `${(getSystemErrorMap().get(tried.error.errno) || [])[1] || tried.error.code}, ${tried.error.code}`;
-    throw new Error(`launch-film could not run its stand-ins for xdg-open in ${dir}${why ? ` (${why})` : ""}, which keep a page from starting a program of the machine's: ` +
-      "set TMPDIR to a folder on a disk where programs may run, as one mounted noexec runs none");
+    throw new Error(`launch-film could not make its stand-ins for xdg-open in ${dir} (${tried.error ? `trying ${name} there gave ${said(tried.error)}` : `the system ran ${name} there`}, where it should refuse to), which keep a page from starting a program of the machine's: ` +
+      "set TMPDIR to a folder on another disk");
   }
-  // The try is not an address a page asked for.
-  save(path.join(dir, "opened"), "");
-  fs.rmSync(path.join(dir, "more"), { force: true });
   openers = dir;
   return dir;
 }
@@ -260,26 +267,13 @@ function busPath(file) {
 // over when what it said is told.
 const BUS_NOISE = /^\[[^\]]*:ERROR:dbus\//;
 
-// The addresses no page shows that pages asked for since the last call:
-// those launch-film's Chrome saw a page go to or open a window for, and
-// those handed to a stand-in. { list, more }: the first NOTED, each once,
-// and how many more times one was asked for.
+// The addresses no page shows that pages of launch-film's Chrome asked for
+// since the last call, as it saw a page go to or open a window for one:
+// { list, more }, the first NOTED, each once, and how many more times one
+// was asked for.
 function opened() {
-  let text = "";
-  let more = 0;
-  if (openers) {
-    try {
-      text = fs.readFileSync(path.join(openers, "opened"), "utf8");
-      more = fs.statSync(path.join(openers, "more")).size;
-    } catch {
-      // None handed on, or none past the first.
-    }
-    save(path.join(openers, "opened"), "");
-    fs.rmSync(path.join(openers, "more"), { force: true });
-  }
-  const all = [...new Set([...asked, ...text.split("\n").filter(handedOn)])];
-  const list = all.slice(0, NOTED);
-  more += askedMore + all.length - list.length;
+  const list = [...asked];
+  const more = askedMore;
   asked.clear();
   askedMore = 0;
   return { list, more };

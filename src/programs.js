@@ -388,7 +388,8 @@ function check(name) {
   if (seen.trouble) return refuse(`${where} ${seen.trouble}. ${fix}`);
   if (name === "chrome") {
     // The stand-ins every Chrome starts with (chrome.js), which a temp
-    // folder on a disk mounted noexec cannot run.
+    // folder whose path holds a ":", or is too long for Chrome's socket,
+    // cannot hold first on Chrome's PATH.
     try {
       require("./chrome").standIns();
     } catch (err) {

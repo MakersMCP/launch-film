@@ -771,11 +771,24 @@ fs.writeFileSync(out + "/brand.json", "{}");`);
   const [first, ...rest] = fs.readFileSync(saw, "utf8").split(path.delimiter);
   assert.match(path.basename(first), /^launch-film-bin-\d+-/);
   assert.equal(rest.join(path.delimiter), process.env.PATH);
+  // Each stand-in is a link to itself, which the system will not run:
+  // started by its name through that PATH, as the browser starts it with
+  // execvp, it ends there with ELOOP and no program starts, the test's own
+  // of that name after it neither (D6 of the I2 design). Each was a script
+  // that ended well, started with the page's address on its command line.
   const { OPENERS } = require("../src/chrome");
+  const mine = tmp();
+  const ran = path.join(dir, "ran");
+  for (const name of OPENERS) fs.writeFileSync(path.join(mine, name), `#!/bin/sh\necho ${name} >> '${ran}'\n`, { mode: 0o755 });
+  const through = [first, mine, ...rest].join(path.delimiter);
   for (const name of OPENERS) {
-    const r = spawnSync(path.join(first, name), ["mailto:hello@acme-notes.example"], { encoding: "utf8" });
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], name);
+    assert.equal(fs.readlinkSync(path.join(first, name)), path.join(first, name), name);
+    const r = spawnSync(name, ["mailto:hello@acme-notes.example"], { encoding: "utf8", env: { ...process.env, PATH: through } });
+    assert.equal(r.error && r.error.code, "ELOOP", name);
+    const env = spawnSync("env", [name, "mailto:hello@acme-notes.example"], { encoding: "utf8", env: { ...process.env, PATH: through } });
+    assert.equal(env.status, 126, `${name}: ${env.stderr}`);
   }
+  assert.ok(!fs.existsSync(ran), fs.existsSync(ran) ? fs.readFileSync(ran, "utf8") : "");
 });
 
 // The Chrome of easybrandkit 0.4.0 and older, which one on PATH can still
