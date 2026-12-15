@@ -68,13 +68,17 @@ function joinStretches(list, gap = 0.05) {
 
 // One pass over the picture, made small: each frame's difference from the
 // one before (scdet's score and mean difference), and the stretches
-// blackdetect and freezedetect find. `work` is a folder for the pass's notes.
+// blackdetect and freezedetect find. `work` is a folder for the pass's
+// notes, which ffmpeg, started in it, writes by their name alone: the
+// folder is in the folder the user gave, whose path stands in no filter
+// graph (ffmpeg.js run). The film is named by its whole path.
 async function scanVideo(film, { work, duration }) {
-  const notes = path.join(work, `.scan-video-${process.pid}.txt`);
+  const name = `.scan-video-${process.pid}.txt`;
+  const notes = path.join(work, name);
   try {
-    await mustRun([...input(film), "-an", "-vf",
-      `scale=320:-2,scdet=threshold=100,blackdetect=d=0.04:pix_th=0.10:pic_th=0.98,freezedetect=n=-60dB:d=0.5,metadata=mode=print:file=${filterPath(notes)}`,
-      "-f", "null", "-"], "reading the picture");
+    await mustRun([...input(path.resolve(film)), "-an", "-vf",
+      `scale=320:-2,scdet=threshold=100,blackdetect=d=0.04:pix_th=0.10:pic_th=0.98,freezedetect=n=-60dB:d=0.5,metadata=mode=print:file=${filterPath(name)}`,
+      "-f", "null", "-"], "reading the picture", { cwd: work });
     const frames = [];
     const black = [];
     const frozen = [];

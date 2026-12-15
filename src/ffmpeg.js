@@ -130,16 +130,22 @@ function stoppedSync(r, name, what) {
 }
 
 // Runs ffmpeg and resolves { code, signal, stderr } (the end of it). A
-// filter's own report (ebur128's summary) needs loglevel "info".
+// filter's own report (ebur128's summary) needs loglevel "info". Given
+// `cwd`, ffmpeg starts in that folder, so a filter writes a file there by
+// its name alone, and the folder's path, which can hold the user's own,
+// stands in no filter graph (the owner's rule I3): an ffmpeg named by a
+// path from the folder launch-film runs in is named by its whole path
+// then.
 //
 // A process the system had no file descriptor for (EMFILE, ENFILE) comes
 // back from spawn with no pipes, and its error comes next: its error listener
 // is the first thing set, and its pipes are touched only when it has them.
 // Touched as they were, they threw, and the error had no listener, which
 // ended launch-film with Node's stack trace.
-function run(args, { input = null, timeout = 0, loglevel = "error" } = {}) {
+function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null } = {}) {
   return new Promise((resolve) => {
-    const child = track(spawn(FFMPEG, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"] }));
+    const program = cwd && /[\\/]/.test(FFMPEG) ? path.resolve(FFMPEG) : FFMPEG;
+    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], ...(cwd ? { cwd } : {}) }));
     child.on("error", (err) => resolve({ code: -1, signal: null, stderr: err.message, short: short(err, "ffmpeg") }));
     if (!child.stderr) return;
     let stderr = "";

@@ -317,6 +317,36 @@ test("check and frames take a film in a folder whose name ffmpeg could misread",
   }
 });
 
+// The notes check's and frames' scans write go into the run's work folder,
+// in the folder the user gave: ffmpeg is started in that work folder and
+// given them by their name alone, so the folder's path, which a person or
+// a page chose, stands in no filter graph on ffmpeg's command line, where
+// every user of the machine could read it and ffmpeg would read it as part
+// of the graph (the owner's rule I3). The film is named by its whole path.
+test("check and frames give ffmpeg no filter graph that holds the folder the film is in or the folder they write to", { skip: noShell }, async () => {
+  const base = tmp();
+  const marker = "zqFolder";
+  const dir = path.join(base, `films-${marker}`);
+  fs.mkdirSync(dir);
+  const file = await film(dir);
+  const log = path.join(base, "spawned.jsonl");
+  const watch = path.join(base, "watch.js");
+  fs.writeFileSync(watch, `const fs = require("fs"); const cp = require("child_process");
+for (const name of ["spawn", "spawnSync"]) { const real = cp[name]; cp[name] = function (file, args, ...rest) { fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([String(file), ...(Array.isArray(args) ? args.map(String) : [])]) + "\\n"); return real.call(this, file, args, ...rest); }; }
+`);
+  for (const args of [["check", file, "--out", path.join(dir, `check-${marker}`)], ["frames", file, "--out", path.join(dir, `frames-${marker}`)]]) {
+    const r = cli(args, { NODE_OPTIONS: preload(watch) });
+    assert.ok(r.status === 0 || (args[0] === "check" && r.status === 1), r.stderr);
+  }
+  const runs = fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const graphs = runs.flatMap((argv) => argv.filter((arg, i) => ["-vf", "-af", "-filter_complex"].includes(argv[i - 1])));
+  assert.ok(graphs.some((graph) => /metadata=mode=print:file=/.test(graph)), graphs.join("\n"));
+  assert.deepEqual(graphs.filter((graph) => graph.includes(marker)), []);
+  // Each argument that holds the folder is a whole path, as ffmpeg and
+  // ffprobe take the film and the pictures they write.
+  for (const arg of runs.flat().filter((a) => a.includes(marker))) assert.ok(path.isAbsolute(arg), arg);
+});
+
 test("no file of the kit asks ebur128 for a framelog value ffmpeg 4.4 refuses", () => {
   // Every .js file, as a host that looks for that value reads the installed
   // kit: hidden folders and node_modules aside.

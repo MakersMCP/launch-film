@@ -94,12 +94,15 @@ function parseAllow(text) {
 // the same numbers on all of them. framelog=verbose keeps ebur128's line for
 // every 100 ms below the info level its summary is read at, and every ffmpeg
 // from 4.4 on takes it.
+// The notes go by their name alone into the work folder, which ffmpeg
+// starts in, as scanVideo's do (frames.js).
 async function scanAudio(film, { work, duration }) {
-  const notes = path.join(work, `.scan-audio-${process.pid}.txt`);
+  const name = `.scan-audio-${process.pid}.txt`;
+  const notes = path.join(work, name);
   try {
-    const r = await run([...input(film), "-vn", "-af",
-      `astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(notes)}`,
-      "-f", "null", "-"], { loglevel: "info" });
+    const r = await run([...input(path.resolve(film)), "-vn", "-af",
+      `astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(name)}`,
+      "-f", "null", "-"], { loglevel: "info", cwd: work });
     if (r.short) throw Object.assign(new Error(r.short), { short: true });
     if (r.code !== 0) throw new Error(`reading the sound: ${why(r, { lines: 2 })}`);
     const num = (re) => {
