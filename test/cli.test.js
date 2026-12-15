@@ -780,15 +780,33 @@ for (const [what, args] of [["the one-go command", []], ["stills of an address",
 }
 
 // A film.json is read only as a file of at most 1 MB (src/doc.js). 0.3.4
-// read one whole, whatever its size, and what it is: a pipe with nothing
+// read one whole, whatever its size and whatever it was: a pipe with nothing
 // writing to it held the run for good, and a device was read on until the
-// run was killed. A refusal comes before any work, a pipe's at once: each
-// run here has 20 s to end, where 0.3.4's waited for good.
-test("render and stills read a film.json of 1 MB, and refuse one a byte larger, a pipe and a link to a device before any work, by the bound or by what it is", { skip: ((process.platform === "win32" && "a pipe, and the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
+// run was killed. Each refusal comes before any work, in a run that has 20
+// s to end: film.json is set by `make` in a film's folder, and render and
+// stills of it are each refused with `said`, before any Chrome starts, the
+// folder as it was.
+const FILM_TESTS = { skip: ((process.platform === "win32" && "a pipe, and the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere };
+function filmRefused(make, said) {
+  const dir = filmFolder();
+  const file = path.join(dir, "film.json");
+  make(file);
+  for (const command of ["render", "stills"]) {
+    const chrome = noteChrome();
+    const before = snap(dir, { links: true });
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), command, file], { encoding: "utf8", timeout: 20_000, env: { ...process.env, LAUNCH_FILM_CHROME: chrome.chrome } });
+    assert.equal(r.signal, null, `${command} did not end in 20 s`);
+    assert.equal(r.status, 1, `${command}: ${r.stderr}`);
+    assert.equal(r.stderr, `launch-film: film.json has problems:\n  - ${said(file)}\n`, command);
+    assert.ok(!chrome.started(), `${command}: a Chrome was started`);
+    assert.deepEqual(snap(dir, { links: true }), before, command);
+  }
+}
+
+test("render and stills read a film.json of 1 MB, and refuse one a byte larger before any work, by the bound in makersmcp's words for it", FILM_TESTS, () => {
   const dir = filmFolder();
   const file = path.join(dir, "film.json");
   const film = fs.readFileSync(file, "utf8");
-  const quick = (env, ...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 20_000, env: { ...process.env, ...env } });
   // Of 1 MB, it is read, and the run goes on to start Chrome, which fails.
   fs.writeFileSync(file, film.padEnd(1024 * 1024));
   for (const command of ["render", "stills"]) {
@@ -800,28 +818,21 @@ test("render and stills read a film.json of 1 MB, and refuse one a byte larger, 
     assert.ok(chrome.started(), `${command}: no Chrome was started`);
     assert.deepEqual(snap(dir), before, command);
   }
-  const refusals = [["a byte larger", () => fs.appendFileSync(file, " "), `launch-film takes a file here only up to 1 MB, and ${file} is larger`],
-    ["a pipe", () => {
-      fs.rmSync(file);
-      assert.equal(spawnSync("mkfifo", [file]).status, 0);
-    }, `${file} is a pipe, not a file`],
-    ["a link to a device", () => {
-      fs.rmSync(file);
-      fs.symlinkSync("/dev/null", file);
-    }, `${file} is a device, not a file`]];
-  for (const [what, make, said] of refusals) {
-    make();
-    for (const command of ["render", "stills"]) {
-      const chrome = noteChrome();
-      const before = snap(dir, { links: true });
-      const r = quick({ LAUNCH_FILM_CHROME: chrome.chrome }, command, file);
-      assert.equal(r.signal, null, `${command} of ${what} did not end in 20 s`);
-      assert.equal(r.status, 1, `${command} of ${what}: ${r.stderr}`);
-      assert.equal(r.stderr, `launch-film: film.json has problems:\n  - ${said}\n`, `${command} of ${what}`);
-      assert.ok(!chrome.started(), `${command} of ${what}: a Chrome was started`);
-      assert.deepEqual(snap(dir, { links: true }), before, `${command} of ${what}`);
-    }
-  }
+  filmRefused((at) => fs.writeFileSync(at, film.padEnd(1024 * 1024 + 1)), (at) => `launch-film takes a file here only up to 1 MB, and ${at} is larger`);
+});
+
+test("render and stills refuse a film.json that is a pipe at once, before any work", FILM_TESTS, () => {
+  filmRefused((at) => {
+    fs.rmSync(at);
+    assert.equal(spawnSync("mkfifo", [at]).status, 0);
+  }, (at) => `${at} is a pipe, not a file`);
+});
+
+test("render and stills refuse a film.json that is a link to a device before any work", FILM_TESTS, () => {
+  filmRefused((at) => {
+    fs.rmSync(at);
+    fs.symlinkSync("/dev/null", at);
+  }, (at) => `${at} is a device, not a file`);
 });
 
 test("a render stops on a track it refuses, before any Chrome is started", { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
