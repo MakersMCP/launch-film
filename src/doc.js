@@ -19,9 +19,10 @@ const kindOf = (stat) => (stat.isFile() ? null : stat.isDirectory() ? "a folder"
 
 // Why a file the system says `stat` of, named `name` in messages, is not
 // read, or null when it may be: it is no regular file, or it is larger than
-// `most` bytes, which the refusal says in the words makersmcp's has where
-// it reads the file first ("launch-film takes a file here only up to 1
-// MB"), so a person reads one bound in both. Marked refused, with code
+// `most` bytes, which the refusal says in the words makersmcp's refusal has
+// for a kit's own bound, where it reads the file first and its kit file
+// gives it that bound (readsMost): "launch-film takes a file here only up
+// to 1 MB", so a person reads one bound in both. Marked refused, with code
 // ENOTREG and the kind for what is no file, and EFBIG for one too large.
 function refusal(stat, most, name) {
   const kind = kindOf(stat);
