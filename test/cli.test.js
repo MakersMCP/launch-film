@@ -166,9 +166,10 @@ test("a plan given another kit and a words.json that is not there, or a kit with
 // before it is copied. 0.3.4 read them whole: a pipe given as --words held
 // the plan for good, and a kit's brand.json that was a pipe or a device was
 // left out of the kit's copy and told of as not there. Each plan here has
-// 20 s to end.
+// 20 s to end, and is killed outright then, as a run waiting in a read
+// hears no SIGTERM.
 test("a plan refuses a words.json or a kit's brand.json larger than 16 MB, a pipe or a link to a device before it begins, by the bound or by what it is", { skip: process.platform === "win32" && "pipes" }, () => {
-  const plan = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", "https://acme-notes.example", ...args], { encoding: "utf8", timeout: 20_000 });
+  const plan = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", "https://acme-notes.example", ...args], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
   const words = path.join(tmp(), "words.json");
   const kit = otherKit();
   const brand = path.join(kit, "brand.json");
@@ -783,7 +784,8 @@ for (const [what, args] of [["the one-go command", []], ["stills of an address",
 // read one whole, whatever its size and whatever it was: a pipe with nothing
 // writing to it held the run for good, and a device was read on until the
 // run was killed. Each refusal comes before any work, in a run that has 20
-// s to end: film.json is set by `make` in a film's folder, and render and
+// s to end and is killed outright then, as a run waiting in a read hears no
+// SIGTERM: film.json is set by `make` in a film's folder, and render and
 // stills of it are each refused with `said`, before any Chrome starts, the
 // folder as it was.
 const FILM_TESTS = { skip: ((process.platform === "win32" && "a pipe, and the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere };
@@ -794,7 +796,7 @@ function filmRefused(make, said) {
   for (const command of ["render", "stills"]) {
     const chrome = noteChrome();
     const before = snap(dir, { links: true });
-    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), command, file], { encoding: "utf8", timeout: 20_000, env: { ...process.env, LAUNCH_FILM_CHROME: chrome.chrome } });
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), command, file], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: { ...process.env, LAUNCH_FILM_CHROME: chrome.chrome } });
     assert.equal(r.signal, null, `${command} did not end in 20 s`);
     assert.equal(r.status, 1, `${command}: ${r.stderr}`);
     assert.equal(r.stderr, `launch-film: film.json has problems:\n  - ${said(file)}\n`, command);

@@ -153,10 +153,10 @@ test("a document is read as the text it holds, so a film.json with a byte order 
 });
 
 // What `code` writes to its output, read as JSON, run in a process of its
-// own that has 20 s to end: a read that waits on a pipe holds that process,
-// not the one the tests run in.
+// own that has 20 s to end and is killed outright then: a read that waits
+// on a pipe holds that process, not the one the tests run in.
 function inChild(code) {
-  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20_000 });
+  const r = spawnSync(process.execPath, ["-e", code], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
   assert.equal(r.signal, null, `it did not end in 20 s: ${r.stderr}`);
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
