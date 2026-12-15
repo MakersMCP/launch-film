@@ -20,9 +20,14 @@ test("missing and too long fields are named", () => {
   assert.match(parseScene({ type: "features", items: [{ title: "One" }] }).problems.join(), /takes 2-6 "items"/);
 });
 
-test("an unknown icon is refused with names near it", () => {
+// The search it suggests is icons' parameters, which the reader writes to a
+// file, as every run of launch-film goes from an assistant, where it was a
+// command line a shell would read the word in.
+test("an unknown icon is refused with names near it, and the search it suggests is icons' parameters, no command line", () => {
   const { problems } = parseScene({ type: "spotlight", icon: "lightningg", title: "Fast" });
   assert.match(problems.join(), /is not an icon \(near: .*lightning/);
+  assert.ok(problems.join().endsWith('; search with icons, its parameters {"command": "icons", "word": "<word>"}'), problems.join());
+  assert.doesNotMatch(problems.join(), /launch-film icons/);
 });
 
 test("the icons are Phosphor's fill and bold drawings", () => {

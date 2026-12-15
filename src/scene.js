@@ -119,7 +119,7 @@ function parseScene(spec, { look = "launch", portrait = false, brand = {} } = {}
     const name = String(value).toLowerCase().trim();
     if (!Object.hasOwn(icons(), name)) {
       const near = iconSearch(name.split("-")[0]).slice(0, 8);
-      problems.push(`${where} "${said(name)}" is not an icon${near.length ? ` (near: ${near.join(", ")})` : ""}; search with: launch-film icons <word>`);
+      problems.push(`${where} "${said(name)}" is not an icon${near.length ? ` (near: ${near.join(", ")})` : ""}; search with icons, its parameters {"command": "icons", "word": "<word>"}`);
       return "";
     }
     return name;

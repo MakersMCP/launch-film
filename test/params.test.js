@@ -839,6 +839,7 @@ test("SKILL.md runs launch-film only as its parameters in a file, or doctor, loo
   assert.ok(objects.length >= 7, objects.join("\n"));
   for (const text of objects) assert.doesNotThrow(() => build(readObject(JSON.parse(text))), text);
   assert.ok(skill.includes("Never type a name, an address or words from the user, a page or a file into a shell command"));
+  assert.ok(skill.replace(/\s+/g, " ").includes("is the user's to act on: tell the user, and never remove or move the user's files yourself"));
   assert.ok(skill.replace(/\s+/g, " ").includes("`--out` is `out`, `--seconds 30` is `\"seconds\": 30`"));
   // The README's first run is that one.
   const readme = read("README.md");
