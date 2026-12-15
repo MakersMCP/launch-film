@@ -10,7 +10,7 @@ const { spawn } = require("child_process");
 const { findChrome, chromeArgs, opened, OPENERS, UPDATER_HOST } = require("../src/chrome");
 const { runEasybrandkit } = require("../src/brand");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp, sh, noChromeHere } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, sh, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { noBus, privateBus } = require("./bus");
 
 const PAGE = `<!doctype html><html lang="en-US"><head>
@@ -401,12 +401,11 @@ test("on Linux a page's mailto: reaches no desktop portal, in launch-film's Chro
   // easybrandkit as a stand-in that reads the page in the machine's Chrome,
   // as easybrandkit does, with the environment it was given.
   const fake = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(fake, `const fs = require("fs"); const os = require("os"); const path = require("path");
+  fs.writeFileSync(fake, `${EASYBRANDKIT_START}const fs = require("fs"); const os = require("os"); const path = require("path");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "fake-easybrandkit-"));
-const chrome = require("child_process").spawn(${JSON.stringify(findChrome())}, ["--headless=new", "--no-first-run", "--user-data-dir=" + profile, process.argv[2]], { stdio: "ignore" });
+const chrome = require("child_process").spawn(${JSON.stringify(findChrome())}, ["--headless=new", "--no-first-run", "--user-data-dir=" + profile, params.url], { stdio: "ignore" });
 setTimeout(() => {
   chrome.kill("SIGKILL");
-  const out = process.argv[process.argv.indexOf("--out") + 1];
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(out + "/brand.json", "{}");
 }, 5000);`);

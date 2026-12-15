@@ -19,7 +19,7 @@ const dialLib = require("../src/dial");
 const { readWords } = require("../src/words");
 const { loadFont } = require("../src/fonts");
 const { storeBrand, appStoreListing } = require("../src/store");
-const { tmp, preload, noChromeHere } = require("./tmp");
+const { tmp, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 
 const root = path.join(__dirname, "..");
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -593,12 +593,11 @@ test("a plan, stills and the one-go command refuse an address given that the run
   // An easybrandkit that judges nothing: it notes the address it was given
   // and makes a kit of it.
   const standIn = path.join(dir, "easybrandkit.js");
-  fs.writeFileSync(standIn, `const fs = require("fs");
-fs.writeFileSync(process.env.STAND_IN_STARTED, process.argv[2]);
-const out = process.argv[process.argv.indexOf("--out") + 1];
+  fs.writeFileSync(standIn, `${EASYBRANDKIT_START}const fs = require("fs");
+fs.writeFileSync(process.env.STAND_IN_STARTED, params.url);
 fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true });
 const file = out + "/brand.json";
-fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), url: process.argv[2] }));`);
+fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), url: params.url }));`);
   // A name that answers both on the public internet and at this machine,
   // and one that is not found.
   const lookups = path.join(dir, "lookups.js");

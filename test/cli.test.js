@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { tmp, tooLongForChrome, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { available, FFMPEG } = require("../src/ffmpeg");
 
 const root = path.join(__dirname, "..");
@@ -116,7 +116,7 @@ function snap(dir, { links = false } = {}) {
 // that could not open the page did.
 function failingEasybrandkit(dir) {
   const file = path.join(dir, "easybrandkit.js");
-  fs.writeFileSync(file, 'const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1];' +
+  fs.writeFileSync(file, `${EASYBRANDKIT_START}const fs = require("fs");` +
     ' for (const f of fs.existsSync(out) ? fs.readdirSync(out) : []) fs.rmSync(out + "/" + f, { recursive: true, force: true });' +
     ' process.stderr.write("easybrandkit: Could not open the page\\n"); process.exit(1);');
   return file;
@@ -218,7 +218,7 @@ test("a plan refuses a words.json or a kit's brand.json larger than 16 MB, a pip
 // it whole.
 test("a plan of a Google Play listing whose kit's brand.json is larger than 16 MB is refused by the bound", { skip: (!available() && "ffmpeg not found") || noChromeHere }, () => {
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, `const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1];
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
 fs.cpSync(${JSON.stringify(fixture)}, out, { recursive: true, force: true });
 fs.truncateSync(out + "/brand.json", 16 * 1024 * 1024 + 1);`);
   const dir = filmFolder();
@@ -290,7 +290,7 @@ test("a plan writes a words.json of at most 16 MB, leaving out the paragraphs pa
 test("a plan, the one-go command and stills of an address into a folder whose brand/ holds files and no kit are refused before any program is looked at", { skip: noChromeHere }, () => {
   const ran = path.join(tmp(), "ran");
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, `require("fs").writeFileSync(${JSON.stringify(ran)}, ""); process.stderr.write("easybrandkit: it ran\\n"); process.exit(1);`);
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}require("fs").writeFileSync(${JSON.stringify(ran)}, ""); process.stderr.write("easybrandkit: it ran\\n"); process.exit(1);`);
   const nothing = path.join(tmp(), "nothing");
   for (const command of [["plan"], [], ["stills"]]) {
     const dir = tmp();
@@ -344,7 +344,7 @@ test("a plan whose easybrandkit fails cannot reach through a link inside the fol
   fs.symlinkSync(path.join(shared, "logo.png"), path.join(dir, "brand", "logo-01.png"));
   fs.symlinkSync(path.join(shared, "pages"), path.join(dir, "brand", "pages"));
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, 'const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1];' +
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");` +
     ' if (fs.lstatSync(out + "/logo-01.png").isSymbolicLink()) process.stderr.write("a link reached the copy\\n");' +
     ' fs.writeFileSync(out + "/logo-01.png", "new"); fs.writeFileSync(out + "/pages/home.md", "new"); fs.rmSync(out + "/pages/home.md");' +
     ' process.stderr.write("easybrandkit: Could not open the page\\n"); process.exit(1);');
@@ -378,7 +378,7 @@ test("easybrandkit's own words about the folder it was given name it as the user
   // user's own, not a new one.
   const dir = filmFolder();
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, 'const out = process.argv[process.argv.indexOf("--out") + 1]; process.stderr.write("easybrandkit: " + out + " is not empty and holds no earlier brand kit. Pick another folder with --out.\\n"); process.exit(1);');
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}process.stderr.write("easybrandkit: " + out + " is not empty and holds no earlier brand kit. Pick another folder with --out.\\n"); process.exit(1);`);
   const r = cli("plan", "https://acme-notes.example", "--out", dir, "--easybrandkit", kit);
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stderr.split("\n").slice(-3, -1).join("\n"), `launch-film: easybrandkit failed (exit 1): easybrandkit: ${path.join(dir, "brand")} is not empty and holds no earlier brand kit. Pick another folder with --out.\nlaunch-film: ${dir} is as it was.`);
@@ -390,7 +390,7 @@ test("a plan that ends well keeps the files of the user's in the folder's kit", 
   const dir = filmFolder();
   fs.writeFileSync(path.join(dir, "brand", "my-notes.txt"), "the user's own notes");
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, `const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1]; fs.cpSync(${JSON.stringify(fixture)}, out, { recursive: true, force: true });`);
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs"); fs.cpSync(${JSON.stringify(fixture)}, out, { recursive: true, force: true });`);
   const r = cli("plan", "https://acme-notes.example", "--out", dir, "--easybrandkit", kit, "--words", path.join(fixture, "words.json"));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.readFileSync(path.join(dir, "brand", "my-notes.txt"), "utf8"), "the user's own notes");
@@ -553,7 +553,7 @@ test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads 
   // easybrandkit: a link in it, and brand/ itself a link out of the folder.
   // The stand-in easybrandkit says so if it is ever run.
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, 'process.stderr.write("easybrandkit ran\\n"); process.exit(1);');
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}process.stderr.write("easybrandkit ran\\n"); process.exit(1);`);
   const own = filmFolder();
   fs.rmSync(path.join(own, "brand", "logo-header.png"));
   fs.symlinkSync(path.join(outside, "secret.png"), path.join(own, "brand", "logo-header.png"));
@@ -624,7 +624,7 @@ savePid(process.env.STAND_IN_PID, process.pid);
 ${WAITS}
 `);
   const kit = path.join(dir, "easybrandkit.js");
-  fs.writeFileSync(kit, `
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -771,7 +771,7 @@ for (let i = 0, t = Date.now(); Date.now() - t < 20000; i++) { try { fs.writeFil
   for (let t = 0; t < 3 && took >= 1000; t++) {
     const work = tmp();
     const kit = path.join(work, "easybrandkit.js");
-    fs.writeFileSync(kit, `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" });\n${WAITS}`);
+    fs.writeFileSync(kit, `${EASYBRANDKIT_START}require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" });\n${WAITS}`);
     const dir = filmFolder();
     const before = snap(dir);
     const temp = shortTmp();
@@ -806,7 +806,7 @@ test("--verbose shows easybrandkit's words with the folder as it will be, not th
   for (const url of ["https://acme-notes.example", "https://apps.apple.com/us/app/acme-notes/id1234567"]) {
     const dir = filmFolder();
     const kit = path.join(tmp(), "easybrandkit.js");
-    fs.writeFileSync(kit, `const fs = require("fs"); const out = process.argv[process.argv.indexOf("--out") + 1];
+    fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
 fs.cpSync(${JSON.stringify(fixture)}, out, { recursive: true, force: true });
 const brand = JSON.parse(fs.readFileSync(out + "/brand.json", "utf8"));
 brand.stores = [{ type: "appstore", ok: true, name: "Acme Notes" }];

@@ -8,16 +8,17 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
 const { track, tempDir, tempEnv, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readDoc, lookAt } = require("./doc");
+const { EASYBRANDKIT } = require("./pins");
 
 // The largest brand.json read, 16 MB (doc.js): a kit's that film.json
 // names or that a plan is given (--brand), and the one an easybrandkit run
-// of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5
-// writes it (its kit.js) and cuts each text it takes from a page or a
+// of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5 and
+// 0.5.0 write it (its kit.js) and cut each text they take from a page or a
 // listing, a listing's description at 4000 characters and the rest
 // shorter, and most of its lists, as 6 logos, 8 colors and the listing
 // with 6 more listings or profiles, so a site's kit is a few kilobytes, 12
@@ -63,30 +64,69 @@ const normHex = (v) => {
 // The commands that may run easybrandkit, in the order they are tried: the
 // one the path given names, else the one LAUNCH_FILM_EASYBRANDKIT names
 // (namedEasybrandkit), else an easybrandkit installed on PATH, else
-// easybrandkit 0.4.5 from npm through npx, then the same release from its
-// GitHub repository when npm cannot give it, by the commit 0.4.5 was
-// published from, which no one can move as a tag can be moved. The version
-// is pinned, and npx runs where nothing of the user's can stand in for it
-// (runOnce), so a run never picks up another easybrandkit on its own. npx
-// is given the package with --package and the program to run by its name:
-// given the package alone, npm first looks for a program named after it in
-// the node_modules/.bin of its project and of every folder above that one.
+// easybrandkit at EASYBRANDKIT.release from npm through npx, then the same
+// release from its GitHub repository when npm cannot give it, by the commit
+// that release was published from, which no one can move as a tag can be
+// moved (pins.js). The version is pinned, and npx runs where nothing of the
+// user's can stand in for it (runOnce), so a run never picks up another
+// easybrandkit on its own. npx is given the package with --package and the
+// program to run by its name: given the package alone, npm first looks for
+// a program named after it in the node_modules/.bin of its project and of
+// every folder above that one. launch-film hands easybrandkit its address,
+// its folder and the page that named the site as one JSON object on stdin
+// (runOnce), which easybrandkit takes from EASYBRANDKIT.takesParams on: one
+// named that is older, or that gives no version when asked, is refused in
+// words that name it, its version and the version needed, and one on PATH
+// that is older is passed over for the pinned release. It is never handed
+// them on its command line.
 const FETCHED = new WeakSet();
 function easybrandkitCommands(given = "") {
   const named = namedEasybrandkit(given);
   if (named) {
     if (named.refused) throw new Error(named.refused);
+    const old = tooOld(named.command);
+    if (old) {
+      const raw = String(given || process.env.LAUNCH_FILM_EASYBRANDKIT || "").trim();
+      throw new Error(`${given ? "--easybrandkit" : "LAUNCH_FILM_EASYBRANDKIT"} "${confine.saidPath(raw)}" ${old}, and launch-film needs easybrandkit ${EASYBRANDKIT.takesParams} or newer, ` +
+        `the first that takes its options as one JSON object: give the ${given ? "" : "full "}path of a newer easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed`);
+    }
     return [named.command];
   }
   const windows = process.platform === "win32";
   const installed = onPath(windows ? "easybrandkit.cmd" : "easybrandkit");
-  if (installed) return [windows ? scriptOfInstalled(installed) : [installed]];
+  if (installed) {
+    const command = windows ? scriptOfInstalled(installed) : [installed];
+    if (!tooOld(command)) return [command];
+  }
   const npx = windows ? scriptOfNpx() : ["npx"];
-  return ["easybrandkit@0.4.5", "github:MakersMCP/easybrandkit#ee392ed716ec2cce3c1b8bbb4d8797b00dee0343"].map((spec) => {
+  return [`easybrandkit@${EASYBRANDKIT.release}`, `github:MakersMCP/easybrandkit#${EASYBRANDKIT.commit}`].map((spec) => {
     const command = [...npx, "-y", `--package=${spec}`, "easybrandkit"];
     FETCHED.add(command);
     return command;
   });
+}
+
+// Why the easybrandkit `command` runs is older than the release that takes
+// its options as one JSON object, in words, or null where it is that one or
+// newer: it is asked its version, with its path and --version alone on its
+// command line, as easybrandkit answers it with its release alone. One
+// that does not answer so, as an easybrandkit that cannot start, is told of
+// as giving none.
+function tooOld([cmd, ...pre]) {
+  const { ASK } = require("./programs");
+  const r = spawnSync(cmd, [...pre, "--version"], { encoding: "utf8", timeout: ASK, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  const said = String(r.stdout || "").trim();
+  const m = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-\S+)?$/.exec(said);
+  if (r.error || r.status !== 0 || !m) {
+    const why = r.error ? (r.error.code === "ETIMEDOUT" ? "it did not answer within two minutes" : `it could not be started, ${r.error.code || r.error.message}`) : r.status !== 0 ? `it ended with ${r.signal || `exit code ${r.status}`}` : "it gave none";
+    return `gave no version of easybrandkit's when asked with --version (${why})`;
+  }
+  const needed = EASYBRANDKIT.takesParams.split(".").map(Number);
+  const found = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const at = found.findIndex((part, i) => part !== needed[i]);
+  // A release before needed, or needed's own prerelease, is older.
+  const older = at < 0 ? Boolean(m[4]) : found[at] < needed[at];
+  return older ? `is easybrandkit ${confine.said(said, 40)}` : null;
 }
 
 // The easybrandkit that the path given names, else the one that
@@ -194,7 +234,7 @@ const HOW = "Install easybrandkit (npm install -g easybrandkit), or point LAUNCH
 // namedBy: the address of the page that named the site, as an App Store
 // listing names the maker's site (store.js), which easybrandkit then reads
 // as a page it chose, held to its rule for one, and not as the address
-// given (--named-by).
+// given (its named-by).
 async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy = "" } = {}) {
   const commands = easybrandkitCommands(command);
   for (const [i, cmd] of commands.entries()) {
@@ -207,11 +247,12 @@ async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy
   }
 }
 
-// The Chrome of easybrandkit 0.4.0 and older saves a file a page makes it
+// The Chrome of easybrandkit 0.4.0 and older saved a file a page made it
 // download, of any size, into the Downloads folder of the user it runs as,
-// where nothing removes it, as launch-film's own Chrome no longer does
-// (chrome.js). 0.4.5, which launch-film runs through npx, refuses downloads,
-// but one on PATH or named by LAUNCH_FILM_EASYBRANDKIT can be older. On Linux
+// where nothing removed it, as launch-film's own Chrome no longer does
+// (chrome.js). The release launch-film runs refuses downloads, and none
+// older than 0.5.0 runs (easybrandkitCommands); the folder stays should one
+// save a file all the same. On Linux
 // Chrome finds that folder in $XDG_CONFIG_HOME/user-dirs.dirs, so easybrandkit
 // is given such a folder in the run's temp folder, `temp`, that names one
 // there: a download goes with the run. The user's own fontconfig settings,
@@ -294,7 +335,11 @@ function runOnce(command, url, dir, log, namedBy = "") {
     const where = project ? { cwd: root } : {};
     let child;
     try {
-      child = track(spawn(cmd, [...own, url, "--out", dir, ...(namedBy ? ["--named-by", namedBy] : [])], { stdio: ["ignore", "pipe", "pipe"], env, ...where }), { watch: true });
+      // The address, the folder and the page that named the site go on its
+      // stdin as one JSON object, one line, and none of them on a command
+      // line: easybrandkit's, npx's or that of the shell npm runs it in,
+      // where every user of the machine could read them in /proc.
+      child = track(spawn(cmd, [...own, "--params", "-"], { stdio: ["pipe", "pipe", "pipe"], env, ...where }), { watch: true });
     } catch (e) {
       // A .cmd file on Windows, given without a shell.
       return unstarted(e);
@@ -303,17 +348,17 @@ function runOnce(command, url, dir, log, namedBy = "") {
     // has no pipes, and its error comes next (ffmpeg.js run).
     child.on("error", unstarted);
     if (!child.stdout) return;
+    // A stdin closed early, as by an easybrandkit that ends before it reads
+    // it, says nothing of its own: the run says what easybrandkit did.
+    child.stdin.on("error", () => {});
+    child.stdin.end(`${JSON.stringify({ url, out: dir, ...(namedBy ? { "named-by": namedBy } : {}) })}\n`);
     let out = "";
-    // The start of what it said, where an easybrandkit older than 0.4.3,
-    // given --named-by, names that option before its usage text.
-    let start = "";
     child.stdout.on("data", (d) => {
       out = (out + d).slice(-3000);
       log(String(d));
     });
     child.stderr.on("data", (d) => {
       out = (out + d).slice(-3000);
-      if (start.length < 3000) start += d;
       log(String(d));
     });
     child.on("close", (code) => {
@@ -327,7 +372,6 @@ function runOnce(command, url, dir, log, namedBy = "") {
       // package, no network) before it ran; easybrandkit never prints them.
       const npm = /^npm (?:error|ERR!) code \S+/m.exec(out) || /^npm (?:error|ERR!) .+/m.exec(out);
       if (npm) reject(Object.assign(new Error(`easybrandkit could not be fetched (${npm[0].trim()}). ${HOW}`), { unfetched: true }));
-      else if (namedBy && /Unknown option: --named-by/.test(start)) reject(Object.assign(new Error(`easybrandkit failed (exit ${code}): Unknown option: --named-by, which easybrandkit takes from 0.4.3 on`), { ownWords: true }));
       else if (/bot check/i.test(out)) reject(Object.assign(new Error(`${said} The brand could not be read: ask for the logo file and the main colors, or give a kit with --brand.`), { ownWords: true }));
       else reject(Object.assign(new Error(`easybrandkit failed (exit ${code})${said ? `: ${said}` : ""}`), { ownWords: true }));
     });
@@ -354,7 +398,7 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
-// Whether a note of a kit is one easybrandkit 0.4.4 and 0.4.5 give an address its
+// Whether a note of a kit is one easybrandkit 0.4.4 to 0.5.0 give an address its
 // browser asked for and its proxy did not reach, or how many more there
 // were, by its fixed words on one line. The words are looked for with
 // indexOf, in a time that grows as the note does, as a kit can hold any
@@ -435,7 +479,7 @@ function readBrand(file) {
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
-  // not reach, as easybrandkit 0.4.4 and 0.4.5 write them, as what its page takes from
+  // not reach, as easybrandkit 0.4.4 to 0.5.0 write them, as what its page takes from
   // another port of a site under development: kept apart (unreached), so a
   // plan passes them on to say why the kit lacks what that address held, and
   // a render of its film does not say them again; cut when long, and no more
@@ -497,4 +541,4 @@ function pickLook(brand) {
   return "gridline";
 }
 
-module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, readBrand, brandText, lookAtBrand, pickLook, familyName, luminance, saturation, hue, normHex };
+module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, tooOld, readBrand, brandText, lookAtBrand, pickLook, familyName, luminance, saturation, hue, normHex };

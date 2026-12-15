@@ -10,7 +10,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { tmp, tooLongForChrome, preload, sh, noChromeHere } = require("./tmp");
+const { tmp, tooLongForChrome, preload, sh, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { makeCases, onPath } = require("./programs-cases");
 
 const root = path.join(__dirname, "..");
@@ -302,8 +302,8 @@ test("a run that runs out of file descriptors as it starts ffmpeg, Chrome or eas
   assert.deepEqual(fs.readdirSync(folder), ["film.json"]);
   // easybrandkit, as a plan starts it.
   const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, "process.exit(1);\n");
-  const plan = cli(["plan", "https://acme-notes.example", "--easybrandkit", kit, "--out", path.join(dir, "plan-emfile")], "--out");
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}process.exit(1);\n`);
+  const plan = cli(["plan", "https://acme-notes.example", "--easybrandkit", kit, "--out", path.join(dir, "plan-emfile")], "--params");
   assert.equal(plan.status, 1, plan.stderr);
   assert.match(plan.stderr, new RegExp(`(?:^|\\n)launch-film could not start easybrandkit: ${escape(OUT_OF_FILES)}\\nlaunch-film: ${escape(path.join(dir, "plan-emfile"))} was not made\\.\\n$`));
   for (const r of [check, render, plan]) assert.deepEqual(r.left, [], "left in the temp folder");

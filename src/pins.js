@@ -1,0 +1,20 @@
+"use strict";
+// ─── the kits launch-film names ───────────────────────────────────────────
+// The releases of the other kits launch-film runs or names, each exact, as
+// every package a kit or its skill runs through npx is named (kit lessons
+// 9.2), held here so a release moves them together, and the texts and the
+// tests read them from here:
+//
+// - easybrandkit, which a plan runs to read the brand (brand.js): through
+//   npx at `release` from npm, else from its GitHub repository at `commit`,
+//   the commit that release was published from, which no one can move as a
+//   tag can be moved; and one the user names, or one on PATH, only from
+//   `takesParams` on, the first release that takes its options as one JSON
+//   object, which launch-film hands it on stdin with --params -.
+// - musicfit, which fits a track of the user's to the film: the runs a
+//   refusal of a short track gives (film.js), the skill and the README name
+//   its parameters for npx -y musicfit@<release> --params-once <file>.
+const EASYBRANDKIT = { release: "0.5.0", commit: "f37784ce48c5b52ff753af54585e012b53a10b91", takesParams: "0.5.0" };
+const MUSICFIT = { release: "0.3.0" };
+
+module.exports = { EASYBRANDKIT, MUSICFIT };

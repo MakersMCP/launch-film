@@ -600,11 +600,11 @@ async function makePlan(url, flags, run, inputs) {
     brandFile = path.join(local, path.basename(inputs.brandFile));
   } else {
     // The address given is judged by the run's rule before easybrandkit
-    // opens it, as the maker's site a listing names is (store.js): an
-    // easybrandkit older than 0.4.3, as one on PATH or given can be, refuses
-    // neither an address MAKERSMCP_REFUSE_ADDRESSES names nor a name whose
-    // answers mix. A name that could not be looked up is left to
-    // easybrandkit, which says so in its own words.
+    // opens it, as the maker's site a listing names is (store.js), so an
+    // address MAKERSMCP_REFUSE_ADDRESSES names or a name whose answers mix
+    // is refused in launch-film's words before easybrandkit starts. A name
+    // that could not be looked up is left to easybrandkit, which says so in
+    // its own words.
     const barred = await require("../src/web").run().judge(url);
     if (barred && barred !== require("../src/address").UNRESOLVED) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a kit you already have with --brand and the page's words with --words`);
     // easybrandkit makes its kit again where an earlier one is, keeping the
@@ -840,6 +840,11 @@ async function main() {
     const program = require("../src/programs").unstartable(programsOf(takes, address));
     if (program) throw new Error(program);
     if (address && !(flags.brand && flags.words)) require("../src/chrome").standIns();
+    // A plan given no kit runs easybrandkit: one named that is too old to
+    // take its options as one JSON object is refused here, before any work
+    // (brand.js easybrandkitCommands), and is asked its version again as it
+    // starts, as a run takes no command it looked at long before.
+    if (address && !flags.brand) require("../src/brand").easybrandkitCommands(flags.easybrandkit);
   };
   if (command === "render") {
     ready();
