@@ -18,8 +18,19 @@ const { readBrand } = require("./brand");
 const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
 const confine = require("./confine");
+const { readDoc } = require("./doc");
 
 const FPS = 25;
+// The largest film.json read, 1 MB (doc.js). makersmcp reads a film.json
+// before it starts launch-film, for the files its clips name, and holds it
+// to 1 MB as well (its src/args.ts, MAX_NAMING_BYTES), which is also the
+// most its kit file may let it read of a file that names others through a
+// list, as film.json's clips (readsMost, its docs/kits.md). The plans
+// launch-film writes are far under it: about ten clips whose words are cut
+// to a few dozen characters each (plan.js), 569 bytes at the median and
+// under 2 KB at the most of the 2685 plans on the machine this was written
+// on.
+const FILM_MOST = 1024 * 1024;
 // The musicfit the command for a track names, at an exact release, as every
 // package a skill runs through npx is named (kit lesson 9.2).
 const MUSICFIT = "musicfit@0.2.3";
@@ -56,13 +67,16 @@ const KINDS = new Set(["scene", "screen", "phone", "scroll", "shots", "logo"]);
 const LISTED = "whose files ffmpeg would open wherever they are, and LAUNCH_FILM_CONFINE allows only files in film.json's folder";
 
 // Reads and checks a film.json; returns { film, dir, brand, clips, problems }.
+// One that is no file, as a pipe or a device, or that is larger than
+// FILM_MOST, is refused as that before it is read (doc.js), and one that is
+// not there, or is no JSON, as before.
 function loadFilm(file) {
   const dir = path.dirname(path.resolve(file));
   let film;
   try {
-    film = JSON.parse(fs.readFileSync(file, "utf8"));
+    film = JSON.parse(readDoc(file, FILM_MOST));
   } catch (err) {
-    return { problems: [`${file} is not valid JSON: ${err.message}`] };
+    return { problems: [err.refused ? err.message : `${file} is not valid JSON: ${err.message}`] };
   }
   if (!film || typeof film !== "object" || Array.isArray(film)) return { problems: [`${file} must hold an object, such as { "look": "launch", "clips": [] }`] };
   const problems = [];

@@ -1,0 +1,65 @@
+"use strict";
+// ─── documents ─────────────────────────────────────────────────────────────
+// A JSON file launch-film reads whole, as film.json. A person names it, so
+// the name can lead to anything: a film.json of gigabytes was held in
+// memory before a word was said, a named pipe with nothing writing to it
+// held the run for good, and a device was read on until the run was
+// killed. It is read here only as a regular file of at most a bound its
+// reader gives, said beside that bound with what it rests on (kit lessons
+// 3.2 and 5.12), and as the text it holds: nothing is taken off it, a byte
+// order mark included, so JSON.parse reads it as it read the whole file.
+
+const fs = require("fs");
+
+// What a file is that is no regular file, in the words a track's refusal
+// has for it (film.js, checkMusic). null for a regular file.
+const kindOf = (stat) => (stat.isFile() ? null : stat.isDirectory() ? "a folder" : stat.isFIFO() ? "a pipe" : stat.isSocket() ? "a socket" : "a device");
+
+// Why a file the system says `stat` of, named `name` in messages, is not
+// read, or null when it may be: it is no regular file, or it is larger than
+// `most` bytes, which the refusal says in the words makersmcp's has where
+// it reads the file first ("launch-film takes a file here only up to 1
+// MB"), so a person reads one bound in both. Marked refused, with code
+// ENOTREG and the kind for what is no file, and EFBIG for one too large.
+function refusal(stat, most, name) {
+  const kind = kindOf(stat);
+  if (kind) return Object.assign(new Error(`${name} is ${kind}, not a file`), { code: "ENOTREG", kind, refused: true });
+  if (stat.size > most) return Object.assign(new Error(`launch-film takes a file here only up to ${most / (1024 * 1024)} MB, and ${name} is larger`), { code: "EFBIG", refused: true });
+  return null;
+}
+
+// Throws the refusal of `file` when there is one, by what the system says
+// of it without opening it. A file that is not there, or that the system
+// will not say of, throws the system's error.
+function lookAt(file, most, name = file) {
+  const refused = refusal(fs.statSync(file), most, name);
+  if (refused) throw refused;
+}
+
+// The text of the document `file`, named `name` in messages, read only as
+// a regular file of at most `most` bytes. It is looked at before it is
+// opened, so a pipe, a socket or a device is refused before any open: a
+// socket cannot be opened, and a pipe with nothing writing to it holds the
+// open. It is opened without waiting (O_NONBLOCK), looked at again through
+// what was opened, as another file can have taken its name meanwhile, and
+// read no further than the size the system gave then: a file that grows
+// meanwhile is read as it was, and one of size 0, as a file of /proc that
+// reads on past that, as empty. Throws the refusal (lookAt), or the
+// system's error, as for a file that is not there.
+function readDoc(file, most, name = file) {
+  lookAt(file, most, name);
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  try {
+    const stat = fs.fstatSync(fd);
+    const refused = refusal(stat, most, name);
+    if (refused) throw refused;
+    const bytes = Buffer.alloc(stat.size);
+    let got = 0;
+    for (let n; got < bytes.length && (n = fs.readSync(fd, bytes, got, bytes.length - got, got)); ) got += n;
+    return bytes.toString("utf8", 0, got);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+module.exports = { readDoc, lookAt };

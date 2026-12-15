@@ -79,6 +79,79 @@ test("a broken film.json says what is wrong", () => {
   }
 });
 
+// A film of one clip, as film.json's text, `size` bytes long with spaces
+// after it, which JSON takes as nothing.
+const MB = 1024 * 1024;
+const filmOf = (size) => JSON.stringify({ look: "launch", clips: [{ kind: "scene", seconds: 2.5, scene: { type: "opener", title: "Acme Notes" } }] }).padEnd(size);
+
+// film.json is read only as a file of at most 1 MB (doc.js), the most
+// makersmcp reads of one before it starts launch-film. 0.3.4 read it whole,
+// whatever its size.
+test("a film.json of 1 MB is read, and one a byte larger is refused before it is read, by the bound in makersmcp's words for it", () => {
+  const file = path.join(tmp(), "film.json");
+  fs.writeFileSync(file, filmOf(MB));
+  const loaded = loadFilm(file);
+  assert.deepEqual(loaded.problems, []);
+  assert.deepEqual(loaded.clips.map((c) => [c.kind, c.parsed.type]), [["scene", "opener"]]);
+  fs.appendFileSync(file, " ");
+  assert.deepEqual(loadFilm(file).problems, [`launch-film takes a file here only up to 1 MB, and ${file} is larger`]);
+});
+
+// A film.json that grows once it has been looked at is read as it was then,
+// so no further than the bound. 0.3.4 read it whole in one call that
+// looked at it nowhere else, so there it grows as that call is made.
+test("a film.json that grows past 1 MB between the look and the read is read no further than its size at the look", () => {
+  const file = path.join(tmp(), "film.json");
+  fs.writeFileSync(file, filmOf(MB));
+  // What is added once it has been looked at: twice the bound, and no JSON.
+  const grow = () => fs.appendFileSync(file, "x".repeat(2 * MB));
+  const { openSync, readSync, readFileSync } = fs;
+  let opened = null;
+  fs.openSync = (at, ...rest) => {
+    const fd = openSync(at, ...rest);
+    if (at === file) opened = fd;
+    return fd;
+  };
+  fs.readSync = (fd, ...rest) => {
+    if (fd === opened) {
+      opened = null;
+      grow();
+    }
+    return readSync(fd, ...rest);
+  };
+  fs.readFileSync = (at, ...rest) => {
+    if (at === file) grow();
+    return readFileSync(at, ...rest);
+  };
+  let loaded;
+  try {
+    loaded = loadFilm(file);
+  } finally {
+    Object.assign(fs, { openSync, readSync, readFileSync });
+  }
+  assert.equal(fs.statSync(file).size, 3 * MB, "it grew");
+  assert.deepEqual(loaded.problems, []);
+  assert.deepEqual(loaded.clips.map((c) => [c.kind, c.parsed.type]), [["scene", "opener"]]);
+});
+
+// launch-film parses a film.json as it is, and makersmcp's kit file says so
+// (film and source give no readsBom): one that starts with a byte order mark
+// is no JSON to JSON.parse, and is refused as before. The reader gives a
+// document's text as fs.readFileSync gives it, bytes that are no UTF-8
+// included, and reads a file no further than the size the system gives for
+// it, which for a file of /proc that reads on is 0.
+test("a document is read as the text it holds, so a film.json with a byte order mark is refused as no JSON, as before", () => {
+  const { readDoc } = require("../src/doc");
+  const file = path.join(tmp(), "film.json");
+  fs.writeFileSync(file, `\ufeff${filmOf(0)}`);
+  const [problem, ...more] = loadFilm(file).problems;
+  assert.ok(problem.startsWith(`${file} is not valid JSON: `) && !more.length, problem);
+  fs.writeFileSync(file, Buffer.concat([Buffer.from('\ufeff{"a": "'), Buffer.from([0xe2, 0x82, 0xed, 0xa0, 0x80, 0xf0, 0x9f, 0x98, 0xc0, 0xff]), Buffer.from('"}')]));
+  assert.equal(readDoc(file, MB), fs.readFileSync(file, "utf8"));
+  assert.ok(readDoc(file, MB).startsWith("\ufeff{"));
+  if (process.platform === "linux") assert.equal(readDoc("/proc/self/status", MB), "");
+});
+
 test("the look follows the brand", () => {
   const base = { headingFont: "Inter", bodyFont: "Inter", stores: [], accent: "#3366FF", darkSite: false };
   assert.equal(pickLook({ ...base, darkSite: true }), "launch");
