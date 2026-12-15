@@ -60,6 +60,15 @@ In Claude Code, as a plugin:
 /plugin install launch-film@launch-film
 ```
 
+From a shell, Claude Code takes the same two steps, and so does Codex:
+
+```bash
+claude plugin marketplace add MakersMCP/launch-film
+claude plugin install launch-film@launch-film
+codex plugin marketplace add MakersMCP/launch-film
+codex plugin add launch-film@launch-film
+```
+
 or as a skill folder:
 
 ```bash

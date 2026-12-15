@@ -114,7 +114,9 @@ test("for a Windows computer that others sign in to, the README and SKILL.md say
 });
 
 test("the plugin manifests and the lockfile carry the same version", () => {
-  for (const file of [".claude-plugin/marketplace.json", ".codex-plugin/plugin.json", "plugin.json"]) {
+  // Claude Code's own manifest, whose version wins over the marketplace
+  // entry's, and the Gemini CLI's extension manifest among them.
+  for (const file of [".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json", "gemini-extension.json"]) {
     const manifest = JSON.parse(read(file));
     assert.equal((manifest.plugins ? manifest.plugins[0] : manifest).version, version, file);
   }
@@ -123,12 +125,45 @@ test("the plugin manifests and the lockfile carry the same version", () => {
   assert.equal(lock.packages[""].version, version, "package-lock.json, its root package");
 });
 
+// Claude Code's manifest and the Gemini CLI's extension name the plugin as
+// the package and the marketplace entry do, with no component of their own:
+// the skill comes from the marketplace entry's skills, and the Gemini CLI
+// picks up the skills/ folder by itself. publish.yml holds each manifest's
+// version to the release's tag, and the README installs the plugin from a
+// shell for Claude Code and Codex, each marketplace line with its install
+// line after it.
+test("Claude Code's plugin manifest and the Gemini CLI's extension name the plugin as the package does, publish.yml holds them to the tag, and the README installs the plugin from a shell", () => {
+  const json = (file) => JSON.parse(read(file));
+  const pkg = json("package.json");
+  const entry = json(".claude-plugin/marketplace.json").plugins[0];
+  const manifest = json(".claude-plugin/plugin.json");
+  assert.deepEqual(Object.keys(manifest), ["name", "version", "description", "author", "homepage", "repository", "license", "keywords"]);
+  assert.deepEqual([manifest.name, manifest.description, manifest.license], [pkg.name, pkg.description, pkg.license]);
+  assert.equal(manifest.name, entry.name);
+  assert.deepEqual(manifest.author, { name: "Emin Budak", url: "https://eminbudak.com" });
+  assert.deepEqual([manifest.homepage, manifest.repository], [entry.homepage, entry.repository]);
+  assert.deepEqual(manifest.keywords, json("plugin.json").keywords);
+  assert.deepEqual(entry.skills, ["./skills/launch-film"]);
+  assert.equal("strict" in entry, false);
+  assert.deepEqual(json("gemini-extension.json"), { name: pkg.name, version: pkg.version, description: pkg.description });
+  assert.ok(fs.existsSync(path.join(root, "skills", "launch-film", "SKILL.md")));
+  const publish = read(".github/workflows/publish.yml");
+  assert.ok(publish.includes("for file in .claude-plugin/marketplace.json .claude-plugin/plugin.json .codex-plugin/plugin.json plugin.json gemini-extension.json; do"), "the manifests are checked against the tag");
+  assert.ok(publish.indexOf("Check the tag matches the version") < publish.indexOf("npm publish --provenance"), "the tag is checked before the publish");
+  const lines = read("README.md").split("\n");
+  for (const [add, install] of [["claude plugin marketplace add MakersMCP/launch-film", "claude plugin install launch-film@launch-film"], ["codex plugin marketplace add MakersMCP/launch-film", "codex plugin add launch-film@launch-film"]]) {
+    const at = lines.indexOf(add);
+    assert.ok(at >= 0, add);
+    assert.equal(lines[at + 1], install, add);
+  }
+});
+
 // The repository moved to github.com/MakersMCP with the kits it links to,
 // and npm checks the repository package.json names against the one a
 // release is published from. The addresses of the person stay.
 test("every address of the repository and of the kits it links to names github.com/MakersMCP", () => {
   assert.equal(JSON.parse(read("package.json")).repository.url, "git+https://github.com/MakersMCP/launch-film.git");
-  for (const file of ["package.json", ".claude-plugin/marketplace.json", ".codex-plugin/plugin.json", "plugin.json", "README.md", "THIRD_PARTY.md", "skills/launch-film/SKILL.md", "src/brand.js"]) {
+  for (const file of ["package.json", ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json", "README.md", "THIRD_PARTY.md", "skills/launch-film/SKILL.md", "src/brand.js", "src/pins.js"]) {
     assert.deepEqual(read(file).match(/\bEminBudak\/[\w.-]+/g) || [], [], file);
   }
 });
