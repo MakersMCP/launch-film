@@ -16,6 +16,7 @@ const draw = require("./draw");
 const { within } = require("./out");
 const { filmListed } = require("./confine");
 const { readDoc } = require("./doc");
+const { cut } = require("./params");
 
 // The largest timeline read beside a film, 1 MB (doc.js). launch-film's
 // render writes it (film.js, renderInto): the path of film.json from the
@@ -149,8 +150,11 @@ function detectCuts(frames) {
 // and makersmcp's kit file says (check_video's cuts, readsFirst "file").
 // The file is read only up to CUTS_MOST, and one that is no file by the
 // time it is opened, as a pipe put in its place, is refused as what it is
-// (doc.js).
+// (doc.js). A list of numbers, as the parameters can give it, is seconds,
+// never a file, each a finite number of 0 or more (bin/launch-film.js,
+// build).
 function givenCuts(given) {
+  if (Array.isArray(given)) return given;
   const text = String(given);
   if (fs.existsSync(text) && fs.statSync(text).isFile()) {
     let raw;
@@ -167,7 +171,7 @@ function givenCuts(given) {
     return seconds;
   }
   const seconds = text.split(",").map((s) => s.trim()).filter(Boolean).map(Number);
-  if (!seconds.length || seconds.some((s) => !Number.isFinite(s) || s < 0)) throw new Error(`--cuts "${text}" is not a list of seconds or a file`);
+  if (!seconds.length || seconds.some((s) => !Number.isFinite(s) || s < 0)) throw new Error(`--cuts "${cut(text)}" is not a list of seconds or a file`);
   return seconds;
 }
 
@@ -306,4 +310,4 @@ async function saveFrames(file, { out = null } = {}) {
   });
 }
 
-module.exports = { saveFrames, framesMade, scanVideo, detectCuts, findCuts, givenCuts, stillSpan, shotsOf, settled, grabFrames, contactSheet, readTimeline, joinStretches, filterPath };
+module.exports = { saveFrames, framesMade, scanVideo, detectCuts, findCuts, givenCuts, stillSpan, shotsOf, settled, grabFrames, contactSheet, readTimeline, joinStretches, filterPath, CUTS_MOST };

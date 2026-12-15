@@ -1211,6 +1211,27 @@ function endAll() {
   temps.clear();
 }
 
+// Writes `text` whole to the file descriptor `fd` before it returns, as
+// the process can end right after it: a pipe whose reader is slow takes a
+// long text in parts, and process.exit dropped what it had not taken yet,
+// as a text of 300 KB written to stderr through a pipe nobody read for a
+// second came to 146 KB. A pipe that is full answers EAGAIN, and the rest
+// is written once a moment has passed. A reader that has gone (EPIPE), or
+// any other error, ends the write: nobody is there to read it.
+const PAUSE = new Int32Array(new SharedArrayBuffer(4));
+function writeAll(fd, text) {
+  const buf = Buffer.from(String(text));
+  let at = 0;
+  while (at < buf.length) {
+    try {
+      at += fs.writeSync(fd, buf, at, buf.length - at);
+    } catch (err) {
+      if (err.code !== "EAGAIN") return;
+      Atomics.wait(PAUSE, 0, 0, 5);
+    }
+  }
+}
+
 // Ctrl-C, SIGTERM or SIGHUP: the signal goes on to the processes the runs
 // started, so easybrandkit under npx and Chrome can end on their own; those
 // still running after STOP_WAIT are killed. Then the runs and temp folders
@@ -1222,12 +1243,8 @@ function onSignal(name) {
   stopping = name;
   settle(name, () => {
     endAll();
-    // Written at once: the process ends by the signal right after.
-    try {
-      fs.writeSync(2, `launch-film: stopped${told.length ? `, so ${[...new Set(told)].join(" and ")}` : ""}\n`);
-    } catch {
-      // No one to tell.
-    }
+    // Written whole at once: the process ends by the signal right after.
+    writeAll(2, `launch-film: stopped${told.length ? `, so ${[...new Set(told)].join(" and ")}` : ""}\n`);
     for (const s of SIGNALS) process.removeListener(s, onSignal);
     // Where the signal does not end the process (Windows), the exit code
     // a shell gives for it.
@@ -1358,5 +1375,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain,
+module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, writeAll, stopping: () => stopping, sweep, reason, full, save, copyPlain,
   socketFolder, closeProfile, fetching, socketFits, STALE, LOCK, SOCKET_ROOM };

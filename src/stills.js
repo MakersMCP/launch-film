@@ -20,6 +20,7 @@ const { within, reason, save } = require("./out");
 // A name film.json gives, and a path made from one, on one line and cut when
 // long (confine.js).
 const { said, saidPath } = require("./confine");
+const { cut } = require("./params");
 
 // What each target makes. kind: hero (mark, promise and screen), tile (the
 // mark alone) or frames (the film's scenes, for the rest of a gallery).
@@ -42,7 +43,7 @@ const TARGETS = {
 function parseTargets(text) {
   const list = String(text || Object.keys(TARGETS).join(",")).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   const unknown = list.filter((t) => !Object.hasOwn(TARGETS, t));
-  if (unknown.length || !list.length) throw new Error(`--for "${text}": choose from ${Object.keys(TARGETS).join(", ")}`);
+  if (unknown.length || !list.length) throw new Error(`--for "${cut(text)}": choose from ${Object.keys(TARGETS).join(", ")}`);
   return [...new Set(list)];
 }
 
@@ -117,7 +118,7 @@ const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scen
 async function makeStills(filmFile, { targets = null, out = null, log = () => {} } = {}) {
   const chosen = parseTargets(targets);
   const loaded = loadFilm(filmFile);
-  if (loaded.problems.length) throw new Error(`film.json has problems:\n  - ${loaded.problems.join("\n  - ")}`);
+  if (loaded.problems.length) throw Object.assign(new Error(`film.json has problems:\n  - ${loaded.problems.join("\n  - ")}`), { lines: ["film.json has problems:", ...loaded.problems.map((problem) => `  - ${problem}`)] });
   const outDir = path.resolve(out || path.join(loaded.dir, "stills"));
   return within(outDir, (run) => drawStills(filmFile, loaded, { chosen, outDir, run, log }));
 }

@@ -666,9 +666,9 @@ async function renderFilm(file, { output = null, jobs = 2, log = () => {}, keep 
   const unfit = await outputProblem(out, Boolean(output));
   if (unfit) throw new Error(unfit);
   const loaded = loadFilm(file);
-  if (loaded.problems.length) throw new Error(`film.json has problems:\n  - ${loaded.problems.join("\n  - ")}`);
+  if (loaded.problems.length) throw Object.assign(new Error(`film.json has problems:\n  - ${loaded.problems.join("\n  - ")}`), { lines: ["film.json has problems:", ...loaded.problems.map((problem) => `  - ${problem}`)] });
   const { track, problems } = await checkMusic(loaded);
-  if (problems.length) throw new Error(`film.json has problems:\n  - ${problems.join("\n  - ")}`);
+  if (problems.length) throw Object.assign(new Error(`film.json has problems:\n  - ${problems.join("\n  - ")}`), { lines: ["film.json has problems:", ...problems.map((problem) => `  - ${problem}`)] });
   // An earlier film or timeline the commit would not replace is refused
   // now, not once every clip has rendered (out.js heldBack).
   const held = heldBackIn(path.dirname(out), [path.basename(out), timelineOf(out)]);

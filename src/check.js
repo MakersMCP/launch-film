@@ -22,6 +22,7 @@ const { readCues } = require("./cues");
 const draw = require("./draw");
 const { within, save } = require("./out");
 const { filmListed } = require("./confine");
+const { cut } = require("./params");
 
 const RULES = {
   // What a film may hold at its start and its end (a fade in, an end card).
@@ -44,13 +45,14 @@ const RULES = {
 
 const NAMES = { black: "black", still: "still picture", silence: "silence" };
 
-// "1920x1080@30", "1920x1080" or "@30".
+// "1920x1080@30", "1920x1080" or "@30". A value a refusal shows is cut,
+// as the parameters can give one of megabytes (params.js).
 function parseExpect(text) {
   if (!text) return {};
   const m = /^(?:(\d+)\s*[x\u00d7]\s*(\d+))?\s*(?:@\s*(\d+(?:\.\d+)?))?$/i.exec(String(text).trim());
-  if (!m || (!m[1] && !m[3])) throw new Error(`--expect "${text}" should look like 1920x1080@30`);
+  if (!m || (!m[1] && !m[3])) throw new Error(`--expect "${cut(text)}" should look like 1920x1080@30`);
   // A size or a rate of 0 was taken for none given, and passed.
-  if ([m[1], m[2], m[3]].some((v) => v !== undefined && !(Number(v) > 0))) throw new Error(`--expect "${text}": the size and the frame rate must be above 0, as in 1920x1080@30`);
+  if ([m[1], m[2], m[3]].some((v) => v !== undefined && !(Number(v) > 0))) throw new Error(`--expect "${cut(text)}": the size and the frame rate must be above 0, as in 1920x1080@30`);
   return { width: m[1] ? Number(m[1]) : null, height: m[2] ? Number(m[2]) : null, fps: m[3] ? Number(m[3]) : null };
 }
 
@@ -58,9 +60,18 @@ function parseExpect(text) {
 function parseSeconds(text) {
   if (text === undefined || text === null || text === "") return null;
   const m = /^(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?$/.exec(String(text).trim());
-  if (!m) throw new Error(`--seconds "${text}" should be a length like 30, or a range like 28-32`);
+  if (!m) throw new Error(`--seconds "${cut(text)}" should be a length like 30, or a range like 28-32`);
   const a = Number(m[1]);
   return m[2] ? { min: Math.min(a, Number(m[2])), max: Math.max(a, Number(m[2])), text: `${m[1]} to ${m[2]} s` } : { min: a - RULES.seconds, max: a + RULES.seconds, text: `${m[1]} s, give or take ${RULES.seconds}` };
+}
+
+// "-14": the integrated loudness to check against, between -70 and 0, or
+// null when none is given.
+function parseLufs(text) {
+  if (text === undefined || text === null || text === "") return null;
+  const target = Number(text);
+  if (!(target < 0 && target > -70)) throw new Error(`--lufs "${cut(text)}" should be a loudness like -14`);
+  return target;
 }
 
 // "27-30,0-0.5": stretches of the film, in seconds, where a hold is meant.
@@ -68,7 +79,7 @@ function parseAllow(text) {
   if (!text) return [];
   return String(text).split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
     const m = /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/.exec(s);
-    if (!m) throw new Error(`--allow "${s}" should be a stretch in seconds, like 27-30`);
+    if (!m) throw new Error(`--allow "${cut(s)}" should be a stretch in seconds, like 27-30`);
     return { from: Math.min(Number(m[1]), Number(m[2])), to: Math.max(Number(m[1]), Number(m[2])) };
   });
 }
@@ -193,8 +204,7 @@ async function checkFilm(file, opts = {}) {
   // refused before the film is.
   const expect = parseExpect(opts.expect);
   const seconds = parseSeconds(opts.seconds);
-  const target = opts.lufs === undefined || opts.lufs === null || opts.lufs === "" ? null : Number(opts.lufs);
-  if (target !== null && !(target < 0 && target > -70)) throw new Error(`--lufs "${opts.lufs}" should be a loudness like -14`);
+  const target = parseLufs(opts.lufs);
   const allow = parseAllow(opts.allow);
   const film = path.resolve(file);
   if (!fs.existsSync(film)) throw new Error(`${file} is not a file`);
@@ -460,4 +470,4 @@ async function drawWave(file, { film, duration, sound, target, cuts, cues, fps }
   return file;
 }
 
-module.exports = { checkFilm, parseExpect, parseSeconds, parseAllow, judgeStretches, RULES };
+module.exports = { checkFilm, parseExpect, parseSeconds, parseLufs, parseAllow, judgeStretches, RULES };

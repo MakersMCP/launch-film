@@ -10,12 +10,16 @@
 // with, two such names on a page held up every name asked after them, and
 // the requests for those were refused as names that could not be looked
 // up. 32 threads look up 16 names at once, as easybrandkit's do. Set before
-// any of them starts; a number the caller set is kept.
-if (!process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = "32";
+// any of them starts; a number the caller set is kept, and so is the
+// environment of code that requires this file for its readers of options,
+// as makersmcp's and MakersMCP-Api's tests do.
+if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_THREADPOOL_SIZE = "32";
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain } = require("../src/out");
+const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, writeAll } = require("../src/out");
+const { paramsForm, readParams, removeFile, fileFate, cut, cutJson, ArgumentError } = require("../src/params");
+const { oneLine } = require("../src/confine");
 
 const HELP = `launch-film: a 20-40 second launch film made from a product's own site.
 
@@ -35,6 +39,17 @@ Usage:
   launch-film icons <word>             Find icon names for a scene.
   launch-film doctor                   Check that Chrome starts and that ffmpeg
                                        and ffprobe 4.4 or newer are found.
+  launch-film --params - | --params-once <file> | --params <file>
+                                       The same as one JSON object, alone on
+                                       the command line: from stdin, from a
+                                       file removed once the parameters are
+                                       read, or from a file kept. Its members
+                                       are command (make, the one-go film, when
+                                       left out), what the command reads as
+                                       url, film, source or word, and each
+                                       option by its name without the two
+                                       dashes, such as {"command": "plan",
+                                       "url": "acme.com", "no-music": true}.
 
 Options:
   --out <dir>          Folder for the brand, film.json and the film
@@ -87,6 +102,9 @@ default check/ next to the film; it exits with 1 when the film fails):
 Stills options (the pictures and STILLS.md go to stills/ next to film.json):
   --for <targets>      Any of ph, og, x, play, chrome (default: all of them).
 
+-- ends the options: a film, a film.json or a word after it that starts with
+a dash is read as one, not as an option.
+
 A run that fails or is stopped leaves the folder it writes to as it was.
 Set LAUNCH_FILM_CONFINE=1 when others give launch-film their film.json,
 brand.json, kit or film: each may then name only files in its own folder,
@@ -132,43 +150,148 @@ const OPTIONS = {
   icons: [],
   doctor: [],
 };
-const SWITCHES = new Set(["keep", "verbose"]);
+// The switches, which take no value; any other option takes one.
+const SWITCHES = new Set(["keep", "verbose", "no-music", "no-sfx"]);
 // What each command reads besides its options. An argument past that is
 // refused by name, as an option it does not take is. The address of the
 // one-go command stands where a command's name would.
 const ARGUMENTS = { "<url>": "one address", plan: "one address", render: "one film.json", frames: "one film", check: "one film", stills: "one address or film.json",
   "stills <film.json>": "one address or film.json", looks: "no arguments", types: "no arguments", icons: "one word", doctor: "no arguments" };
 
-// given holds the options as they are written, bare the options that take a
-// value and came without one, valued the switches given one with =.
-function parseArgs(argv) {
-  const out = { _: [], flags: {}, given: [], bare: [], valued: [] };
+// The commands a first word names. Any other first word is the site's
+// address, for the one-go film, which the parameters name make.
+const COMMANDS = ["plan", "render", "frames", "check", "stills", "looks", "types", "icons", "doctor"];
+// What each command reads, by the member of the parameters that gives it,
+// and in words.
+const POSITIONAL = { make: "url", plan: "url", render: "film", frames: "film", check: "film", stills: "source", icons: "word" };
+const READS = { url: "the site's address", film: "a file's path", source: "the site's address or a film.json's path", word: "a word" };
+const TAKES_WORDS = { make: "the site's address", plan: "the site's address", render: "the film.json to render", frames: "the film's MP4", check: "the film's MP4 to check",
+  stills: "the site's address or a film.json", icons: "the word to look for" };
+// Each option that takes a value, by its name, as the parameters name it
+// too (see src/params.js): those that take a path, a number, a list, and
+// --cuts, which takes seconds or a file's path, or seconds as a list.
+const VALUED_NAMES = ["out", "brand", "words", "easybrandkit", "look", "seconds", "aspect", "jobs", "output", "expect", "lufs", "cues", "cuts", "allow", "for"];
+const PATHS = ["out", "brand", "words", "easybrandkit", "output", "cues"];
+const NUMBERS = new Set(["seconds", "jobs", "lufs"]);
+const LISTS = new Set(["allow", "for"]);
+// What each member of the parameters takes: the command, what it reads, a
+// text, a text or a number, a text or a list, or a switch. A Map, so
+// __proto__, constructor and toString are no members (kit lessons 3.5).
+const MEMBERS = new Map([["command", "command"], ...Object.keys(READS).map((name) => [name, "reads"]),
+  ...VALUED_NAMES.map((name) => [name, name === "cuts" ? "cuts" : LISTS.has(name) ? "list" : NUMBERS.has(name) ? "number" : "text"]), ...[...SWITCHES].map((name) => [name, "switch"])]);
+// The bounds a value is held to before anything reads it, as the command
+// line gave a word 128 KiB at most and the parameters can hold 64 MiB: no
+// path is longer than PATH_MOST bytes, the address launch-film reads is
+// ADDRESS_MOST at most, as a plan keeps a page's address (src/plan.js), and
+// a word to look for icons by WORD_MOST characters, longer than any icon's
+// name; a list of targets or stretches is LIST_MOST bytes at most, and cuts
+// given as seconds no more than a file of them holds (src/frames.js).
+const PATH_MOST = 4096;
+const ADDRESS_MOST = 8192;
+const WORD_MOST = 100;
+const LIST_MOST = 65536;
+const { CUTS_MOST } = require("../src/frames");
+
+// The two readers of options, the command line's words (readArgv) and the
+// parameters' JSON object (readObject), fill one record: the command, what
+// it reads, the raw values by option name in a Map, the switches and the
+// options given, in order. build() checks that record and makes the options
+// from it, so each value meets the same checks and the same words, and none
+// goes back through a reader of words. given holds the options as they are
+// written, bare the options that take a value and came without one, valued
+// the switches given one with =.
+const record = (from) => ({ from, command: null, positionals: [], reads: new Map(), raw: new Map(), switches: new Set(), given: [], bare: [], valued: [], help: false, version: false });
+
+function readArgv(argv) {
+  const r = record("argv");
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--help" || a === "-h") out.flags.help = true;
-    else if (a === "--version" || a === "-v") out.flags.version = true;
-    else if (/^--no-/.test(a)) {
-      out.flags[a.slice(5)] = false;
-      out.given.push(a);
-    } else if (a.startsWith("--")) {
+    // Everything after -- is what the command reads, also a name that
+    // starts with a dash, as a film or a film.json can.
+    if (a === "--") {
+      r.positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (a === "--help" || a === "-h") r.help = true;
+    else if (a === "--version" || a === "-v") r.version = true;
+    else if (a.startsWith("--")) {
       // The value is all that follows the first =: a folder's name can
       // hold one. Without an =, the next word is the value unless it is
       // written as an option; one with a single dash is a value (--lufs -14).
       const eq = a.indexOf("=");
       const key = a.slice(2, eq < 0 ? undefined : eq);
-      out.given.push(`--${key}`);
-      if (SWITCHES.has(key)) {
-        out.flags[key] = true;
-        if (eq >= 0) out.valued.push(key);
-      } else {
-        const value = eq >= 0 ? a.slice(eq + 1) : String(argv[i + 1] || "").startsWith("--") ? "" : argv[++i];
-        if (value) out.flags[key] = value;
-        else out.bare.push(key);
+      if (key === "help") r.help = true;
+      else if (key === "version") r.version = true;
+      else {
+        r.given.push(`--${key}`);
+        if (SWITCHES.has(key)) {
+          r.switches.add(key);
+          if (eq >= 0) r.valued.push(key);
+        } else if (!key.startsWith("no-")) {
+          // Any other --no- word is no option, and takes no value: it is
+          // refused by its name, as an option a command does not take.
+          const value = eq >= 0 ? a.slice(eq + 1) : String(argv[i + 1] || "").startsWith("--") ? "" : argv[++i];
+          if (value) r.raw.set(key, value);
+          else r.bare.push(key);
+        }
       }
-    } else if (a.startsWith("-")) out.given.push(a);
-    else out._.push(a);
+    } else if (a.startsWith("-")) r.given.push(a);
+    else r.positionals.push(a);
   }
-  return out;
+  return r;
+}
+
+// A value of the parameters as a message shows it: as JSON writes it, a
+// number as JavaScript writes it, cut.
+const shownValue = (value) => (typeof value === "number" ? cut(String(value), 60) : cutJson(value, 60));
+
+function readObject(object) {
+  const r = record("params");
+  for (const [name, value] of Object.entries(object)) {
+    if (name === "help" || name === "version") throw new ArgumentError(`--${name} is not an option of the parameters; see launch-film --${name}`);
+    const kind = MEMBERS.get(name);
+    if (!kind && /^-/.test(name)) throw new ArgumentError(`Unknown option: ${cut(name)}; the parameters name each option by its flag without the two dashes`);
+    // A member no option has is refused by build, as the flag of that name
+    // is, in the words that list the options the command takes.
+    if (!kind) {
+      r.given.push(`--${name}`);
+      continue;
+    }
+    const label = kind === "command" || kind === "reads" ? name : `--${name}`;
+    // A NUL ends a name for the system and is in no address, no file's name
+    // and no option's value.
+    const texts = typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+    if (texts.some((text) => text.includes("\0"))) throw new ArgumentError(`${label} holds a NUL character, which no address, no file's name and no option's value holds`);
+    if (kind === "command") {
+      if (typeof value !== "string" || !(value === "make" || COMMANDS.includes(value))) throw new ArgumentError(`command takes make, ${COMMANDS.slice(0, -1).join(", ")} or ${COMMANDS[COMMANDS.length - 1]}, not ${shownValue(value)}`);
+      r.command = value;
+    } else if (kind === "reads") {
+      if (typeof value !== "string") throw new ArgumentError(`${name} takes ${READS[name]} as a text, not ${shownValue(value)}`);
+      r.reads.set(name, value);
+    } else if (kind === "switch") {
+      if (typeof value !== "boolean") throw new ArgumentError(`${label} takes true or false, not ${shownValue(value)}`);
+      if (value) {
+        r.switches.add(name);
+        r.given.push(label);
+      }
+    } else {
+      if (value === "" || (Array.isArray(value) && !value.length)) throw new ArgumentError(`${label} needs a value`);
+      // A text; a number as a text or a finite number, read as JavaScript
+      // writes it, as a flag's value is read; a list as a comma text or a
+      // list of texts; and cuts as a text or a list of finite numbers of
+      // seconds, which is never read as a file.
+      const number = kind === "number" && typeof value === "number" && Number.isFinite(value);
+      const list = kind === "list" && Array.isArray(value) && value.every((item) => typeof item === "string");
+      const cuts = kind === "cuts" && Array.isArray(value) && value.every((item) => typeof item === "number" && Number.isFinite(item));
+      if (typeof value !== "string" && !number && !list && !cuts) {
+        const takes = { text: "a text", number: "a text or a finite number", list: "a text or a list of texts", cuts: "a text, or a list of finite numbers of seconds" }[kind];
+        throw new ArgumentError(`${label} takes ${takes}, not ${shownValue(value)}`);
+      }
+      r.raw.set(name, number ? String(value) : Array.isArray(value) ? [...value] : value);
+      r.given.push(label);
+    }
+  }
+  return r;
 }
 
 // A list as it is said: "a, b and c".
@@ -180,29 +303,107 @@ function notTaken(given, command) {
   if (key === undefined) return null;
   if (key === "--music") return '--music is not an option: a film plays what "music" in film.json says. Give the path of the track there, from film.json\'s folder or absolute';
   if (key === "--no-music" || key === "--no-sfx") return `${key} is for a plan: a render plays what "${key.slice(5)}" in film.json says. Set it to false there and render again`;
-  return `${key} is not an option of launch-film ${command}, which takes ${OPTIONS[command].length ? listed(OPTIONS[command].map((k) => `--${k}`)) : "no options"}.`;
+  return `${cut(key)} is not an option of launch-film ${command}, which takes ${OPTIONS[command].length ? listed(OPTIONS[command].map((k) => `--${k}`)) : "no options"}.`;
 }
 
-// Why a value given to one of `command`'s options cannot be used, or null:
-// put right without a word (an --aspect of 4:3 planned 16:9), it read as if
-// it had been used. The --seconds of check is a length to check against,
-// read there.
-function unusable(flags, command) {
-  const takes = (key) => flags[key] !== undefined && OPTIONS[command].includes(key);
-  if (takes("aspect") && !["16:9", "9:16"].includes(flags.aspect)) return `--aspect "${flags.aspect}": choose 16:9 or 9:16`;
-  if (takes("seconds") && command !== "check" && !(/^\d+(?:\.\d+)?$/.test(flags.seconds) && flags.seconds >= 20 && flags.seconds <= 40)) {
-    return `--seconds "${flags.seconds}": give a length from 20 to 40 seconds, such as 30`;
+// Why an argument past the ones a command reads is refused, or null. A first
+// word that is neither a command nor an address is told of as that, in main.
+function oneTooMany(takes, rest) {
+  const extra = rest[ARGUMENTS[takes] === "no arguments" ? 0 : 1];
+  if (extra === undefined || (takes === "<url>" && !normaliseUrl(rest[0]))) return null;
+  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(extra)}" would not be read.`;
+}
+
+// An example run as the run itself came: a command line after flags, the
+// parameters' object after the parameters, which a reader writes to a file.
+const example = (from, line, object) => (from === "params" ? `for example ${object}` : `e.g. ${line}`);
+
+function build(r) {
+  const options = { from: r.from, help: r.help, version: r.version };
+  // A command line with no word but options asks for the help, as before.
+  if (r.from === "argv" && !r.positionals.length && !r.given.some((k) => !k.startsWith("--"))) options.help = true;
+  if (options.help || options.version) return options;
+  let command;
+  let rest;
+  if (r.from === "argv") {
+    command = COMMANDS.includes(r.positionals[0]) ? r.positionals[0] : "make";
+    rest = command === "make" ? r.positionals : r.positionals.slice(1);
+  } else {
+    command = r.command || "make";
+    const member = POSITIONAL[command];
+    for (const name of r.reads.keys()) {
+      if (name !== member) throw new ArgumentError(`${name} is not read by launch-film ${command === "make" ? "<url>" : command}, which takes ${member ? `${TAKES_WORDS[command]} as ${member}` : "no url, film, source or word"}`);
+    }
+    rest = member && r.reads.has(member) ? [r.reads.get(member)] : [];
   }
-  if (takes("jobs") && !/^[1-4]$/.test(flags.jobs)) return `--jobs "${flags.jobs}": give a whole number from 1 to 4`;
-  // The easybrandkit given, or else the one LAUNCH_FILM_EASYBRANDKIT names,
-  // is a path alone, of easybrandkit's script or program, and is looked at
-  // by every command that takes --easybrandkit, whether or not it comes to
-  // run it (brand.js namedEasybrandkit).
-  if (OPTIONS[command].includes("easybrandkit")) {
-    const named = require("../src/brand").namedEasybrandkit(flags.easybrandkit);
-    if (named && named.refused) return named.refused;
+  const takes = command === "stills" && /\.json$/i.test(rest[0] || "") ? "stills <film.json>" : command === "make" ? "<url>" : command;
+  // What a command would not read is refused before anything runs: dropped
+  // without a word, it reads as if it had been done.
+  const refused = notTaken(r.given, takes) || (r.bare.length ? `--${cut(r.bare[0])} needs a value` : null) ||
+    (r.valued.length ? `--${r.valued[0]} takes no value: give it alone, or leave it out` : null) || oneTooMany(takes, rest);
+  if (refused) throw new ArgumentError(refused);
+  // The one-go film from the parameters reads the site's address, which a
+  // command line with no word gives as the help.
+  if (command === "make" && !rest.length) throw new ArgumentError(`give the site's address, ${example(r.from, "", '{"url": "example.com"}')}`);
+  // What the command reads, where it has to be given.
+  const missing = { render: ["give the film.json to render", "launch-film render film/acme/film.json", '{"command": "render", "film": "film/acme/film.json"}'],
+    frames: ["give the film's MP4", "launch-film frames film/acme/film.mp4", '{"command": "frames", "film": "film/acme/film.mp4"}'],
+    check: ["give the film's MP4 to check", "launch-film check film/acme/film.mp4", '{"command": "check", "film": "film/acme/film.mp4"}'],
+    stills: ["give the site's address or a film.json", "launch-film stills example.com --for ph,og", '{"command": "stills", "source": "example.com", "for": "ph,og"}'] }[command];
+  if (missing && !rest.length) throw new ArgumentError(command === "stills" || r.from === "params" ? `${missing[0]}, ${example(r.from, missing[1], missing[2])}` : missing[0]);
+  // Every value held to its bound before anything reads it.
+  const raw = r.raw;
+  const bytes = (value) => Buffer.byteLength(String(value));
+  for (const key of PATHS) if (raw.has(key) && bytes(raw.get(key)) > PATH_MOST) throw new ArgumentError(`--${key} takes a path, and was given ${bytes(raw.get(key))} bytes, longer than any file's path: ${cut(raw.get(key))}`);
+  const reads = rest[0];
+  if (reads !== undefined) {
+    const address = command === "make" || command === "plan" || (command === "stills" && takes === "stills");
+    if (address && bytes(reads) > ADDRESS_MOST) throw new ArgumentError(`The address given is ${bytes(reads)} bytes, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(reads)}`);
+    if (!address && command !== "icons" && bytes(reads) > PATH_MOST) throw new ArgumentError(`The ${takes === "stills <film.json>" || command === "render" ? "film.json" : "film"} given is ${bytes(reads)} bytes, longer than any file's path: ${cut(reads)}`);
+    if (command === "icons" && reads.length > WORD_MOST) throw new ArgumentError(`launch-film icons takes a word of at most ${WORD_MOST} characters, longer than any icon's name, and was given ${reads.length}: ${cut(reads)}`);
   }
-  return null;
+  const length = (value) => (Array.isArray(value) ? value.reduce((sum, item) => sum + bytes(item) + 1, 0) : bytes(value));
+  for (const key of LISTS) if (raw.has(key) && length(raw.get(key)) > LIST_MOST) throw new ArgumentError(`--${key} is ${Math.ceil(length(raw.get(key)) / 1024)} KB, more than the ${LIST_MOST / 1024} KB it may hold`);
+  if (raw.has("cuts") && length(raw.get("cuts")) > CUTS_MOST) throw new ArgumentError(`--cuts is ${Math.ceil(length(raw.get("cuts")) / 1024)} KB, more than the ${CUTS_MOST / 1024} KB a file of cuts may hold`);
+  // The options, as each command reads them: a value as text, a list as
+  // one comma text, and cuts given as a list as that list.
+  const flags = {};
+  for (const [key, value] of raw) flags[key] = LISTS.has(key) && Array.isArray(value) ? value.join(",") : value;
+  if (r.switches.has("keep")) flags.keep = true;
+  if (r.switches.has("verbose")) flags.verbose = true;
+  if (r.switches.has("no-music")) flags.music = false;
+  if (r.switches.has("no-sfx")) flags.sfx = false;
+  // Values put right without a word (an --aspect of 4:3 planned 16:9) read
+  // as if they had been used, so each is refused as one that cannot be.
+  if (flags.look !== undefined) {
+    const { LOOKS } = require("../src/motion");
+    if (!Object.hasOwn(LOOKS, flags.look)) throw new ArgumentError(`--look "${cut(flags.look)}": choose from ${Object.keys(LOOKS).join(", ")}`);
+  }
+  if (flags.aspect !== undefined && !["16:9", "9:16"].includes(flags.aspect)) throw new ArgumentError(`--aspect "${cut(flags.aspect)}": choose 16:9 or 9:16`);
+  // The --seconds of check is a length to check against, read below.
+  if (flags.seconds !== undefined && command !== "check" && !(/^\d+(?:\.\d+)?$/.test(flags.seconds) && flags.seconds >= 20 && flags.seconds <= 40)) {
+    throw new ArgumentError(`--seconds "${cut(flags.seconds)}": give a length from 20 to 40 seconds, such as 30`);
+  }
+  if (flags.jobs !== undefined && !/^[1-4]$/.test(flags.jobs)) throw new ArgumentError(`--jobs "${cut(flags.jobs)}": give a whole number from 1 to 4`);
+  // A list's items each one target or stretch, as a comma text gives them.
+  const items = (key) => (Array.isArray(raw.get(key)) ? raw.get(key) : []);
+  if (flags.for !== undefined) {
+    const { parseTargets } = require("../src/stills");
+    const one = items("for").find((item) => item.includes(","));
+    if (one !== undefined) throw new ArgumentError(`--for "${cut(one)}": choose from ${Object.keys(require("../src/stills").TARGETS).join(", ")}`);
+    parseTargets(flags.for);
+  }
+  if (command === "check") {
+    const { parseExpect, parseSeconds, parseLufs, parseAllow } = require("../src/check");
+    parseExpect(flags.expect);
+    parseSeconds(flags.seconds);
+    parseLufs(flags.lufs);
+    const one = items("allow").find((item) => item.includes(","));
+    if (one !== undefined) throw new ArgumentError(`--allow "${cut(one)}" should be a stretch in seconds, like 27-30`);
+    parseAllow(flags.allow);
+    if (Array.isArray(flags.cuts) && flags.cuts.some((at) => at < 0)) throw new ArgumentError(`--cuts ${cutJson(flags.cuts)} is not a list of seconds`);
+  }
+  return { ...options, command, takes, rest, flags };
 }
 
 // The programs a command runs, looked at before any work (programs.js): one
@@ -220,23 +421,29 @@ function programsOf(takes, address) {
   return address && isStoreUrl(address) ? ["ffmpeg", "ffprobe"] : [];
 }
 
-// Why an argument past the ones a command reads is refused, or null. A first
-// word that is neither a command nor an address is told of as that, below.
-function oneTooMany(command, takes, rest) {
-  const extra = rest[takes === "<url>" || ARGUMENTS[takes] === "no arguments" ? 0 : 1];
-  if (extra === undefined || (takes === "<url>" && !normaliseUrl(command))) return null;
-  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${extra}" would not be read.`;
+// A run made with the parameters, as main read them: the spelling, and
+// whether a --params-once file was removed, so its last line says what
+// became of that file.
+const ran = { form: null, removed: false };
+// What became of a --params-once file, after a message's words: removed
+// once the parameters were built, else left as it was (params.js).
+function fated(text) {
+  const fate = fileFate(ran.form, ran.removed);
+  return fate ? `${String(text).replace(/[.\s]+$/, "")}, and ${fate}` : text;
 }
 
-const say = (text) => process.stderr.write(text);
+// Written whole before anything goes on, as the process can end right
+// after (out.js, writeAll): a progress line, a note or the last line.
+const say = (text) => writeAll(2, text);
 // A message as the line that says it: after "launch-film: ", unless it names
 // launch-film itself first, as "launch-film needs ffmpeg, and ..." does.
 const lineOf = (text) => `${/^launch-film /.test(text) ? "" : "launch-film: "}${text}\n`;
-// A command given wrong: said, and the process ends.
-function fail(message) {
+// A command given wrong: said on one line, and the process ends. A refusal
+// that says itself what became of its file (told) is not told of twice.
+function fail(message, { told = false } = {}) {
   // A stop ends the process by its own signal once it has cleaned up.
   if (stopping()) return;
-  say(lineOf(said(message)));
+  say(lineOf(oneLine(told ? said(message) : fated(said(message)))));
   // At once, or once the Chrome and ffmpeg still running have stopped.
   exit(1);
 }
@@ -252,12 +459,19 @@ function failed(err) {
     // A failure that says itself what became of its folder is not told of
     // twice.
     const folders = aftermath().filter((f) => !message.includes(f));
-    say(`${lineOf(err && err.ownWords ? shown(message) : said(message))}${folders.length ? `launch-film: ${folders.join(" and ")}.\n` : ""}`);
+    const fate = fileFate(ran.form, ran.removed);
+    // Each line on one line, as a name in it can hold a line break or
+    // another control character: the lines of a list of film.json's
+    // problems as its lines (lines), any other message as one.
+    const own = (text) => (err && err.ownWords ? shown(text) : said(text));
+    const text = err && Array.isArray(err.lines) ? err.lines.map((line) => oneLine(own(line))).join("\n") : oneLine(own(message));
+    say(`${lineOf(text)}${folders.length ? `launch-film: ${oneLine(folders.join(" and "))}.\n` : ""}${fate ? `launch-film: ${oneLine(fate)}.\n` : ""}`);
     exit(1);
   }));
 }
-// A path as it is once the run that makes it has ended, from here.
-const where = (file) => path.relative(process.cwd(), shown(file)) || shown(file);
+// A path as it is once the run that makes it has ended, from here, on one
+// line (confine.js).
+const where = (file) => oneLine(path.relative(process.cwd(), shown(file)) || shown(file));
 const isDir = (file) => {
   try {
     return fs.statSync(file).isDirectory();
@@ -417,7 +631,7 @@ async function makePlan(url, flags, run, inputs) {
         save(brandFile, JSON.stringify(kit, null, 2) + "\n");
       } catch (err) {
         if (!appStoreId(url)) throw err;
-        say(`easybrandkit could not read the listing (${shown(err.message.split(". ")[0])}); reading it from the App Store instead.\n`);
+        say(`easybrandkit could not read the listing (${oneLine(shown(err.message.split(". ")[0]))}); reading it from the App Store instead.\n`);
         fs.rmSync(local, { recursive: true, force: true });
         const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: say, guard: require("../src/web").run() });
         brandFile = made.brandFile;
@@ -471,7 +685,7 @@ async function makePlan(url, flags, run, inputs) {
   const tried = list.map((a) => `The page tried to open ${a.length > 120 ? `${a.slice(0, 120)}...` : a}, which is not a web address: ` +
     `${linux ? "it was not opened." : "Chrome hands such an address to the system, which may have opened a program for it."}`);
   if (more) tried.push(`The page tried to open such an address ${more} more time${more > 1 ? "s" : ""}: ${linux ? "none was opened." : "Chrome hands each to the system, which may have opened a program for it."}`);
-  for (const note of [...brand.notes, ...brand.unreached, ...unreached, ...tried, ...left]) say(`note: ${note}\n`);
+  for (const note of [...brand.notes, ...brand.unreached, ...unreached, ...tried, ...left]) say(`note: ${oneLine(note)}\n`);
   say(`Planned ${film.clips.length} clips in the ${film.look} look: ${where(filmFile)}\n`);
   return { filmFile, film };
 }
@@ -485,20 +699,25 @@ async function render(filmFile, flags) {
     keep: Boolean(flags.keep),
     log: say,
   });
-  for (const note of result.notes) say(`note: ${shown(note)}\n`);
-  say(`Rendered ${result.seconds.toFixed(1)} s in ${((Date.now() - started) / 1000).toFixed(0)} s: ${shown(result.output)}\n`);
+  for (const note of result.notes) say(`note: ${oneLine(shown(note))}\n`);
+  say(`Rendered ${result.seconds.toFixed(1)} s in ${((Date.now() - started) / 1000).toFixed(0)} s: ${oneLine(shown(result.output))}\n`);
   return result;
 }
 
 async function frames(file, flags) {
   const { saveFrames } = require("../src/frames");
   const r = await saveFrames(file, { out: flags.out });
-  say(`Saved ${r.stills.length} stills and a contact sheet: ${shown(r.sheet)}\n`);
+  say(`Saved ${r.stills.length} stills and a contact sheet: ${oneLine(shown(r.sheet))}\n`);
   return r;
 }
 
+// No word a command line holds after an option is that option's value if
+// it starts with --: so any --params or --params-once before -- is the
+// spelling, as readArgv would read it as an option of its own.
+const NO_VALUES = new Set();
+
 async function main() {
-  const { _: args, flags, given, bare, valued } = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
   // Ctrl-C or a signal stops the run and leaves its folder as it was.
   listen();
   // A reader that stops reading, as head does once it has its lines, leaves
@@ -508,27 +727,42 @@ async function main() {
     if (err.code !== "EPIPE") throw err;
     exit(process.exitCode || 0);
   });
-  if (flags.version) {
+  let options;
+  try {
+    // The parameters as one JSON object, read and built before any other
+    // work: a --params-once file goes once they are built, before a folder
+    // is looked at or a program starts, and is left as it was where they
+    // are refused (the lead's fix of 2026-12-16).
+    ran.form = paramsForm(argv, NO_VALUES);
+    if (ran.form) {
+      const { object, stat } = await readParams(ran.form);
+      options = build(readObject(object));
+      if (ran.form.flag === "--params-once") {
+        removeFile(ran.form.flag, ran.form.value, stat);
+        ran.removed = true;
+      }
+    } else options = build(readArgv(argv));
+  } catch (err) {
+    if (!ran.form && err.form) ran.form = err.form;
+    return fail(err.message, { told: Boolean(err.told) });
+  }
+  if (options.version) {
     process.stdout.write(`${require("../package.json").version}\n`);
     return;
   }
-  if (flags.help || (!args.length && !given.some((k) => !k.startsWith("--")))) {
+  if (options.help) {
     process.stdout.write(HELP);
     return;
   }
-  const [command, ...rest] = args;
-  const takes = command === "stills" && /\.json$/i.test(rest[0] || "") ? "stills <film.json>" : Object.hasOwn(OPTIONS, command) ? command : "<url>";
-  // What a command would not read is refused before anything runs: dropped
-  // without a word, it reads as if it had been done.
-  const refused = notTaken(given, takes) || (bare.length ? `--${bare[0]} needs a value` : null) ||
-    (valued.length ? `--${valued[0]} takes no value: give it alone, or leave it out` : null) || oneTooMany(command, takes, rest);
-  if (refused) return fail(refused);
-  if (flags.look !== undefined && OPTIONS[takes].includes("look")) {
-    const { LOOKS } = require("../src/motion");
-    if (!Object.hasOwn(LOOKS, flags.look)) return fail(`--look "${flags.look}": choose from ${Object.keys(LOOKS).join(", ")}`);
+  const { command, takes, rest, flags, from } = options;
+  // The easybrandkit given, or else the one LAUNCH_FILM_EASYBRANDKIT names,
+  // is a path alone, of easybrandkit's script or program, and is looked at
+  // by every command that takes --easybrandkit, whether or not it comes to
+  // run it (brand.js namedEasybrandkit).
+  if (OPTIONS[takes].includes("easybrandkit")) {
+    const named = require("../src/brand").namedEasybrandkit(flags.easybrandkit);
+    if (named && named.refused) return fail(named.refused);
   }
-  const unfit = unusable(flags, takes);
-  if (unfit) return fail(unfit);
   if (command === "looks") {
     const { LOOKS } = require("../src/motion");
     for (const [name, look] of Object.entries(LOOKS)) process.stdout.write(`${name.padEnd(9)} ${look.about}. Suits ${look.suits}.\n`);
@@ -591,7 +825,7 @@ async function main() {
   // as the stop (failed). A plan that may start a Chrome, easybrandkit's or
   // its own for the page's words, as it may unless it is given both --brand
   // and --words, tries the stand-ins that Chrome gets first (chrome.js): on
-  // a temp folder where they cannot run, it stops here, not as it starts one.
+  // a temp folder where they cannot be, it stops here, not as it starts one.
   //
   // A command that opens addresses, those that read a site and those that
   // fetch the film's typefaces, reads MAKERSMCP_REFUSE_ADDRESSES and this
@@ -608,19 +842,16 @@ async function main() {
     if (address && !(flags.brand && flags.words)) require("../src/chrome").standIns();
   };
   if (command === "render") {
-    if (!rest[0]) return fail("give the film.json to render");
     ready();
     await render(path.resolve(rest[0]), flags);
     return;
   }
   if (command === "frames") {
-    if (!rest[0]) return fail("give the film's MP4");
     ready();
     await frames(path.resolve(rest[0]), flags);
     return;
   }
   if (command === "check") {
-    if (!rest[0]) return fail("give the film's MP4 to check");
     ready();
     const { checkFilm } = require("../src/check");
     const r = await checkFilm(path.resolve(rest[0]), { out: flags.out, expect: flags.expect, seconds: flags.seconds, lufs: flags.lufs, cues: flags.cues, cuts: flags.cuts, allow: flags.allow });
@@ -630,18 +861,16 @@ async function main() {
     return;
   }
   if (command === "stills") {
-    if (!rest[0]) fail("give the site's address or a film.json, e.g. launch-film stills example.com --for ph,og");
-    const { makeStills, parseTargets, stillsMade } = require("../src/stills");
-    parseTargets(flags.for);
+    const { makeStills, stillsMade } = require("../src/stills");
     let r;
     if (/\.json$/i.test(rest[0])) {
       const filmFile = path.resolve(rest[0]);
-      if (!fs.existsSync(filmFile)) return fail(`${rest[0]} is not a file`);
+      if (!fs.existsSync(filmFile)) return fail(`${cut(rest[0])} is not a file`);
       ready();
       r = await makeStills(filmFile, { targets: flags.for, log: say });
     } else {
       const url = normaliseUrl(rest[0]);
-      if (!url) return fail(`"${rest[0]}" is not an address or a film.json${loopbackHint(rest[0])}`);
+      if (!url) return fail(`"${cut(rest[0])}" is not an address or a film.json${loopbackHint(rest[0])}`);
       const inputs = planArgs(flags, url, [...PLANNED, "stills", ...stillsMade(flags.for).map((name) => path.join("stills", name))]);
       ready(url);
       // The address given is the run's own: its scheme, host and port are
@@ -657,16 +886,16 @@ async function main() {
         return makeStills(filmFile, { targets: flags.for, log: say });
       });
     }
-    for (const note of r.notes) say(`note: ${shown(note)}\n`);
+    for (const note of r.notes) say(`note: ${oneLine(shown(note))}\n`);
     say(`Made ${r.files.length} ${r.files.length === 1 ? "still" : "stills"}: ${where(path.join(r.dir, "STILLS.md"))}\n`);
     return;
   }
   const isPlan = command === "plan";
-  const url = normaliseUrl(isPlan ? rest[0] : command);
+  const url = normaliseUrl(rest[0]);
   if (!url) {
-    const hint = loopbackHint(isPlan ? rest[0] : command);
-    if (isPlan) return fail(`give the site's address, e.g. launch-film plan example.com${hint}`);
-    return fail(hint ? `"${command}" is not a command or an address${hint}` : `"${command}" is not a command or an address. Run launch-film --help.`);
+    const hint = loopbackHint(rest[0]);
+    if (isPlan) return fail(`give the site's address, ${example(from, "launch-film plan example.com", '{"command": "plan", "url": "example.com"}')}${hint}`);
+    return fail(hint ? `"${cut(rest[0])}" is not a command or an address${hint}` : `"${cut(rest[0])}" is not a command or an address. ${from === "params" ? 'Give the site\'s address, for example {"url": "example.com"}.' : "Run launch-film --help."}`);
   }
   const { framesMade } = require("../src/frames");
   const made = isPlan ? [] : ["film.mp4", "film.timeline.json", "frames", ...framesMade().map((name) => path.join("frames", name))];
@@ -686,8 +915,13 @@ async function main() {
   });
 }
 
-// A run that ended well says last what it found left by runs killed
-// outright.
-main().then(() => {
-  for (const note of noticed()) say(`note: ${note}\n`);
-}, failed);
+// Run as a program; required, it gives its readers of options and the check
+// that builds them, as makersmcp's and MakersMCP-Api's tests read them. A
+// run that ended well says last what it found left by runs killed outright.
+if (require.main === module) {
+  main().then(() => {
+    for (const note of noticed()) say(`note: ${oneLine(note)}\n`);
+  }, failed);
+}
+
+module.exports = { readArgv, readObject, build, normaliseUrl, HELP };
