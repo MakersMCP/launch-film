@@ -118,6 +118,17 @@ test("cuts can be given as seconds, as frames or as a timeline", () => {
   assert.throws(() => givenCuts("soon"), /not a list of seconds or a file/);
 });
 
+// The parameters can give the cuts as a list of numbers, which are seconds
+// and never a file's name: a list written out as text could name a file of
+// cuts that is there, as "3.2,7.5" here.
+test("cuts given as a list of numbers are those seconds, also where a file is named as their text", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "3.2,7.5"), JSON.stringify([1, 2, 3]));
+  const read = (cuts) => inChild(`process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(root, "src", "frames.js"))}).givenCuts(${JSON.stringify(cuts)})))`, dir);
+  assert.deepEqual(read("3.2,7.5"), [1, 2, 3]);
+  assert.deepEqual(read([3.2, 7.5]), [3.2, 7.5]);
+});
+
 // What `code` writes to its output, read as JSON, run in a process of its
 // own that has 20 s to end and is killed outright then: a read that waits
 // on a pipe holds that process, not the one the tests run in.

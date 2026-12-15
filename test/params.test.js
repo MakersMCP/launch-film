@@ -850,3 +850,21 @@ test("SKILL.md runs launch-film only as its parameters in a file, or doctor, loo
     if (/"command"|"url"/.test(m[1]) && !/"clips"/.test(m[1])) assert.doesNotThrow(() => build(readObject(JSON.parse(m[1]))), m[1]);
   }
 });
+
+// A value check takes is refused before any program is looked at, through
+// the parameters as on the command line, where 0.3.5 looked at ffmpeg and
+// ffprobe first and refused the value only as it read the film.
+test("check refuses a size, a length, a loudness or a stretch it cannot take before it looks at ffmpeg", () => {
+  const env = { ...process.env, LAUNCH_FILM_FFMPEG: path.join(dir, "no-ffmpeg"), LAUNCH_FILM_FFPROBE: path.join(dir, "no-ffprobe") };
+  for (const [object, said] of [
+    [{ command: "check", film: "film.mp4", expect: "30s" }, '--expect "30s" should look like 1920x1080@30'],
+    [{ command: "check", film: "film.mp4", seconds: "half a minute" }, '--seconds "half a minute" should be a length like 30, or a range like 28-32'],
+    [{ command: "check", film: "film.mp4", lufs: 3 }, '--lufs "3" should be a loudness like -14'],
+    [{ command: "check", film: "film.mp4", allow: "27" }, '--allow "27" should be a stretch in seconds, like 27-30'],
+  ]) {
+    const params = runParams(object, { env });
+    assert.equal(params.stderr, `launch-film: ${said}\n`);
+    const args = ["check", "film.mp4", ...Object.entries(object).filter(([k]) => !["command", "film"].includes(k)).flatMap(([k, v]) => [`--${k}`, String(v)])];
+    assert.equal(kit(args, { env }).stderr, `launch-film: ${said}\n`);
+  }
+});
