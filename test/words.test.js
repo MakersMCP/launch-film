@@ -41,6 +41,41 @@ test("the words of a page are read from its HTML", () => {
   assert.deepEqual(w.ctas, ["Start free"]);
 });
 
+// The words.json a plan writes is one a plan given it with --words reads,
+// of at most 16 MB: a page's paragraphs have no count, so the ones past
+// that are left out, the first kept, and words of more with no paragraph
+// are refused before they are written, in the words of the bound. A plan
+// wrote a page's words whole, so a page of that much text gave a words.json
+// the --words reader of this release refused.
+test("the words a plan writes are at most 16 MB: the paragraphs past that are left out, and words larger with none are refused in the words of the bound", () => {
+  const { wordsText, WORDS_MOST } = require("../src/words");
+  const { readDoc } = require("../src/doc");
+  const words = { ...fromHtml(PAGE), paragraphs: Array.from({ length: 400000 }, (_, i) => `Paragraph ${i} of a page that goes on and on.`) };
+  const whole = JSON.stringify(words, null, 2) + "\n";
+  assert.ok(Buffer.byteLength(whole) > WORDS_MOST, `${Buffer.byteLength(whole)} bytes`);
+  const written = wordsText(words);
+  assert.ok(written.kept > 0 && written.kept < 400000 && written.of === 400000, `${written.kept} of ${written.of}`);
+  assert.equal(written.text, JSON.stringify(written.words, null, 2) + "\n");
+  assert.deepEqual(written.words, { ...words, paragraphs: words.paragraphs.slice(0, written.kept) });
+  // The most that fit: one paragraph more is past the bound.
+  assert.ok(Buffer.byteLength(written.text) <= WORDS_MOST);
+  assert.ok(Buffer.byteLength(JSON.stringify({ ...words, paragraphs: words.paragraphs.slice(0, written.kept + 1) }, null, 2) + "\n") > WORDS_MOST);
+  // A plan given it with --words reads it.
+  const file = path.join(tmp(), "words.json");
+  fs.writeFileSync(file, written.text);
+  assert.deepEqual(JSON.parse(readDoc(file, WORDS_MOST)), written.words);
+  // Paragraphs that are no text, as a --words file can give, are counted as
+  // they are written.
+  const lists = { ...words, paragraphs: Array.from({ length: 600000 }, (_, i) => [i, "a list"]) };
+  const listed = wordsText(lists);
+  assert.ok(listed.kept > 0 && listed.kept < 600000 && Buffer.byteLength(listed.text) <= WORDS_MOST, `${listed.kept}`);
+  assert.ok(Buffer.byteLength(JSON.stringify({ ...lists, paragraphs: lists.paragraphs.slice(0, listed.kept + 1) }, null, 2) + "\n") > WORDS_MOST);
+  // A page's words of a few kilobytes are written whole.
+  assert.deepEqual(wordsText(fromHtml(PAGE)), { text: JSON.stringify(fromHtml(PAGE), null, 2) + "\n", words: fromHtml(PAGE), kept: fromHtml(PAGE).paragraphs.length, of: fromHtml(PAGE).paragraphs.length });
+  const titled = { ...fromHtml(PAGE), title: "t".repeat(WORDS_MOST) };
+  assert.throws(() => wordsText(titled), { message: "launch-film takes a file here only up to 16 MB, and the words.json this plan makes is larger", code: "EFBIG" });
+});
+
 test("entities are decoded", () => {
   assert.equal(decode("a &amp; b &#39;c&#x27; &rsquo;"), "a & b 'c' \u2019");
 });

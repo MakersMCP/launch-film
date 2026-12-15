@@ -260,6 +260,29 @@ test("a plan leaves a page's address of more than 8192 characters out of film.js
   assert.deepEqual(snap(dir), before);
 });
 
+// A plan writes no words.json that a plan given it with --words refuses:
+// the paragraphs past the 16 MB that reader takes are left out, the first
+// kept, with a note. Given a words.json whose paragraphs a plan wrote out
+// on lines of their own came to more than that, a plan wrote it so, and a
+// plan given what it wrote refused it.
+test("a plan writes a words.json of at most 16 MB, leaving out the paragraphs past that with a note, and a plan given it reads it", () => {
+  const words = JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8"));
+  const many = path.join(tmp(), "words.json");
+  fs.writeFileSync(many, JSON.stringify({ ...words, paragraphs: Array.from({ length: 2000000 }, () => "ab") }));
+  assert.ok(fs.statSync(many).size < 16 * 1024 * 1024);
+  const dir = filmFolder();
+  const r = cli("plan", "https://acme-notes.example", "--out", dir, "--brand", otherKit(), "--words", many);
+  assert.equal(r.status, 0, r.stderr);
+  const written = path.join(dir, "words.json");
+  assert.ok(fs.statSync(written).size <= 16 * 1024 * 1024, `${fs.statSync(written).size} bytes`);
+  const kept = JSON.parse(fs.readFileSync(written, "utf8")).paragraphs.length;
+  assert.ok(kept > 0 && kept < 2000000, String(kept));
+  assert.ok(r.stderr.includes(`note: words.json keeps the first ${kept} of the 2000000 paragraphs, as launch-film reads a words.json only up to 16 MB: the rest are left out.\n`), r.stderr);
+  const again = cli("plan", "https://acme-notes.example", "--out", filmFolder(), "--brand", otherKit(), "--words", written);
+  assert.equal(again.status, 0, again.stderr);
+  assert.ok(!again.stderr.includes("words.json keeps"), again.stderr);
+});
+
 // easybrandkit makes no kit in a brand/ of files that are not a kit's, so a
 // plan without --brand into such a folder is refused as that before it looks
 // at any program or starts easybrandkit: here the Chrome and the ffmpeg it

@@ -14,15 +14,68 @@
 const { launch, evaluate, late: lateCall, proxyFailure, proxyNotes, updaterWhy, DROPPED, PROXY_SAID } = require("./chrome");
 const web = require("./web");
 const { said } = require("./confine");
+const { largerThan } = require("./doc");
 
 // The largest words.json a plan is given (--words), 16 MB (doc.js). A plan
 // writes one of the words it read (bin/launch-film.js, makePlan): the
 // title, description, headings, button labels and paragraphs of a page
-// (fromHtml, IN_PAGE), or a store listing's (store.js, wordsFromListing).
-// A site's are a few kilobytes, 8 KB the largest of those on the machine
-// this was written on. As a page's paragraphs are all kept, one passes the
-// bound only for a page of millions of words, as no site's page holds.
+// (fromHtml, IN_PAGE), or a store listing's (store.js, wordsFromListing),
+// or those it was given. A site's are a few kilobytes, 8 KB the largest of
+// those on the machine this was written on, but a page's paragraphs have
+// no count, so a plan keeps only as many as the bound holds and never
+// writes a words.json a later plan given it refuses (wordsText).
 const WORDS_MOST = 16 * 1024 * 1024;
+
+// The text of the words.json a plan writes, JSON with two spaces, at most
+// WORDS_MOST bytes, and the words it holds: { text, words, kept, of }. Where
+// the words come to more, only the first `kept` of their `of` paragraphs are
+// kept, the most the bound holds, so what is left out is the end of a long
+// page's text, of which a plan uses no more than its first 40 paragraphs
+// (plan.js, copyFrom), and the plan says so. Where they come to more with no
+// paragraph, as only a page or a --words file made to can, the words.json is
+// refused before it is written, in the words a --words file past the bound
+// is refused in (doc.js, largerThan).
+function wordsText(words) {
+  const textOf = (w) => JSON.stringify(w, null, 2) + "\n";
+  const paragraphs = words && typeof words === "object" && !Array.isArray(words) && Array.isArray(words.paragraphs) ? words.paragraphs : null;
+  const whole = textOf(words);
+  if (Buffer.byteLength(whole) <= WORDS_MOST) return { text: whole, words, kept: paragraphs ? paragraphs.length : 0, of: paragraphs ? paragraphs.length : 0 };
+  const refused = () => largerThan("the words.json this plan makes", WORDS_MOST);
+  if (!paragraphs) throw refused();
+  const fits = (kept) => {
+    const cut = { ...words, paragraphs: paragraphs.slice(0, kept) };
+    const text = textOf(cut);
+    return Buffer.byteLength(text) <= WORDS_MOST ? { text, words: cut, kept, of: paragraphs.length } : null;
+  };
+  // A paragraph of text takes its JSON with four spaces before it and a
+  // comma and a line break after it, and a list of them two bytes more than
+  // an empty list, the last one's comma left out, so this many fit.
+  let room = WORDS_MOST - Buffer.byteLength(textOf({ ...words, paragraphs: [] })) - 2;
+  let kept = 0;
+  while (kept < paragraphs.length) {
+    const size = Buffer.byteLength(JSON.stringify(paragraphs[kept]) ?? "null") + 6;
+    if (size > room) break;
+    room -= size;
+    kept++;
+  }
+  const counted = fits(kept);
+  if (counted) return counted;
+  // A paragraph that is no text, as a --words file can hold, takes more
+  // room than its JSON on one line: the most that fit, found by halves.
+  let found = null;
+  for (let low = -1, high = kept; high - low > 1;) {
+    const middle = (low + high) >> 1;
+    const cut = fits(middle);
+    if (cut) {
+      found = cut;
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  if (!found) throw refused();
+  return found;
+}
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "\u2019", lsquo: "\u2018", rdquo: "\u201d", ldquo: "\u201c",
   hellip: "\u2026", mdash: "\u2014", ndash: "\u2013", middot: "\u00b7", bull: "\u2022", copy: "\u00a9", reg: "\u00ae", trade: "\u2122", times: "\u00d7" };
@@ -788,4 +841,4 @@ async function readWords(url, { log = () => {}, guard = null, notes = null } = {
   return words;
 }
 
-module.exports = { readWords, fromChrome, navigate, readPage, fromHtml, decode, webPage, WORDS_MOST };
+module.exports = { readWords, fromChrome, navigate, readPage, fromHtml, decode, webPage, wordsText, WORDS_MOST };

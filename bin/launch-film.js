@@ -357,7 +357,7 @@ function planArgs(flags, url, outputs) {
 // film.json and the film it holds.
 async function makePlan(url, flags, run, inputs) {
   const { runEasybrandkit, readBrand, brandText } = require("../src/brand");
-  const { readWords, webPage } = require("../src/words");
+  const { readWords, webPage, wordsText } = require("../src/words");
   const { planFilm, ADDRESS_MOST } = require("../src/plan");
   const { filmText } = require("../src/film");
   const { isStoreUrl, appStoreId, storeBrand } = require("../src/store");
@@ -446,12 +446,16 @@ async function makePlan(url, flags, run, inputs) {
     say(`Reading the words on the page...\n`);
     words = await readWords(brand.url || url, { log: say, guard: require("../src/web").run(), notes: unreached });
   }
-  save(run.out("words.json"), JSON.stringify(words, null, 2) + "\n");
+  // words.json holds no more than a plan given it with --words reads, and
+  // the film is planned from what it holds (words.js, wordsText).
+  const written = wordsText(words);
+  words = written.words;
+  const left = written.kept < written.of ? [`words.json keeps the first ${written.kept} of the ${written.of} paragraphs, as launch-film reads a words.json only up to 16 MB: the rest are left out.`] : [];
+  save(run.out("words.json"), written.text);
   const seconds = Math.min(40, Math.max(20, Number(flags.seconds) || 30));
   const film = planFilm(brand, words, { look: flags.look, seconds, aspect: flags.aspect === "9:16" ? "9:16" : "16:9", filmDir: run.part });
   if (flags.music === false) film.music = false;
   if (flags.sfx === false) film.sfx = false;
-  const left = [];
   if (brand.url.length > ADDRESS_MOST) left.push(`film.json leaves out the page's address, which is ${brand.url.length} characters long, more than the ${ADDRESS_MOST} it keeps; render and stills do not read it.`);
   // film.json is never written larger than a render reads (film.js,
   // filmText): such a plan is refused before it is written.

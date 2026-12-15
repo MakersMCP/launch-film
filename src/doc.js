@@ -22,8 +22,8 @@ const kindOf = (stat) => (stat.isFile() ? null : stat.isDirectory() ? "a folder"
 // kit's own bound, where it reads the file first and its kit file gives it
 // that bound (readsMost): "launch-film takes a file here only up to 1 MB",
 // so a person reads one bound in both. Marked refused, with code EFBIG. A
-// plan refuses so a film.json it would write past the bound it reads one up
-// to (film.js, filmText).
+// plan refuses so a film.json or a words.json it would write past the bound
+// it reads one up to (film.js filmText, words.js wordsText).
 const largerThan = (name, most) => Object.assign(new Error(`launch-film takes a file here only up to ${most / (1024 * 1024)} MB, and ${name} is larger`), { code: "EFBIG", refused: true });
 
 // Why a file the system says `stat` of, named `name` in messages, is not
