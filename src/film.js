@@ -20,6 +20,7 @@ const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
 const confine = require("./confine");
 const { readDoc, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
+const { MUSICFIT } = require("./pins");
 
 const FPS = 25;
 // The largest film.json read, 1 MB (doc.js). makersmcp reads a film.json
@@ -35,9 +36,6 @@ const FPS = 25;
 // which the close of an app shows as its site where the kit names none, and
 // a plan does not write such a film.json (filmText).
 const FILM_MOST = 1024 * 1024;
-// The musicfit the command for a track names, at an exact release, as every
-// package a skill runs through npx is named (kit lesson 9.2).
-const MUSICFIT = "musicfit@0.2.3";
 // A crossfade between clips, starting on the cut.
 const FADE = 0.4;
 // The film's sound: -14 LUFS (LUFS), the loudness YouTube, X and most
@@ -189,54 +187,33 @@ function musicOf(value, dir, problems) {
   return { bed: true };
 }
 
-// A path as one word of a command line that an agent runs as it is, or null
-// when no quoting holds in every shell it may run it in. Bare when no shell
-// reads anything in it. For a POSIX shell, in single quotes, inside which
-// nothing is expanded or run. On Windows in double quotes, as cmd.exe takes no
-// single quotes, with / for every \, which Node takes too, since Git Bash
-// reads \\ there as one \. Inside double quotes cmd.exe, PowerShell and Git
-// Bash still expand %, $, ` and !, so a path that holds one gets null. So
-// does one with a line break or another control character in it, which
-// would break the line the command is printed on. A format character, as
-// the zero-width non-joiner of Persian spelling, breaks no line and is
-// quoted as any other (BREAKS), where a message writes it by its code point
-// (confine.js, CONTROL).
-const BREAKS = /[\p{Cc}\u2028\u2029]/u;
-function shellWord(file, platform = process.platform) {
-  if (BREAKS.test(file)) return null;
-  if (platform === "win32") {
-    const name = String(file).replace(/\\/g, "/");
-    if (/^[\w.:/-]+$/.test(name)) return name;
-    return /[%$`!"]/.test(name) ? null : `"${name}"`;
-  }
-  return /^[\w@%+=:,./-]+$/.test(file) ? file : `'${String(file).replace(/'/g, "'\\''")}'`;
+// A path as a run started in the folder this one was started in reads it:
+// after ./, or ../ where it leads out of that folder, or whole where it is
+// on another drive.
+function fromHere(file) {
+  const rel = path.relative(process.cwd(), file);
+  if (!rel) return ".";
+  return path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`) ? rel : `.${path.sep}${rel}`;
 }
 
-// A name as a message shows it, on one line (confine.js).
-const { oneLine } = confine;
-
-// The musicfit command that fits a track to the film, `seconds` long with
-// its hit at `hit`, into `folder`, as the refusal of a short track gives it:
-// `from` is the track to fit, by its path, or null when it was not found,
-// and `name` the name of that track, when known, else `of` says which track
-// the word in its place stands for. Each path is one word the
-// shell takes as it is (shellWord). In the place of a path that was not
-// found, or that no quoting holds, goes a word in angle brackets, quoted
-// the same way, so a shell that runs the command reads no quote, ; or $( )
-// in it, and no < or > as a file to read or write; what to put there is said
-// after the command. A name no quoting holds either goes in the sentence
-// alone, after the plain word <track>. A name is shown on one line, and cut
-// in the middle when it is long.
-function musicfitCommand({ from, name = "", of = "the track it was made from", folder, seconds, hit }, platform = process.platform) {
+// The run of musicfit that fits a track to the film, `seconds` long with
+// its hit at `hit`, into `folder`, as the refusal of a short track gives
+// it: musicfit's parameters as one JSON object, for the reader to write
+// into a new file of their own and run with npx -y musicfit@<release>
+// --params-once and that file alone (pins.js), so no name of a file stands
+// on a command line a shell reads, where a name with a quote, a $ or a %
+// in it acted in one shell or another (kit lessons 3.19 and 7.65). Each
+// path is given from the folder the run was started in (fromHere), and
+// JSON writes every name as it is. `from` is the track to fit, by its
+// path, or null when it was not found, and `name` the name of that track,
+// when known, else `of` says which track the word in its place stands for:
+// a word in angle brackets, whose name goes after the object.
+function musicfitRun({ from, name = "", of = "the track it was made from", folder, seconds, hit }) {
   const shown = name ? confine.said(name) : "";
-  const stand = shellWord(`<${shown || "track"}>`, platform) ? `<${shown || "track"}>` : "<track>";
-  const words = [[from, stand, shown || of], [folder, "<folder>"]].map(([file, word, which]) => {
-    const quoted = file && shellWord(file, platform);
-    if (quoted) return { text: quoted };
-    return { text: shellWord(word, platform), said: file ? `${word} being ${oneLine(file)} quoted for your shell` : `${word} being the path of ${which}` };
-  });
-  const said = words.filter((w) => w.said).map((w) => w.said);
-  return `npx ${MUSICFIT} ${words[0].text} --length ${+seconds.toFixed(3)} --hit ${+hit.toFixed(3)} --fps ${FPS} --out ${words[1].text}${said.length ? `, ${said.join(" and ")}` : ""}`;
+  const stand = `<${shown || "track"}>`;
+  const object = { track: from ? fromHere(from) : stand, length: +seconds.toFixed(3), hit: +hit.toFixed(3), fps: FPS, out: fromHere(folder) };
+  const text = `{${Object.entries(object).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")}}`;
+  return `write ${text} into a new file and run npx -y musicfit@${MUSICFIT.release} --params-once with that file from the folder this run was started in${from ? "" : `, ${stand} being the path of ${shown || of}`}`;
 }
 
 // Where a link that leads nowhere ends: the first path along it that is not
@@ -315,8 +292,8 @@ async function checkMusic(loaded) {
   const close = clips.length ? total - clips[clips.length - 1].seconds : 0;
   const outside = confine.outside(dir, music.name, "film.json");
   if (outside) {
-    return refuse(`${at} ${outside}, and LAUNCH_FILM_CONFINE allows only files in it: copy the track into that folder and give its path from there, or fit it into that folder with ` +
-      `${musicfitCommand({ from: null, of: "the track to fit", folder: path.join(dir, "music"), seconds: total, hit: close })}, then set "music" in film.json to "music/fitted.wav"`);
+    return refuse(`${at} ${outside}, and LAUNCH_FILM_CONFINE allows only files in it: copy the track into that folder and give its path from there, or fit it into that folder: ` +
+      `${musicfitRun({ from: null, of: "the track to fit", folder: path.join(dir, "music"), seconds: total, hit: close })}, then set "music" in film.json to "music/fitted.wav"`);
   }
   const instead = "give the path of a track (true plays the look's own music, false none)";
   let kind = null;
@@ -360,18 +337,18 @@ async function checkMusic(loaded) {
   // musicfit gives a length to the millisecond: half a frame short is whole.
   if (sound.seconds < total - 0.5 / FPS) {
     // In a folder of its own in the film's: the path set in film.json stays
-    // good, whatever else musicfit is asked to do next to the film. The
-    // command is written to be run as it is, from any folder
-    // (musicfitCommand).
+    // good, whatever else musicfit is asked to do next to the film. The run
+    // is musicfit's parameters, from the folder this run was started in
+    // (musicfitRun).
     const folder = path.join(dir, "music");
     const fit = earlierFit(music.track, folder, dir);
     // An earlier fit is not fitted again: musicfit refuses a track it would
     // replace, and a fit's faded end would play twice.
     const was = fit && fit.name ? confine.said(fit.name) : "";
     const again = !fit ? "" : was ? `That track is musicfit's earlier fit of ${was}, so fit ${was} again: ` : "That track is an earlier fit, so fit the track it was made from again: ";
-    const command = musicfitCommand({ from: fit ? fit.track : music.track, name: fit ? fit.name : "", folder, seconds: total, hit: close });
+    const run = musicfitRun({ from: fit ? fit.track : music.track, name: fit ? fit.name : "", folder, seconds: total, hit: close });
     return { track: null, problems: [`${at} lasts ${sound.seconds.toFixed(2)} s and the film ${total.toFixed(2)} s: give a track at least as long as the film. ${again}` +
-      `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at ${close.toFixed(2)} s: ${command}, then set "music" in film.json to "music/fitted.wav"`] };
+      `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at ${close.toFixed(2)} s: ${run}, then set "music" in film.json to "music/fitted.wav"`] };
   }
   const level = await loudnessOf(music.track, { seconds: total });
   if (!(level.integrated > -70)) return refuse(`${at} is silent over the film's ${total.toFixed(2)} s: give a track with sound in it, or false for no music`);
@@ -754,4 +731,4 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
   }
 }
 
-module.exports = { loadFilm, filmText, checkMusic, shellWord, musicfitCommand, trackNote, renderFilm, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };
+module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };

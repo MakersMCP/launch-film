@@ -9,13 +9,27 @@ const { once } = require("events");
 const { spawnSync } = require("child_process");
 const { readBrand, pickLook } = require("../src/brand");
 const { planFilm, copyFrom, markEnd, findNumber, withoutName, fit } = require("../src/plan");
-const { loadFilm, checkMusic, shellWord, musicfitCommand, trackNote } = require("../src/film");
+const { loadFilm, checkMusic, musicfitRun, trackNote } = require("../src/film");
+const { MUSICFIT } = require("../src/pins");
 const { MOODS, Bus, SR, writeWav } = require("../src/audio");
 const { available } = require("../src/ffmpeg");
 const { tmp } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
 const words = JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8"));
+
+// A path as a run started in the tests' own folder reads it, as the run of
+// musicfit a refusal gives names it (film.js, fromHere).
+const fromHere = (file) => {
+  const rel = path.relative(process.cwd(), file);
+  return path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`) ? rel : `.${path.sep}${rel}`;
+};
+// The run of musicfit a refusal gives, as it is written: musicfit's
+// parameters, and the words after the object.
+const RUN = `into a new file and run npx -y musicfit@${MUSICFIT.release} --params-once with that file from the folder this run was started in`;
+const runOf = (object, after = "") => `write {${Object.entries(object).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")}} ${RUN}${after}`;
+// The parameters of the run a refusal gives, as musicfit reads them.
+const paramsIn = (refusal) => JSON.parse(/: write (\{.*?\}) into a new file/.exec(refusal)[1]);
 
 test("brand.json is read with absolute paths and its colours sorted out", () => {
   const brand = readBrand(path.join(fixture, "brand.json"));
@@ -392,13 +406,13 @@ test("with LAUNCH_FILM_CONFINE set, a film.json or brand.json that names a file 
     const brand = `${"../".repeat(30)}${path.join(path.dirname(elsewhere), "brand.json").slice(1)}`;
     // The refusal of the track says what to do: a fit made next to the
     // film's folder, as makersmcp's fit_music makes one, is outside it.
-    const fit = `npx musicfit@0.2.3 '<track>' --length 2.5 --hit 0 --fps 25 --out ${shellWord(path.join(dir, "music"))}, <track> being the path of the track to fit`;
+    const fit = runOf({ track: "<track>", length: 2.5, hit: 0, fps: 25, out: fromHere(path.join(dir, "music")) }, ", <track> being the path of the track to fit");
     for (const music of [long, "../no-such-track.wav", "../musicfit-track/fitted.wav"]) {
       fs.writeFileSync(file, JSON.stringify({ ...film, brand, music, clips: film.clips.slice(3) }));
       const loaded = loadFilm(file);
       assert.deepEqual(loaded.problems, [`"brand" "${said(brand)}" is outside film.json's folder, ${rule}`]);
       assert.deepEqual((await checkMusic(loaded)).problems, [`"music" "${saidPath(music)}" is outside film.json's folder, ${rule}: copy the track into that folder and give its path from there, ` +
-        `or fit it into that folder with ${fit}, then set "music" in film.json to "music/fitted.wav"`]);
+        `or fit it into that folder: ${fit}, then set "music" in film.json to "music/fitted.wav"`]);
     }
     // A kit's files, by each place brand.json names one.
     const kit = path.join(dir, "brand", "brand.json");
@@ -588,14 +602,40 @@ test("with LAUNCH_FILM_CONFINE set, a list of other files behind ID3v2 tags is r
   }
 });
 
-test("a path goes into a command line as one word the shell takes as it is", () => {
-  assert.equal(shellWord("/films/acme-notes/music", "linux"), "/films/acme-notes/music");
-  assert.equal(shellWord("/films/Emin's films `touch PWNED` $HOME/music", "darwin"), "'/films/Emin'\\''s films `touch PWNED` $HOME/music'");
-  // On Windows in double quotes with /, which cmd.exe, PowerShell and Git
-  // Bash take alike, and none at all when one of them would expand a part.
-  assert.equal(shellWord("C:\\Users\\emin\\films\\music", "win32"), "C:/Users/emin/films/music");
-  assert.equal(shellWord("C:\\Users\\Emin Budak\\Emin's films\\music", "win32"), '"C:/Users/Emin Budak/Emin\'s films/music"');
-  for (const odd of ["C:\\films $HOME\\music", "C:\\films `x`\\music", "C:\\films %PATH%\\music", "C:\\films!\\music"]) assert.equal(shellWord(odd, "win32"), null, odd);
+// The run of musicfit a refusal of a short track gives is musicfit's
+// parameters as one JSON object, for the reader to write into a file and
+// run with npx -y musicfit@0.3.0 --params-once: no name stands on a command
+// line a shell reads, where 0.3.5 gave one with each name quoted for a POSIX
+// shell, or in double quotes on Windows, where PowerShell still acted on a
+// typographic quote and fish on other words (the injection audit, 3.19).
+test("the run of musicfit a short track's refusal gives is musicfit's parameters, every name in it as JSON writes it, each path from the folder the run was started in", () => {
+  const here = process.cwd();
+  for (const name of ["song.wav", "Emin's films `touch PWNED` $HOME/song.wav", "C:\\films %PATH%\\song!.wav", 'say "hi".wav', "two\nlines.wav", "\u201cquoted\u201d.wav", "\u0622\u0647\u0646\u06af\u200c\u0647\u0627.wav"]) {
+    const track = path.join(here, "films", name);
+    const want = { track: `.${path.sep}${path.join("films", name)}`, length: 29.333, hit: 24, fps: 25, out: `.${path.sep}${path.join("films", "music")}` };
+    const run = musicfitRun({ from: track, folder: path.join(here, "films", "music"), seconds: 29.3333, hit: 24 });
+    assert.equal(run, runOf(want), name);
+    assert.ok(!run.includes("\n"), run);
+    // JSON reads every name back as it is.
+    assert.deepEqual(JSON.parse(/^write (\{.*\}) into/.exec(run)[1]), want, name);
+  }
+  // A path outside the folder the run was started in, after ../.
+  assert.equal(paramsIn(`: ${musicfitRun({ from: path.join(path.dirname(here), "song.wav"), folder: here, seconds: 5, hit: 2.5 })}`).track, `..${path.sep}song.wav`);
+  // A track that was not found is a word in angle brackets, named after the
+  // object; its name, which a cues.json gives, on one line.
+  assert.equal(musicfitRun({ from: null, name: "Don't Stop; $(id)\n.mp3", folder: path.join(here, "music"), seconds: 5, hit: 2.5 }),
+    runOf({ track: "<Don't Stop; $(id)\\n.mp3>", length: 5, hit: 2.5, fps: 25, out: `.${path.sep}music` }, ", <Don't Stop; $(id)\\n.mp3> being the path of Don't Stop; $(id)\\n.mp3"));
+  assert.equal(musicfitRun({ from: null, of: "the track to fit", folder: path.join(here, "music"), seconds: 5, hit: 2.5 }),
+    runOf({ track: "<track>", length: 5, hit: 2.5, fps: 25, out: `.${path.sep}music` }, ", <track> being the path of the track to fit"));
+});
+
+// musicfit 0.3.0's members, as its build reads them: the track, the
+// length and the hit as seconds, the frame rate and the folder.
+test("the run of musicfit a refusal gives names only members musicfit 0.3.0 takes, its numbers as JSON numbers", () => {
+  const object = paramsIn(`: ${musicfitRun({ from: path.join(process.cwd(), "song.wav"), folder: path.join(process.cwd(), "music"), seconds: 29.33333, hit: 24.5 })}`);
+  assert.deepEqual(Object.keys(object), ["track", "length", "hit", "fps", "out"]);
+  for (const key of ["length", "hit", "fps"]) assert.equal(typeof object[key], "number", key);
+  assert.equal(MUSICFIT.release, "0.3.0");
 });
 
 test("a track with no sound, a silent one and one shorter than the film are refused", { skip: !available() && "ffmpeg not found" }, async () => {
@@ -609,7 +649,7 @@ test("a track with no sound, a silent one and one shorter than the film are refu
   assert.deepEqual((await checkMusic(load("brand/brand.json"))).problems, ['"music" "brand/brand.json" has no sound ffmpeg can read: give an audio file, such as a WAV, MP3, M4A or FLAC file, or a video with sound']);
   const [short] = (await checkMusic(load(wav("short.wav", 1, 0.3)))).problems;
   assert.match(short, /^"music" "short\.wav" lasts 1\.00 s and the film 5\.00 s: give a track at least as long as the film\. musicfit makes one/);
-  assert.ok(short.endsWith(`npx musicfit@0.2.3 ${shellWord(path.join(dir, "short.wav"))} --length 5 --hit 2.5 --fps 25 --out ${shellWord(path.join(dir, "music"))}, then set "music" in film.json to "music/fitted.wav"`), short);
+  assert.ok(short.endsWith(`${runOf({ track: fromHere(path.join(dir, "short.wav")), length: 5, hit: 2.5, fps: 25, out: fromHere(path.join(dir, "music")) })}, then set "music" in film.json to "music/fitted.wav"`), short);
   assert.deepEqual((await checkMusic(load(wav("silent.wav", 6, 0)))).problems, ['"music" "silent.wav" is silent over the film\'s 5.00 s: give a track with sound in it, or false for no music']);
   // A track as long as the film, give or take half a frame, is taken.
   for (const seconds of [6, 4.99]) {
@@ -622,21 +662,16 @@ test("a track with no sound, a silent one and one shorter than the film are refu
   assert.deepEqual((await checkMusic(load(path.join(dir, "tone.wav")))).problems, []);
 });
 
-test("the musicfit command a short track's refusal gives runs in a shell as it is, whatever the film's folder is named", { skip: (process.platform === "win32" || !available()) && "a POSIX shell, and ffmpeg" }, async () => {
+test("the run of musicfit a short track's refusal gives holds the film's folder as it is, whatever it is named, and no command line holds it", { skip: !available() && "ffmpeg" }, async () => {
   const { dir, load } = filmWithMusic("Emin's films `touch PWNED` $HOME");
   const bus = new Bus(1);
   for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
   writeWav(path.join(dir, "short.wav"), bus);
   const [short] = (await checkMusic(load("short.wav"))).problems;
-  const command = /: (npx musicfit@0.2.3 .*), then set "music" in film\.json to "music\/fitted\.wav"$/.exec(short);
-  assert.ok(command, short);
-  // Each word as the shell hands it to musicfit, printed in its place: the
-  // track it refused, then the length, the hit and the folder.
-  const here = tmp();
-  const r = spawnSync("sh", ["-c", command[1].replace("npx musicfit@0.2.3", "printf '%s\\n'")], { cwd: here, encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.stdout.split("\n").slice(0, -1), [path.join(dir, "short.wav"), "--length", "5", "--hit", "2.5", "--fps", "25", "--out", path.join(dir, "music")]);
-  assert.deepEqual(fs.readdirSync(here), [], "nothing in the folder's name was run");
+  assert.ok(short.endsWith(`${RUN}, then set "music" in film.json to "music/fitted.wav"`), short);
+  assert.deepEqual(paramsIn(short), { track: fromHere(path.join(dir, "short.wav")), length: 5, hit: 2.5, fps: 25, out: fromHere(path.join(dir, "music")) });
+  // The only command it names holds no name.
+  assert.deepEqual(short.match(/npx [^,]*/g), [`npx -y musicfit@${MUSICFIT.release} --params-once with that file from the folder this run was started in`]);
 });
 
 // A film that grew since its track was fitted: the track film.json names is
@@ -657,26 +692,18 @@ test("the musicfit command for a short earlier fit names the track it was fitted
   const refusal = async () => (await checkMusic(load("music/fitted.wav"))).problems[0];
   const lead = '"music" "music/fitted.wav" lasts 1.00 s and the film 5.00 s: give a track at least as long as the film. ';
   const then = 'then set "music" in film.json to "music/fitted.wav"';
-  const tail = `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at 2.50 s: npx musicfit@0.2.3`;
+  const tail = "musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at 2.50 s: ";
+  const out = fromHere(music);
   // Without a cues.json, by what it is.
-  assert.equal(await refusal(), `${lead}That track is an earlier fit, so fit the track it was made from again: ${tail} '<track>' --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ` +
-    `<track> being the path of the track it was made from, ${then}`);
+  assert.equal(await refusal(), `${lead}That track is an earlier fit, so fit the track it was made from again: ${tail}${runOf({ track: "<track>", length: 5, hit: 2.5, fps: 25, out }, ", <track> being the path of the track it was made from")}, ${then}`);
   // With musicfit's cues.json, by the track it names.
   fs.writeFileSync(path.join(music, "cues.json"), JSON.stringify({ musicfit: "0.2.1", track: "song.wav", file: "fitted.wav", fps: 25 }));
   const nameOnly = await refusal();
-  assert.equal(nameOnly, `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail} '<song.wav>' --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ` +
-    `<song.wav> being the path of song.wav, ${then}`);
-  // A shell that runs it as it is reads no < or > in it, so it makes no file.
-  const here = tmp();
-  const command = /: (npx musicfit@0.2.3 .*?), <song\.wav> being/.exec(nameOnly)[1];
-  const r = spawnSync("sh", ["-c", command.replace("npx musicfit@0.2.3", "printf '%s\\n'")], { cwd: here, encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.stdout.split("\n")[0], "<song.wav>");
-  assert.deepEqual(fs.readdirSync(here), []);
-  // Beside film.json, or beside the fit, by its whole path.
+  assert.equal(nameOnly, `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail}${runOf({ track: "<song.wav>", length: 5, hit: 2.5, fps: 25, out }, ", <song.wav> being the path of song.wav")}, ${then}`);
+  // Beside film.json, or beside the fit, by its path from here.
   for (const place of [dir, music]) {
     wav(path.join(place, "song.wav"), 8);
-    assert.equal(await refusal(), `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail} ${shellWord(path.join(place, "song.wav"))} --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ${then}`);
+    assert.equal(await refusal(), `${lead}That track is musicfit's earlier fit of song.wav, so fit song.wav again: ${tail}${runOf({ track: fromHere(path.join(place, "song.wav")), length: 5, hit: 2.5, fps: 25, out })}, ${then}`);
     fs.rmSync(path.join(place, "song.wav"));
   }
   // A fit kept elsewhere is one all the same, when its cues.json lists it.
@@ -684,10 +711,12 @@ test("the musicfit command for a short earlier fit names the track it was fitted
   fs.mkdirSync(kept);
   fs.renameSync(path.join(music, "fitted.wav"), path.join(kept, "fitted.wav"));
   fs.renameSync(path.join(music, "cues.json"), path.join(kept, "cues.json"));
-  assert.match((await checkMusic(load("fits/fitted.wav"))).problems[0], /That track is musicfit's earlier fit of song\.wav, so fit song\.wav again: .* '<song\.wav>' --length 5/);
+  assert.equal(paramsIn((await checkMusic(load("fits/fitted.wav"))).problems[0]).track, "<song.wav>");
   // A track of the user's in the music folder is fitted as it is.
   wav(path.join(music, "mine.wav"), 1);
-  assert.match((await checkMusic(load("music/mine.wav"))).problems[0], new RegExp(`5\\.00 s: give a track at least as long as the film\\. musicfit makes one .*: npx musicfit@0.2.3 ${shellWord(path.join(music, "mine.wav")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} --length 5`));
+  const mine = (await checkMusic(load("music/mine.wav"))).problems[0];
+  assert.match(mine, /5\.00 s: give a track at least as long as the film\. musicfit makes one /);
+  assert.equal(paramsIn(mine).track, fromHere(path.join(music, "mine.wav")));
 });
 
 // The cues.json beside a track is read only as a file of at most 16 MB, the
@@ -703,8 +732,8 @@ test("a cues.json beside an earlier fit that is larger than 16 MB, a pipe or a l
   writeWav(path.join(music, "fitted.wav"), bus);
   // As it is told without a cues.json, by its name in the music folder.
   const passed = '"music" "music/fitted.wav" lasts 1.00 s and the film 5.00 s: give a track at least as long as the film. That track is an earlier fit, so fit the track it was made from again: ' +
-    `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at 2.50 s: npx musicfit@0.2.3 '<track>' --length 5 --hit 2.5 --fps 25 --out ${shellWord(music)}, ` +
-    '<track> being the path of the track it was made from, then set "music" in film.json to "music/fitted.wav"';
+    `musicfit makes one exactly that long with its hit on the beat you choose, such as the last clip at 2.50 s: ${runOf({ track: "<track>", length: 5, hit: 2.5, fps: 25, out: fromHere(music) }, ", <track> being the path of the track it was made from")}, ` +
+    'then set "music" in film.json to "music/fitted.wav"';
   const cues = path.join(music, "cues.json");
   // musicfit's, naming the track it was made from, one byte past the bound.
   fs.writeFileSync(cues, JSON.stringify({ musicfit: "0.2.3", track: "song.wav", file: "fitted.wav", fps: 25 }).padEnd(16 * MB + 1));
@@ -721,18 +750,16 @@ test("a cues.json beside an earlier fit that is larger than 16 MB, a pipe or a l
 
 // A track's name in cues.json is anyone's: an apostrophe in a song's title
 // broke the command a shell runs as it is, and a ; or a $( ) in it ran a
-// command of its own there. In place of a track not to be found, the
-// command has a word quoted as a path is, and nothing in it is run.
-test("the musicfit command for an earlier fit whose track is not found runs in a shell as it is, whatever that track is named", { skip: (process.platform === "win32" || !available()) && "a POSIX shell, and ffmpeg" }, async () => {
+// command of its own there. The run is musicfit's parameters, and in place
+// of a track not to be found it has a word in angle brackets with the name
+// on one line, which no shell reads.
+test("the run of musicfit for an earlier fit whose track is not found names it on one line, in parameters a shell never reads", { skip: !available() && "ffmpeg" }, async () => {
   const { dir, load } = filmWithMusic();
   const music = path.join(dir, "music");
   fs.mkdirSync(music);
   const bus = new Bus(1);
   for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
   writeWav(path.join(music, "fitted.wav"), bus);
-  // An npx that prints what it was given, a word a line, and runs nothing.
-  const bin = tmp();
-  fs.writeFileSync(path.join(bin, "npx"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", { mode: 0o755 });
   for (const name of ["Don't Stop Me Now.mp3", "Don't Stop; touch PWNED; It's Over $(touch PWNED2) `touch PWNED3`.mp3", "two\nlines.mp3"]) {
     fs.writeFileSync(path.join(music, "cues.json"), JSON.stringify({ musicfit: "0.2.1", track: name, file: "fitted.wav", fps: 25 }));
     const [refusal] = (await checkMusic(load("music/fitted.wav"))).problems;
@@ -740,30 +767,9 @@ test("the musicfit command for an earlier fit whose track is not found runs in a
     assert.ok(!refusal.includes("\n"), refusal);
     const shown = name.replace("\n", "\\n");
     assert.ok(refusal.includes(`That track is musicfit's earlier fit of ${shown}, so fit ${shown} again: `), refusal);
-    // The folder as one shell word, quoted where its path holds a space.
-    const command = /: (npx musicfit@0.2.3 .* --out (?:'[^']*'|\\'|[^\s'\\])+), /.exec(refusal);
-    assert.ok(command, refusal);
-    const here = tmp();
-    const r = spawnSync("sh", ["-c", command[1]], { cwd: here, encoding: "utf8", env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.stdout.split("\n").slice(0, -1), ["musicfit@0.2.3", `<${shown}>`, "--length", "5", "--hit", "2.5", "--fps", "25", "--out", music], name);
-    assert.deepEqual(fs.readdirSync(here), [], `something in ${JSON.stringify(name)} was run`);
+    assert.deepEqual(paramsIn(refusal), { track: `<${shown}>`, length: 5, hit: 2.5, fps: 25, out: fromHere(music) }, name);
+    assert.ok(refusal.includes(`, <${shown}> being the path of ${shown}, then set "music"`), refusal);
   }
-});
-
-// On Windows no quoting holds a %, $, ` or ! in every shell, nor a ", so a
-// track's name with one goes after the command alone, behind a plain word.
-test("on Windows a track's name that no quoting holds is named after the command, behind a plain <track>", () => {
-  const folder = "C:\\Users\\emin\\films\\music";
-  assert.equal(musicfitCommand({ from: null, name: "Don't Stop.mp3", folder, seconds: 5, hit: 2.5 }, "win32"),
-    "npx musicfit@0.2.3 \"<Don't Stop.mp3>\" --length 5 --hit 2.5 --fps 25 --out C:/Users/emin/films/music, <Don't Stop.mp3> being the path of Don't Stop.mp3");
-  for (const name of ["100% mix.mp3", "$(x).mp3", "say \"hi\".mp3", "wow!.mp3", "a `b`.mp3"]) {
-    assert.equal(musicfitCommand({ from: null, name, folder, seconds: 5, hit: 2.5 }, "win32"),
-      `npx musicfit@0.2.3 "<track>" --length 5 --hit 2.5 --fps 25 --out C:/Users/emin/films/music, <track> being the path of ${name}`, name);
-  }
-  // A path with a line break in it is named after the command too, escaped.
-  assert.equal(musicfitCommand({ from: "/films/two\nlines.wav", folder: "/films/music", seconds: 5, hit: 2.5 }, "linux"),
-    "npx musicfit@0.2.3 '<track>' --length 5 --hit 2.5 --fps 25 --out /films/music, <track> being /films/two\\nlines.wav quoted for your shell");
 });
 
 // With LAUNCH_FILM_CONFINE set, film.json may name only files in its own
@@ -784,19 +790,19 @@ test("with LAUNCH_FILM_CONFINE set, the command for an earlier fit names no trac
   wav(elsewhere, 8);
   const commandFor = async (track) => {
     fs.writeFileSync(path.join(music, "cues.json"), JSON.stringify({ musicfit: "0.2.1", track, file: "fitted.wav", fps: 25 }));
-    return /: npx musicfit@0.2.3 ((?:'[^']*'|\\'|[^\s'\\])+) --length/.exec((await checkMusic(load("music/fitted.wav"))).problems[0])[1];
+    return paramsIn((await checkMusic(load("music/fitted.wav"))).problems[0]).track;
   };
   const climbs = path.relative(music, elsewhere);
   const saved = process.env.LAUNCH_FILM_CONFINE;
   try {
     delete process.env.LAUNCH_FILM_CONFINE;
-    assert.equal(await commandFor(elsewhere), shellWord(elsewhere));
-    assert.equal(await commandFor(climbs), shellWord(elsewhere));
+    assert.equal(await commandFor(elsewhere), fromHere(elsewhere));
+    assert.equal(await commandFor(climbs), fromHere(elsewhere));
     process.env.LAUNCH_FILM_CONFINE = "1";
-    for (const track of [elsewhere, climbs, path.join(path.dirname(elsewhere), "nothing-there.wav")]) assert.equal(await commandFor(track), `'<${path.basename(track)}>'`, track);
+    for (const track of [elsewhere, climbs, path.join(path.dirname(elsewhere), "nothing-there.wav")]) assert.equal(await commandFor(track), `<${path.basename(track)}>`, track);
     // One in film.json's folder is named by its path as before.
     wav(path.join(dir, "song.wav"), 8);
-    assert.equal(await commandFor("song.wav"), shellWord(path.join(dir, "song.wav")));
+    assert.equal(await commandFor("song.wav"), fromHere(path.join(dir, "song.wav")));
   } finally {
     if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
     else process.env.LAUNCH_FILM_CONFINE = saved;
@@ -876,20 +882,15 @@ test("a kit's names and notes are said with each bidi control, zero-width charac
 });
 
 // The zero-width non-joiner of Persian spelling, as in a track named
-// آهنگ‌ها ("songs"), breaks no line: the command names the track as it is,
-// quoted for the shell, where a message writes the character by its code
-// point.
-test("the musicfit command for a short track whose name holds a zero-width non-joiner names the track as it is, and runs as printed", { skip: (process.platform === "win32" || !available()) && "a POSIX shell, and ffmpeg" }, async () => {
+// "songs" in Persian, breaks no line: the run names the track as it is,
+// where a message writes the character by its code point.
+test("the run of musicfit for a short track whose name holds a zero-width non-joiner names the track as it is", { skip: !available() && "ffmpeg" }, async () => {
   const { dir, load } = filmWithMusic();
-  const name = "آهنگ‌ها.wav";
+  const name = "\u0622\u0647\u0646\u06af\u200c\u0647\u0627.wav";
   const bus = new Bus(1);
   for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
   writeWav(path.join(dir, name), bus);
   const [short] = (await checkMusic(load(name))).problems;
-  assert.ok(short.startsWith('"music" "آهنگ\\u200cها.wav" lasts 1.00 s'), short);
-  const command = /: (npx musicfit@0.2.3 .*), then set "music" in film\.json to "music\/fitted\.wav"$/.exec(short);
-  assert.ok(command && !command[1].includes("<track>"), short);
-  const r = spawnSync("sh", ["-c", command[1].replace("npx musicfit@0.2.3", "printf '%s\\n'")], { cwd: tmp(), encoding: "utf8" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.split("\n")[0], path.join(dir, name));
+  assert.ok(short.startsWith('"music" "\u0622\u0647\u0646\u06af\\u200c\u0647\u0627.wav" lasts 1.00 s'), short);
+  assert.equal(paramsIn(short).track, fromHere(path.join(dir, name)));
 });
