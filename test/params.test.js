@@ -736,6 +736,11 @@ test("-- ends the options on the command line: every word after it is what the c
   assert.throws(() => build(readArgv(["render", "f.json", "--no-keep"])), { message: /^--no-keep is not an option of launch-film render/ });
   assert.throws(() => build(readArgv(["plan", "acme.com", "--no-look", "pop"])), { message: /^--no-look is not an option of launch-film plan/ });
   assert.deepEqual(build(readArgv(["plan", "acme.com", "--no-music", "--no-sfx"])).flags, { music: false, sfx: false });
+  // Those two are switches, read as --keep and --verbose are: a value given
+  // with = is refused as a switch's value, where any --no- word once negated
+  // a name and so refused this one as a word no option has.
+  assert.throws(() => build(readArgv(["plan", "acme.com", "--no-music=1"])), { message: /^--no-music takes no value: give it alone, or leave it out/ });
+  assert.throws(() => build(readArgv(["acme.com", "--no-sfx=yes"])), { message: /^--no-sfx takes no value: give it alone, or leave it out/ });
 });
 
 // The hostile set of I8 (the injection plan), in every member.
