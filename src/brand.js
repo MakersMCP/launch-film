@@ -112,7 +112,26 @@ function easybrandkitCommands(given = "") {
 // command line, as easybrandkit answers it with its release alone. One
 // that does not answer so, as an easybrandkit that cannot start, is told of
 // as giving none.
-function tooOld([cmd, ...pre]) {
+//
+// Each command is asked once in a run, its answer kept with the file it
+// runs as it was then: a plan asks it as the run begins, where an older one
+// is refused before any work, and takes the answer kept as it starts it
+// (launch-film's verify found it asked twice in every plan). A file written
+// again since is asked again.
+const ASKED = new Map();
+function tooOld(command) {
+  let stamp = "";
+  try {
+    const s = fs.statSync(command[command.length - 1], { bigint: true });
+    stamp = `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+  } catch {
+    // Asked by its name alone.
+  }
+  const key = `${JSON.stringify(command)}\u0000${stamp}`;
+  if (!ASKED.has(key)) ASKED.set(key, versionProblem(command));
+  return ASKED.get(key);
+}
+function versionProblem([cmd, ...pre]) {
   const { ASK } = require("./programs");
   const r = spawnSync(cmd, [...pre, "--version"], { encoding: "utf8", timeout: ASK, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   const said = String(r.stdout || "").trim();

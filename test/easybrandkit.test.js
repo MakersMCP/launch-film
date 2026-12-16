@@ -497,6 +497,32 @@ const out = JSON.parse(text).out; fs.mkdirSync(out, { recursive: true }); fs.wri
   assert.deepEqual(JSON.parse(fs.readFileSync(saw, "utf8")), { argv: ["--params", "-"], text: `${JSON.stringify({ url: "https://acme-notes.example/", out: path.join(dir, "given") })}\n` });
 });
 
+// launch-film's verify: a plan asked the easybrandkit it runs its version
+// twice, as the run began and again as it started it. It asks once, the one
+// named and one on PATH alike.
+test("a plan asks the easybrandkit it runs its version once, the one a path names and one on PATH alike", { skip: (process.platform === "win32" && "the one on PATH is a script with a #! line") || noChromeHere }, () => {
+  const dir = tmp();
+  const asked = path.join(dir, "asked.log");
+  const kit = path.join(__dirname, "fixtures", "acme");
+  const script = `const fs = require("fs");
+if (process.argv.includes("--version")) { fs.appendFileSync(${JSON.stringify(asked)}, "--version\\n"); process.stdout.write("0.5.0\\n"); process.exit(0); }
+const params = JSON.parse(fs.readFileSync(0, "utf8"));
+fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`;
+  const named = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(named, script);
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "easybrandkit"), `#!${process.execPath}\n${script}`, { mode: 0o755 });
+  const plan = (out, extra, env = {}) => spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "http://127.0.0.1:9/", "--words", path.join(kit, "words.json"), "--out", path.join(dir, out), ...extra],
+    { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...process.env, MAKERSMCP_REFUSE_ADDRESSES: "", ...env } });
+  for (const [out, extra, env] of [["named", ["--easybrandkit", named]], ["variable", [], { LAUNCH_FILM_EASYBRANDKIT: named }], ["on-path", [], { PATH: `${bin}${path.delimiter}${process.env.PATH}`, LAUNCH_FILM_EASYBRANDKIT: "" }]]) {
+    fs.rmSync(asked, { force: true });
+    const r = plan(out, extra, env);
+    assert.equal(r.status, 0, `${out}: ${r.stderr}`);
+    assert.equal(fs.readFileSync(asked, "utf8"), "--version\n", out);
+  }
+});
+
 test("an easybrandkit that writes brand.json resolves its path", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");

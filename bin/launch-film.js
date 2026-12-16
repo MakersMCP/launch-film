@@ -879,8 +879,8 @@ async function main() {
     if (address && !(flags.brand && flags.words)) require("../src/chrome").standIns();
     // A plan given no kit runs easybrandkit: one named that is too old to
     // take its options as one JSON object is refused here, before any work
-    // (brand.js easybrandkitCommands), and is asked its version again as it
-    // starts, as a run takes no command it looked at long before.
+    // (brand.js easybrandkitCommands), each asked its version once in the
+    // run, its answer kept for when it starts.
     if (address && !flags.brand) require("../src/brand").easybrandkitCommands(flags.easybrandkit);
   };
   if (command === "render") {
