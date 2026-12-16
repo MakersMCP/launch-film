@@ -16,11 +16,31 @@
 // ffmpeg 4.4 that cannot write the whole of a picture, as on a full disk,
 // leaves it cut short and still exits with 0, so every picture written is
 // read back to its end (writePicture).
+//
+// ffmpeg 4.4 to 7 hold the path of a picture the image2 muxer writes in
+// 1024 bytes, and 4.4 to 8 the path of one the image2 demuxer reads, and
+// cut a longer one there. Measured with a still written with -update 1, as
+// launch-film writes one: 4.4.2 wrote a still meant for a path of 1033
+// bytes to its first 1023 bytes, another name in the same folder, and one
+// meant for a path of 1050 bytes, cut inside a folder's name, into the
+// folder above as a file of that cut name, each ending with 0, and one
+// meant for a path of 1024 bytes over the picture whose whole path was its
+// first 1023; 4.4.2 and 8.0.1 could not open a picture that image2 read by
+// a path of 1110 bytes, and would have read another file had one been at
+// the cut path. 8.0.1 writes such a picture whole, and 9.0.2 keeps every
+// path. No version cut the path of a video or a sound it wrote or read, of
+// 1109 and 1110 bytes, or of a picture another demuxer reads by its kind
+// (pictureInput), as each opens it through ffmpeg's own reader of files.
+// So such a picture whose whole path is longer than PICTURE_PATH_MOST is
+// handed to ffmpeg by its name alone, ./<name>, with ffmpeg started in its
+// folder (forFfmpeg): the same file, written or read, whatever the version,
+// where a refusal of a longer path before any work would have ended runs
+// that 8.0.1 and 9.0.2 make well. A shorter path is handed whole, as before.
 
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { track, full } = require("./out");
+const { track, full, reason } = require("./out");
 const { short } = require("./programs");
 // A file's name as a message says it: on one line, and cut when long, as a
 // film.json or brand.json can name anything (confine.js).
@@ -37,6 +57,85 @@ function available() {
 }
 
 const PICTURE = /\.(png|jpe?g|webp|bmp|tiff?)$/i;
+
+// The longest whole path of a picture that image2 writes or reads which
+// ffmpeg is handed as it is (see above).
+const PICTURE_PATH_MOST = 1023;
+
+// The arguments ffmpeg or ffprobe is given for `args`, the folder it starts
+// in, what it said with each name it was given alone written back as that
+// file's whole path (said), and done(), once it has ended. ffmpeg starts in
+// `cwd` where one is given, a folder its filters write their notes in by
+// name. The picture a command writes, after -update 1 (picture), and the
+// one image2 reads, after -f image2 and -i (input, pictureInput), are each
+// named whole where their path takes at most PICTURE_PATH_MOST bytes, and
+// else by their name alone, ./<name>, ffmpeg started in their folder;
+// every other file a command names, a video, a sound or a picture read by
+// its kind, it names by a whole path, which the folder it starts in does
+// not change. A command writes one picture at most, and is then given no
+// folder to start in, and reads one at most through image2: the one
+// written sets the folder first, and one read through image2 from another
+// folder, as a picture of the user's read in the work folder of a render,
+// is copied first into the folder ffmpeg starts in, under a name of the
+// run's own, .launch-film-read-<pid>-<n> and its extension, which image2
+// picks its decoder by. The copy goes once the command has ended, and with
+// the run's folder, which it is in, should the run be stopped first.
+let reads = 0;
+function forFfmpeg(args, cwd = null) {
+  const list = [...args];
+  let at = cwd;
+  const named = [];
+  const copies = [];
+  const shorten = (i) => {
+    const file = path.resolve(list[i]);
+    const folder = path.dirname(file);
+    // A picture in a folder that is not there is named whole, as before:
+    // no folder to start in, and none to write or read it in.
+    if (Buffer.byteLength(file) <= PICTURE_PATH_MOST || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
+    if (at === null) at = folder;
+    let name = path.basename(file);
+    if (at !== folder) {
+      name = `.launch-film-read-${process.pid}-${++reads}${path.extname(file)}`;
+      try {
+        fs.copyFileSync(file, path.join(at, name));
+      } catch (err) {
+        throw new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
+      }
+      copies.push(path.join(at, name));
+    }
+    list[i] = `./${name}`;
+    named.push([list[i], file]);
+  };
+  // -update 1 <file> (picture), and -f image2 ... -i <file> (image2).
+  const update = list.lastIndexOf("-update");
+  if (update >= 0) shorten(update + 2);
+  const image2 = list.findIndex((arg, i) => arg === "image2" && list[i - 1] === "-f");
+  if (image2 >= 0) shorten(list.indexOf("-i", image2) + 1);
+  return {
+    args: list,
+    cwd: at,
+    said: (text) => named.reduce((all, [alone, whole]) => all.split(alone).join(whole), String(text)),
+    done: () => {
+      for (const copy of copies) fs.rmSync(copy, { force: true });
+    },
+  };
+}
+
+// spawnSync of ffmpeg or ffprobe (`program`) with `args`, as forFfmpeg
+// names its pictures, its words on stderr with each name given alone
+// written back whole.
+function runSync(program, args, options = {}) {
+  const p = forFfmpeg(args, options.cwd || null);
+  try {
+    const exe = p.cwd && /[\\/]/.test(program) ? path.resolve(program) : program;
+    const r = spawnSync(exe, p.args, { ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
+    if (typeof r.stderr === "string") r.stderr = p.said(r.stderr);
+    else if (Buffer.isBuffer(r.stderr)) r.stderr = Buffer.from(p.said(r.stderr.toString("utf8")));
+    return r;
+  } finally {
+    p.done();
+  }
+}
 
 // The arguments that open `file` as an input (see above).
 function input(file) {
@@ -191,9 +290,20 @@ function stoppedSync(r, name, what) {
 // ended launch-film with Node's stack trace.
 function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null } = {}) {
   return new Promise((resolve) => {
-    const program = cwd && /[\\/]/.test(FFMPEG) ? path.resolve(FFMPEG) : FFMPEG;
-    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], ...(cwd ? { cwd } : {}) }));
-    child.on("error", (err) => resolve({ code: -1, signal: null, stderr: err.message, short: short(err, "ffmpeg") }));
+    // Its pictures named as forFfmpeg names them; a copy it could not make
+    // fails the command as ffmpeg's own failure would.
+    let p;
+    try {
+      p = forFfmpeg(args, cwd);
+    } catch (err) {
+      return resolve({ code: -1, signal: null, stderr: err.message });
+    }
+    const program = p.cwd && /[\\/]/.test(FFMPEG) ? path.resolve(FFMPEG) : FFMPEG;
+    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], ...(p.cwd ? { cwd: p.cwd } : {}) }));
+    child.on("error", (err) => {
+      p.done();
+      resolve({ code: -1, signal: null, stderr: err.message, short: short(err, "ffmpeg") });
+    });
     if (!child.stderr) return;
     let stderr = "";
     child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-6000)));
@@ -208,7 +318,8 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
     }
     child.on("close", (code, signal) => {
       if (timer) clearTimeout(timer);
-      resolve({ code, signal, stderr: late ? `${stderr}\nit took longer than ${Math.round(timeout / 1000)} s` : stderr });
+      p.done();
+      resolve({ code, signal, stderr: p.said(late ? `${stderr}\nit took longer than ${Math.round(timeout / 1000)} s` : stderr) });
     });
     if (input) {
       child.stdin.on("error", () => {});
@@ -243,7 +354,7 @@ function clock(text) {
 // Where the picture of a file ends by its packets: the end of the latest, in
 // the stream's own time, or 0 when its packets have no times.
 function lastPacket(file, opened = input(file)) {
-  const r = spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
+  const r = runSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -265,7 +376,7 @@ function lastPacket(file, opened = input(file)) {
 // it is (pictureInput).
 function probe(file, { picture = false } = {}) {
   const opened = picture ? pictureInput(file) : input(file);
-  const r = spawnSync(FFPROBE, ["-v", "error", "-show_entries",
+  const r = runSync(FFPROBE, ["-v", "error", "-show_entries",
     "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
@@ -315,7 +426,7 @@ function probe(file, { picture = false } = {}) {
 // mono file plays on both sides. The length is the decoded one: a file's
 // header can be wrong about it (a VBR MP3 without a Xing header).
 function readSound(file, { seconds }) {
-  const r = spawnSync(FFMPEG, ["-v", "error", ...input(file), "-vn", "-t", seconds.toFixed(3), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"],
+  const r = runSync(FFMPEG, ["-v", "error", ...input(file), "-vn", "-t", seconds.toFixed(3), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"],
     { maxBuffer: Math.ceil(seconds * 48000) * 8 + (1 << 20), timeout: 120_000 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -409,7 +520,7 @@ function readPixels(file, max = 0) {
   const k = max ? Math.min(1, max / Math.max(info.width, info.height)) : 1;
   const width = Math.max(1, Math.round(info.width * k));
   const height = Math.max(1, Math.round(info.height * k));
-  const r = spawnSync(FFMPEG, ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
+  const r = runSync(FFMPEG, ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
     { timeout: 30_000, maxBuffer: width * height * 4 + 1024 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -468,4 +579,4 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   };
 }
 
-module.exports = { FFMPEG, FFPROBE, available, input, pictureInput, picture, whole, writePicture, why, stoppedSync, run, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+module.exports = { FFMPEG, FFPROBE, available, input, pictureInput, picture, whole, writePicture, why, stoppedSync, run, runSync, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };

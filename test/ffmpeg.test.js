@@ -119,3 +119,79 @@ test("a picture cut short is told from a whole one", { skip }, async () => {
   }
   assert.ok(!whole(path.join(dir, "missing.png")));
 });
+
+// ffmpeg 4.4 to 7 cut the path of a picture image2 writes, and 4.4 to 8 of
+// one image2 reads, past 1023 bytes: 4.4.2 wrote a still meant for a path of
+// 1033 bytes to another name in its folder, and one meant for a path of 1050
+// bytes into the folder above, both with exit 0, and 4.4.2 and 8.0.1 could
+// not open a TGA, which image2 reads, at a path of 1110 bytes (src/ffmpeg.js).
+// A picture whose path is longer than 1023 bytes is handed to ffmpeg by its
+// name alone from its folder, and a TGA read in a command that writes into
+// another folder is copied there first. The recorders stand in for ffmpeg and
+// ffprobe as each run goes, and note the longest word it was given.
+const noShell = process.platform === "win32" ? "the recorders are shell scripts" : skip;
+test("a picture whose path is longer than 1023 bytes, which ffmpeg 4.4 to 8 cut, is written and read as that same file, by its name alone from its folder, and no such path is handed to ffmpeg or ffprobe", { skip: noShell }, () => {
+  const base = tmp();
+  const deep = (from, bytes) => {
+    let at = from;
+    while (Buffer.byteLength(at) < bytes) {
+      const left = bytes - Buffer.byteLength(at) - 1;
+      at = path.join(at, "d".repeat(left > 250 ? 200 : left));
+    }
+    fs.mkdirSync(at, { recursive: true });
+    return at;
+  };
+  const a = deep(path.join(base, "a"), 1100);
+  const b = deep(path.join(base, "b"), 1100);
+  // At the bound: a picture of 1023 bytes is handed whole, one of 1024 not.
+  const c = deep(path.join(base, "c"), 1017);
+  const at = path.join(c, "s.png");
+  const past = path.join(c, "s2.png");
+  assert.deepEqual([Buffer.byteLength(at), Buffer.byteLength(past)], [1023, 1024]);
+  const tools = tmp();
+  const log = path.join(tools, "longest.log");
+  const recorder = (name, real) => {
+    const file = path.join(tools, name);
+    fs.writeFileSync(file, `#!/bin/sh\nn=0\nfor w; do [ \${#w} -gt $n ] && n=\${#w}; done\necho "${name} $n" >> '${log}'\nexec '${real.replace(/'/g, "'\\''")}' "$@"\n`, { mode: 0o755 });
+    return file;
+  };
+  const env = { ...process.env, LAUNCH_FILM_FFMPEG: recorder("ffmpeg", process.env.LAUNCH_FILM_FFMPEG || "ffmpeg"), LAUNCH_FILM_FFPROBE: recorder("ffprobe", process.env.LAUNCH_FILM_FFPROBE || "ffprobe") };
+  const still = path.join(a, "still.png");
+  const tga = path.join(a, "shot.tga");
+  const copy = path.join(b, "from-tga.png");
+  const missing = path.join(a, "missing.tga");
+  // A picture in a folder that is not there is named whole: ffmpeg is
+  // started, and says it cannot open it, where a start in that folder
+  // would have failed as if ffmpeg could not be started at all.
+  const nowhere = path.join(a, "gone", "missing.tga");
+  const steps = `const f = require(${JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"))});
+(async () => {
+  for (const file of [${JSON.stringify(still)}, ${JSON.stringify(at)}, ${JSON.stringify(past)}]) await f.writePng(file, { data: Buffer.alloc(16 * 16 * 4, 200), width: 16, height: 16 });
+  await f.mustRun(["-f", "lavfi", "-i", "color=c=red:s=32x16", "-frames:v", "1", "-update", "1", ${JSON.stringify(tga)}], "a TGA");
+  const px = f.readPixels(${JSON.stringify(tga)}, 8);
+  const info = f.probe(${JSON.stringify(tga)}, { picture: true });
+  await f.writePicture([...f.pictureInput(${JSON.stringify(tga)}), "-frames:v", "1"], ${JSON.stringify(copy)}, "copying");
+  const said = (await f.run(["-f", "image2", "-pattern_type", "none", "-i", ${JSON.stringify(missing)}, "-f", "null", "-"])).stderr;
+  const gone = await f.run(["-f", "image2", "-pattern_type", "none", "-i", ${JSON.stringify(nowhere)}, "-f", "null", "-"]);
+  process.stdout.write(JSON.stringify({ read: [px.width, px.height], size: [info.width, info.height], said, gone: gone.code }));
+})().catch((err) => { process.stderr.write(err.message); process.exit(1); });`;
+  const r = require("child_process").spawnSync(process.execPath, ["-e", steps], { encoding: "utf8", env, timeout: 120_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const done = JSON.parse(r.stdout);
+  assert.deepEqual([done.read, done.size], [[8, 4], [32, 16]]);
+  // ffmpeg's words name a picture it could not open by its whole path.
+  assert.ok(done.said.includes(missing) && !done.said.includes("./missing.tga"), done.said);
+  assert.ok(done.gone > 0, `ffmpeg ended with ${done.gone}`);
+  // The pictures are where they were meant to be, whole, and nothing else
+  // is anywhere: no cut name, and no copy left.
+  assert.ok(whole(still) && whole(copy) && whole(at) && whole(past));
+  const files = fs.readdirSync(base, { recursive: true }).map((name) => path.join(base, name)).filter((file) => fs.statSync(file).isFile()).sort();
+  assert.deepEqual(files, [still, tga, copy, at, past].sort());
+  // No word ffmpeg or ffprobe was given took more than 1023 bytes, but the
+  // whole path of the picture in the folder that is not there, last.
+  const longest = fs.readFileSync(log, "utf8").trim().split("\n").map((line) => line.split(" "));
+  assert.ok(longest.length >= 9, longest.join("; "));
+  assert.ok(longest.some(([, n]) => n === "1023"), "the picture of 1023 bytes was handed whole");
+  assert.deepEqual(longest.pop(), ["ffmpeg", String(Buffer.byteLength(nowhere))]);
+  for (const [program, n] of longest) assert.ok(Number(n) <= 1023, `${program} was given a word of ${n} bytes`);
+});
