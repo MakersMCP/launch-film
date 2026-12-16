@@ -17,7 +17,7 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain } = require("../src/out");
+const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, partName } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine } = require("../src/confine");
@@ -185,10 +185,13 @@ const MEMBERS = new Map([["command", "command"], ...Object.keys(READS).map((name
 // The bounds a value is held to before anything reads it, as the command
 // line gave a word 128 KiB at most and the parameters can hold 64 MiB: no
 // path is longer than PATH_MOST bytes, the address launch-film reads is
-// ADDRESS_MOST at most, as a plan keeps a page's address (src/plan.js), and
-// a word to look for icons by WORD_MOST characters, longer than any icon's
-// name; a list of targets or stretches is LIST_MOST bytes at most, and cuts
-// given as seconds no more than a file of them holds (src/frames.js).
+// ADDRESS_MOST at most, as a plan keeps a page's address (src/plan.js),
+// both as given and as launch-film hands it to easybrandkit, which holds
+// the address it is handed and the folder it writes in to the same bounds
+// (build), and a word to look for icons by WORD_MOST characters, longer
+// than any icon's name; a list of targets or stretches is LIST_MOST bytes
+// at most, and cuts given as seconds no more than a file of them holds
+// (src/frames.js).
 const PATH_MOST = 4096;
 const ADDRESS_MOST = 8192;
 const WORD_MOST = 100;
@@ -418,7 +421,42 @@ function build(r) {
   // refused here with the rest, in the words it was refused in as the run
   // began, so a --params-once file is left as it was for it too (the lead's
   // fix 1b of 2026-12-16), where it had been removed first.
-  if ((command === "make" || command === "plan" || takes === "stills") && !normaliseUrl(rest[0])) throw new ArgumentError(noAddress(command, rest[0], r.from));
+  if (command === "make" || command === "plan" || takes === "stills") {
+    const address = normaliseUrl(rest[0]);
+    if (!address) throw new ArgumentError(noAddress(command, rest[0], r.from));
+    // That address is the one launch-film reads and hands easybrandkit, and
+    // easybrandkit's named-by for the site an App Store listing names
+    // (src/store.js): the address given written in full, with https://
+    // where it has no scheme, and each character a web address does not
+    // hold as it is, as a letter outside ASCII or a space, percent-encoded,
+    // three bytes for each of its bytes. easybrandkit 0.5.0 holds the
+    // address and the named-by it is handed to ADDRESS_MOST bytes and
+    // refuses a longer one with exit 2, so one given within the bound and
+    // past it in full was taken here and refused there, once the run was
+    // under way and a --params-once file gone. It is held to the bound as
+    // it is handed on too, here, before any work.
+    if (bytes(address) > ADDRESS_MOST) {
+      throw new ArgumentError(`The address given is ${bytes(rest[0])} bytes, and ${bytes(address)} written in full as a web address, with its scheme and percent-encoding, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(rest[0])}`);
+    }
+    // A plan given no kit has easybrandkit make one in brand/ in the run's
+    // part folder (makePlan), which is made in the film's folder when that
+    // folder is there and beside it when it is not (src/out.js begin), and
+    // easybrandkit 0.5.0 holds the folder it is handed to PATH_MOST bytes
+    // and refuses a longer one with exit 2: an --out within the bound as
+    // given, or a film's folder in a folder deep enough, left no room for
+    // it, and easybrandkit refused the plan once it was under way. The
+    // film's folder is a whole path here, from the folder the run started
+    // in, and the part folder's name is as long in every run of this
+    // process, so the longest that folder can be, in the film's folder, is
+    // known before any folder is looked at, and is held to the bound.
+    if (!flags.brand) {
+      const folder = folderFor(address, flags);
+      const handed = path.join(folder, partName(), "brand");
+      if (bytes(handed) > PATH_MOST) {
+        throw new ArgumentError(`The film's folder ${cut(folder)} is ${bytes(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${bytes(handed)}, longer than the ${PATH_MOST} easybrandkit takes: give a shorter --out`);
+      }
+    }
+  }
   return { ...options, command, takes, rest, flags };
 }
 

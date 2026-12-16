@@ -106,6 +106,9 @@ const inside = (at, folder) => {
   const rel = path.relative(folder, at);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 };
+// A part folder's name, as long in every run of this process, so the
+// longest path a run makes in its part folder is known before the run
+// begins (bin/launch-film.js build bounds the folder easybrandkit is given).
 const partName = () => `.launch-film-part-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1363,4 +1366,4 @@ function noticed() {
 }
 
 module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain,
-  socketFolder, closeProfile, fetching, socketFits, STALE, LOCK, SOCKET_ROOM };
+  socketFolder, closeProfile, fetching, socketFits, partName, STALE, LOCK, SOCKET_ROOM };

@@ -451,15 +451,97 @@ test("every path is held to 4096 bytes, an address to 8192 before any reading of
     assert.equal(r.status, 1, r.stderr);
     assert.equal(r.stderr, `${/^launch-film /.test(said) ? "" : "launch-film: "}${said}\n`);
   }
-  // At the bounds they are taken.
-  assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: "o".repeat(4096) })));
-  assert.doesNotThrow(() => build(readObject({ url: `acme.com/${"a".repeat(8183)}` })));
+  // At the bounds they are taken: an --out that no easybrandkit is handed
+  // a folder in, and an address of 8192 bytes as given and in full (the
+  // next two tests hold the address in full and the folder of the brand).
+  assert.doesNotThrow(() => build(readObject({ command: "check", film: "f.mp4", out: "o".repeat(4096) })));
+  assert.doesNotThrow(() => build(readObject({ url: `https://acme.com/${"a".repeat(8175)}` })));
   assert.doesNotThrow(() => build(readObject({ command: "icons", word: "w".repeat(100) })));
   assert.doesNotThrow(() => build(readObject({ command: "check", film: "f.mp4", cuts: "1,".repeat(524288) })));
   assert.doesNotThrow(() => build(readObject({ command: "check", film: "f.mp4", cuts: Array.from({ length: 100000 }, (_, i) => i / 10) })));
   // The command line too, which a word of 128 KiB reached.
   assert.throws(() => build(readArgv(["plan", "acme.com", "--out", "o".repeat(5000)])), { message: `--out takes a path, and was given 5000 bytes, longer than any file's path: ${"o".repeat(100)}...` });
   assert.throws(() => build(readArgv(["plan", `acme.com/${"a".repeat(9000)}`])), { message: /^The address given is 9009 bytes/ });
+});
+
+// launch-film reads the address written in full (normaliseUrl): https://
+// before one given without a scheme, and a letter outside ASCII or a space
+// percent-encoded, three bytes for each of its bytes. That is the address a
+// plan hands easybrandkit, and its named-by for the site an App Store
+// listing names, which easybrandkit 0.5.0 refuses past 8192 bytes with exit
+// 2: one within the bound as given and past it in full was taken, and
+// refused there once the run was under way, its --params-once file gone.
+test("an address is held to 8192 bytes written in full too, as launch-film hands it to easybrandkit, as its address and as named-by: one given without a scheme, with letters outside ASCII or with spaces, within the bound as given and past it in full, is refused before any work with a --params-once file left as it was, and one of 8192 bytes in full is taken", () => {
+  const { cut } = require(PARAMS);
+  const out = path.join(dir, "address-in-full");
+  for (const [url, given, full] of [
+    [`acme.com/${"a".repeat(8176)}`, 8185, 8193],
+    [`127.0.0.1:9/${"ü".repeat(3000)}`, 6012, 18020],
+    [`acme.com/${" a".repeat(3000)}`, 6009, 12017],
+    [`https://apps.apple.com/us/app/acme/id1234567890?l=${"é".repeat(2100)}`, 4250, 12650],
+  ]) {
+    const said = `The address given is ${given} bytes, and ${full} written in full as a web address, with its scheme and percent-encoding, longer than the 8192 launch-film reads: ${cut(url)}`;
+    assert.throws(() => build(readObject({ url })), { message: said });
+    assert.throws(() => build(readObject({ command: "stills", source: url })), { message: said });
+    assert.throws(() => build(readArgv(["plan", url])), { message: said });
+    // A plan given a kit and the page's words, which runs offline and
+    // starts no program, made its film of it.
+    const job = write("address-in-full.json", { command: "plan", url, brand: fixture, words, out });
+    const before = fs.readFileSync(job);
+    const r = kit(["--params-once", job]);
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stderr, `launch-film: ${said}, and ${asNamed(job)} was left as it was\n`);
+    assert.deepEqual(fs.readFileSync(job), before);
+    assert.ok(!fs.existsSync(out), "nothing is made");
+    fs.rmSync(job);
+  }
+  for (const url of [`acme.com/${"a".repeat(8175)}`, `https://acme.com/${"a".repeat(8175)}`, `127.0.0.1:9/${"ü".repeat(1362)}`]) assert.doesNotThrow(() => build(readObject({ url })), url);
+});
+
+// A plan given no kit has easybrandkit make one in brand/ in the run's
+// part folder, which is in the film's folder when that folder is there,
+// and easybrandkit 0.5.0 refuses a folder past 4096 bytes with exit 2: an
+// --out within 4096 bytes as given left no room for it, and the plan was
+// refused there once under way. The folders here are never made.
+test("brand/ in the run's part folder in the film's folder, which a plan given no kit hands easybrandkit, is held to the 4096 bytes easybrandkit takes before any work, by --out or the folder by default, for the film in one go, a plan and stills of a site, with a --params-once file left as it was; at 4096 bytes, or given a kit, it is taken", () => {
+  const { cut } = require(PARAMS);
+  // A whole path of `bytes` bytes under the test's folder.
+  const folderOf = (bytes) => {
+    let at = path.join(dir, "deep");
+    while (Buffer.byteLength(at) < bytes) {
+      const left = bytes - Buffer.byteLength(at) - 1;
+      at = path.join(at, "d".repeat(left > 250 ? 200 : left));
+    }
+    return at;
+  };
+  // A part folder's name in this process, and brand/ in it.
+  const room = `/.launch-film-part-${process.pid}-12345678/brand`.length;
+  const said = (folder, handed) => `The film's folder ${cut(folder)} is ${Buffer.byteLength(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${handed}, longer than the 4096 easybrandkit takes: give a shorter --out`;
+  const at = folderOf(4096 - room);
+  const past = folderOf(4097 - room);
+  assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: at })));
+  for (const object of [{ url: "acme.com", out: past }, { command: "plan", url: "acme.com", out: past }, { command: "stills", source: "acme.com", out: past }]) {
+    assert.throws(() => build(readObject(object)), { message: said(past, 4097) }, object.command);
+  }
+  assert.throws(() => build(readArgv(["plan", "acme.com", "--out", past])), { message: said(past, 4097) });
+  assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: past, brand: fixture })));
+  // The folder by default, launch-film-<site> in the folder the run starts
+  // in, of a site whose name is that long.
+  const host = `${"a".repeat(4100)}.com`;
+  const named = path.resolve(`launch-film-${host}`);
+  assert.throws(() => build(readObject({ url: host })), { message: said(named, Buffer.byteLength(named) + room) });
+  // Through --params-once, past the bound whatever the process's number.
+  const out = folderOf(4090);
+  const job = write("brand-folder.json", { command: "plan", url: "127.0.0.1:9/", out });
+  const before = fs.readFileSync(job);
+  const r = kit(["--params-once", job]);
+  assert.equal(r.status, 1, r.stderr);
+  const handed = /, can be (\d+), longer than/.exec(r.stderr);
+  assert.ok(handed && Number(handed[1]) > 4096, r.stderr);
+  assert.equal(r.stderr, `launch-film: ${said(out, handed[1])}, and ${asNamed(job)} was left as it was\n`);
+  assert.deepEqual(fs.readFileSync(job), before);
+  assert.ok(!fs.existsSync(path.join(dir, "deep")), "nothing is made");
+  fs.rmSync(job);
 });
 
 // The texts of 60 MB are made one at a time, and the lists of commas by
