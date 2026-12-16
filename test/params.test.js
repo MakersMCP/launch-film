@@ -462,21 +462,27 @@ test("every path is held to 4096 bytes, an address to 8192 before any reading of
   assert.throws(() => build(readArgv(["plan", `acme.com/${"a".repeat(9000)}`])), { message: /^The address given is 9009 bytes/ });
 });
 
+// The texts of 60 MB are made one at a time, and the lists of commas by
+// repeat: made all at once, two of them by replacing each of 60 million
+// letters, they held this test's own process at 3.95 GB, past the heap of
+// 2 GB Node takes in a container of 6 GB (infernevm:22.04, DOCKER-CHECK),
+// where the host's 4 GB held them; made so, at 0.47 GB.
 test("a value of 60 MB that a refusal shows is cut before it is split into characters, and a list of 60 MB is held to its bound before it is split, each refused with exit 1 within a heap of 300 MB", () => {
   const big = "a".repeat(60 * 1000 * 1000);
+  const commas = ",".repeat(60 * 1000 * 1000);
   const node = ["--max-old-space-size=300"];
   const file = path.join(dir, "huge-params.json");
   try {
     for (const [text, said] of [
-      [JSON.stringify({ url: big }), `The address given is 60000000 bytes, longer than the 8192 launch-film reads: ${"a".repeat(100)}...`],
-      [`{${JSON.stringify(big)}: 1}`, `--${"a".repeat(98)}... is not an option of launch-film <url>, which takes ${TAKES.url}.`],
-      [JSON.stringify({ command: big }), `command takes make, plan, render, frames, check, stills, looks, types, icons or doctor, not "${"a".repeat(59)}...`],
-      [JSON.stringify({ url: "acme.com", look: big }), `--look "${"a".repeat(100)}...": choose from launch, aurora, gridline, pop, journal`],
-      [JSON.stringify({ command: "check", film: "f.mp4", allow: big.replace(/a/g, ",") }), "--allow is 58594 KB, more than the 64 KB it may hold"],
-      [JSON.stringify({ command: "check", film: "f.mp4", cuts: big.replace(/a/g, ",") }), "--cuts is 58594 KB, more than the 1024 KB a file of cuts may hold"],
-      [JSON.stringify({ command: "check", film: "f.mp4", lufs: big }), `--lufs "${"a".repeat(100)}..." should be a loudness like -14`],
+      [() => JSON.stringify({ url: big }), `The address given is 60000000 bytes, longer than the 8192 launch-film reads: ${"a".repeat(100)}...`],
+      [() => `{${JSON.stringify(big)}: 1}`, `--${"a".repeat(98)}... is not an option of launch-film <url>, which takes ${TAKES.url}.`],
+      [() => JSON.stringify({ command: big }), `command takes make, plan, render, frames, check, stills, looks, types, icons or doctor, not "${"a".repeat(59)}...`],
+      [() => JSON.stringify({ url: "acme.com", look: big }), `--look "${"a".repeat(100)}...": choose from launch, aurora, gridline, pop, journal`],
+      [() => JSON.stringify({ command: "check", film: "f.mp4", allow: commas }), "--allow is 58594 KB, more than the 64 KB it may hold"],
+      [() => JSON.stringify({ command: "check", film: "f.mp4", cuts: commas }), "--cuts is 58594 KB, more than the 1024 KB a file of cuts may hold"],
+      [() => JSON.stringify({ command: "check", film: "f.mp4", lufs: big }), `--lufs "${"a".repeat(100)}..." should be a loudness like -14`],
     ]) {
-      fs.writeFileSync(file, text);
+      fs.writeFileSync(file, text());
       const r = kit(["--params", file], { node });
       assert.equal(r.status, 1, r.stderr.slice(0, 300));
       assert.equal(r.stderr, `launch-film: ${said}\n`);
