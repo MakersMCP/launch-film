@@ -306,6 +306,49 @@ test("cuts off the beat fail, and stretches given as meant pass", { skip }, asyn
   assert.equal(meant.pass, true);
 });
 
+// musicfit 0.3.0's cues.json for a track with no steady beat, as it wrote
+// it: 40 s of pink noise fitted with {"track": "noise.wav", "length": 12,
+// "hit": 6, "fps": 30, "out": "fit"}, its beats and bars empty lists, as
+// its SKILL.md says of such a track, its hit at frame 180 and one seam,
+// { "time": 5, "frame": 150, ... }. launch-film up to 0.3.5 refused it as
+// '"beats" is empty', so check failed before it measured the film.
+const NO_BEAT = path.join(__dirname, "fixtures", "no-beat-cues.json");
+
+test("the cues of a track with no steady beat, musicfit's with empty beats and bars, have the cuts judged by the hits and the seams: a cut within 2 frames of one is on it or near it, one farther from all of them is not judged, and with none judged the check warns", { skip }, async () => {
+  const c = readCues(NO_BEAT);
+  assert.deepEqual([c.beats, c.bars, c.hits, c.seams, c.seconds], [[], [], [6], [5], 12]);
+  const dir = tmp();
+  const file = await film(dir);
+  const cutsOf = (r) => r.cuts.map((x) => [x.at, x.verdict || null, x.cue || null]);
+  const found = (r) => r.checks.find((x) => x.name === "cuts on beats");
+  // The film's cuts, at 2, 3, 6 and 9 s: the one at 6 s is on the hit.
+  const picture = await checkFilm(file, { cues: NO_BEAT, out: path.join(dir, "picture") });
+  assert.deepEqual(found(picture), { name: "cuts on beats", status: "pass", expected: "within 1 frame of a hit or a seam, as the track has no steady beat", found: "1 of 1 on a hit or a seam, 3 between them, not judged" });
+  assert.deepEqual(cutsOf(picture), [[0, null, null], [2, null, null], [3, null, null], [6, "on", "hit"], [9, null, null]]);
+  const report = fs.readFileSync(path.join(picture.dir, "CHECK.md"), "utf8");
+  assert.ok(report.includes("| 4 | 6.000 s | 180 | 6.000 s (hit) | 0 frames | on |\n| 5 | 9.000 s | 270 |  |  | not judged |\n"), report);
+  assert.ok(report.includes("\nHits in the cues: 6.00 s. Seams: 5.00 s.\n"), report);
+  assert.ok(!/[–—]/.test(report), "CHECK.md has no dashes");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(picture.dir, "check.json"), "utf8")).cues, { fps: 30, beats: 0, bars: 0, hits: [6], seams: [5], bpm: null, seconds: 12 });
+  // Cuts given on the seam and 2 frames past the hit: on one, near the other.
+  const given = await checkFilm(file, { cues: NO_BEAT, cuts: "5,6.0667,8", out: path.join(dir, "given") });
+  assert.equal(found(given).status, "warn");
+  assert.equal(found(given).found, "1 of 2 on a hit or a seam, 1 near one, 1 between them, not judged");
+  assert.deepEqual(cutsOf(given), [[0, null, null], [5, "on", "seam"], [6.067, "near", "hit"], [8, null, null]]);
+  // None within 2 frames of either: nothing judged, a warning.
+  const none = await checkFilm(file, { cues: NO_BEAT, cuts: "3.5,8", out: path.join(dir, "none") });
+  assert.equal(found(none).status, "warn");
+  assert.equal(found(none).found, "no cut on a hit or a seam");
+  // Hand-written cues with neither hits nor seams.
+  const bare = path.join(dir, "bare-cues.json");
+  fs.writeFileSync(bare, JSON.stringify({ fps: 30, beats: [] }));
+  const nothing = await checkFilm(file, { cues: bare, cuts: "3.5,8", out: path.join(dir, "bare") });
+  assert.equal(found(nothing).found, "no cut to judge: the cues have no beat, hit or seam");
+  // A seam of no frame is refused in the words of the rest.
+  fs.writeFileSync(bare, JSON.stringify({ fps: 30, beats: [], seams: [{ time: 5 }] }));
+  assert.throws(() => readCues(bare), { message: `${bare}: "seams" must be a list of frame numbers, or of seams each with its frame` });
+});
+
 test("sound at full scale is clipping", { skip }, async () => {
   const dir = tmp();
   const file = await film(dir, { name: "loud.mkv", gain: 40, codec: ["-c:a", "pcm_s16le"] });

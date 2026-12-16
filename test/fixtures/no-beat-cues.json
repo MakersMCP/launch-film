@@ -1,0 +1,136 @@
+{
+  "musicfit": "0.3.0",
+  "track": "noise.wav",
+  "file": "fitted.wav",
+  "mix": null,
+  "fps": 30,
+  "frames": 360,
+  "bpm": null,
+  "beats": [],
+  "bars": [],
+  "hits": [
+    180
+  ],
+  "times": {
+    "length": 12,
+    "beats": [],
+    "bars": [],
+    "hits": [
+      6
+    ]
+  },
+  "length": 12,
+  "sampleRate": 48000,
+  "mode": "energy",
+  "tempo": null,
+  "confidence": {
+    "beat": 0.17,
+    "tempo": 0.03,
+    "downbeat": 0.27
+  },
+  "drop": {
+    "time": 6,
+    "frame": 180,
+    "source": 15.5,
+    "sourceBar": null,
+    "found": "change"
+  },
+  "start": {
+    "kind": "top",
+    "music": 0,
+    "firstBar": null,
+    "fadeIn": 0.003
+  },
+  "end": {
+    "kind": "fade",
+    "time": 12,
+    "frame": 360,
+    "finalHit": null,
+    "fade": {
+      "from": 10,
+      "to": 12,
+      "fromFrame": 300,
+      "toFrame": 360,
+      "onBeat": false
+    }
+  },
+  "sections": [],
+  "segments": [
+    {
+      "from": 0,
+      "to": 5,
+      "fromFrame": 0,
+      "toFrame": 150,
+      "source": [
+        0,
+        5
+      ],
+      "sourceBars": null
+    },
+    {
+      "from": 5,
+      "to": 12,
+      "fromFrame": 150,
+      "toFrame": 360,
+      "source": [
+        14.5,
+        21.5
+      ],
+      "sourceBars": null
+    }
+  ],
+  "seams": [
+    {
+      "time": 5,
+      "frame": 150,
+      "kind": "cut",
+      "bars": null,
+      "seconds": 9.5,
+      "source": {
+        "from": 5,
+        "to": 14.5
+      },
+      "crossfade": [
+        4.5,
+        5.5
+      ],
+      "likeness": 0.97,
+      "ending": false
+    }
+  ],
+  "voice": null,
+  "video": null,
+  "loudness": {
+    "target": -14,
+    "integrated": -14,
+    "truePeak": -3.7,
+    "range": 0.8,
+    "limited": false,
+    "mix": null
+  },
+  "source": {
+    "duration": 40,
+    "drop": 15.5,
+    "dropBar": null,
+    "dropCandidates": [
+      15.5
+    ],
+    "ending": "cut",
+    "finalHit": null,
+    "sections": []
+  },
+  "warnings": [
+    "The beat is weak, so the cuts follow the music's energy instead of bar lines."
+  ],
+  "sizes": {
+    "fitted.wav": 3456068,
+    "seams.png": 36525,
+    "FIT.md": 1278
+  },
+  "sha256": {
+    "fitted.wav": "835e86842f17306c85eadceb3c6ec815fe7b640a9a1311d625030daefb340de1",
+    "seams.png": "08b323f7da99d6ebdb8381c8638b0e8eb57a44cccb2892bfa7f92ddd5378d5c1",
+    "FIT.md": "36ad2712fe6362d7206e272f27c4849aafbfdb4ad216f39be73adaa52a107c2f",
+    "cues.json": "688274932b271b5fea2848b7b4aa4067dc03f349ba4a578e465264cf26cf1f44"
+  }
+}

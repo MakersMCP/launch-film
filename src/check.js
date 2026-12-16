@@ -286,22 +286,41 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
 
   // The cuts against the beat. Soft changes found in the picture are shown
   // but not judged: they may be crossfades, or something starting to move.
-  const judged = cuts.filter((c) => c.at > frame && c.hard);
+  // A track with no steady beat, whose cues hold no beat (cues.js), has its
+  // edit timed by its hits and its seams instead, as musicfit 0.3.0 says of
+  // it: a cut within RULES.nearBeat frames of one is judged against it, on
+  // it or near it, and a cut farther from all of them is not judged, as no
+  // beat runs between them for it to miss. None judged so is a warning, as
+  // no cut to judge is with beats.
   if (cues) {
+    const beatless = !cues.beats.length;
+    const marks = [...cues.hits.map((at) => ({ at, cue: "hit" })), ...cues.seams.map((at) => ({ at, cue: "seam" }))];
     for (const c of cuts) {
-      const n = nearest(cues.beats, c.at, fps);
-      if (!n) continue;
+      let n;
+      if (beatless) {
+        const mark = marks.reduce((best, m) => (best === null || Math.abs(m.at - c.at) < Math.abs(best.at - c.at) ? m : best), null);
+        n = mark && { beat: mark.at, off: +((c.at - mark.at) * fps).toFixed(2), cue: mark.cue };
+        if (!n || Math.abs(n.off) > RULES.nearBeat + 0.01) continue;
+        c.cue = n.cue;
+      } else {
+        n = nearest(cues.beats, c.at, fps);
+        if (!n) continue;
+        c.onBar = cues.bars.some((b) => Math.abs(b - n.beat) < 0.001);
+      }
       c.beat = +n.beat.toFixed(3);
       c.off = n.off;
-      c.onBar = cues.bars.some((b) => Math.abs(b - n.beat) < 0.001);
       if (c.at > frame && c.hard) c.verdict = Math.abs(n.off) <= RULES.onBeat + 0.01 ? "on" : Math.abs(n.off) <= RULES.nearBeat + 0.01 ? "near" : "off";
     }
+    const judged = cuts.filter((c) => c.at > frame && c.hard && c.verdict);
     const off = judged.filter((c) => c.verdict === "off").length;
     const near = judged.filter((c) => c.verdict === "near").length;
     const on = judged.length - off - near;
     const soft = cuts.filter((c) => !c.hard).length;
-    add("cuts on beats", !judged.length ? "warn" : off ? "fail" : near ? "warn" : "pass", `within ${RULES.onBeat} frame of a beat`,
-      judged.length ? `${on} of ${judged.length} on the beat${near ? `, ${near} near it` : ""}${off ? `, ${off} off it` : ""}` : `no cut to judge${soft ? ` (${soft} soft change${soft > 1 ? "s" : ""} found; give --cuts)` : ""}`);
+    const free = cuts.filter((c) => c.at > frame && c.hard && !c.verdict).length;
+    const none = beatless && !marks.length ? "no cut to judge: the cues have no beat, hit or seam" : beatless ? "no cut on a hit or a seam" : "no cut to judge";
+    add("cuts on beats", !judged.length ? "warn" : off ? "fail" : near ? "warn" : "pass", beatless ? `within ${RULES.onBeat} frame of a hit or a seam, as the track has no steady beat` : `within ${RULES.onBeat} frame of a beat`,
+      judged.length ? `${on} of ${judged.length} on ${beatless ? "a hit or a seam" : "the beat"}${near ? `, ${near} near ${beatless ? "one" : "it"}` : ""}${off ? `, ${off} off it` : ""}${free ? `, ${free} between them, not judged` : ""}`
+        : `${none}${soft ? ` (${soft} soft change${soft > 1 ? "s" : ""} found; give --cuts)` : ""}`);
     if (cues.seconds && Math.abs(cues.seconds - duration) > 1) add("cues length", "warn", `${length} s, as the film`, `${cues.seconds.toFixed(2)} s`);
   }
 
@@ -319,7 +338,8 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
     const c = cuts[i];
     s.number = String(c.index);
     s.at = c.at;
-    s.label = [c.label, c.verdict ? { on: "ON BEAT", near: `NEAR BEAT ${c.off > 0 ? "+" : ""}${c.off}F`, off: `OFF BEAT ${c.off > 0 ? "+" : ""}${c.off}F` }[c.verdict] : ""].filter(Boolean).join("  ");
+    const on = c.cue ? c.cue.toUpperCase() : "BEAT";
+    s.label = [c.label, c.verdict ? { on: `ON ${on}`, near: `NEAR ${on} ${c.off > 0 ? "+" : ""}${c.off}F`, off: `OFF ${on} ${c.off > 0 ? "+" : ""}${c.off}F` }[c.verdict] : ""].filter(Boolean).join("  ");
     s.labelColour = c.verdict === "off" ? "#F87171" : c.verdict === "near" ? "#FACC15" : c.verdict === "on" ? "#4ADE80" : "#7D8494";
   });
   const sheet = job.out("sheet.png");
@@ -338,8 +358,8 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
     checks,
     video: { width: info.width, height: info.height, fps: shownFps, seconds: length, codec: info.codec, pixFmt: info.pixFmt },
     audio: sound ? { codec: info.audioCodec, sampleRate: info.sampleRate, channels: info.channels, integrated: sound.integrated, range: sound.range, truePeak: sound.truePeak, samplePeak: sound.samplePeak } : null,
-    cuts: cuts.map((c) => ({ index: c.index, at: c.at, frame: Math.round(c.at * fps), source: c.source, hard: c.hard, label: c.label || undefined, beat: c.beat, off: c.off, onBar: c.onBar, verdict: c.verdict })),
-    cues: cues ? { fps: cues.fps, beats: cues.beats.length, bars: cues.bars.length, hits: cues.hits.map((h) => +h.toFixed(3)), bpm: cues.bpm, seconds: cues.seconds } : null,
+    cuts: cuts.map((c) => ({ index: c.index, at: c.at, frame: Math.round(c.at * fps), source: c.source, hard: c.hard, label: c.label || undefined, beat: c.beat, off: c.off, onBar: c.onBar, cue: c.cue, verdict: c.verdict })),
+    cues: cues ? { fps: cues.fps, beats: cues.beats.length, bars: cues.bars.length, hits: cues.hits.map((h) => +h.toFixed(3)), seams: cues.seams.map((s) => +s.toFixed(3)), bpm: cues.bpm, seconds: cues.seconds } : null,
     allow,
     rules: RULES,
     files: { report: "CHECK.md", sheet: "sheet.png", wave: "wave.png" },
@@ -368,7 +388,13 @@ function report(r, { film, source }) {
   lines.push("", "## Cuts", "");
   const from = { timeline: "the timeline launch-film wrote next to the film", given: "--cuts", picture: "the picture (hard cuts, and soft changes that may be crossfades)" }[source];
   lines.push(`Taken from ${from}.`, "");
-  if (r.cues) {
+  if (r.cues && !r.cues.beats) {
+    // A track with no steady beat: its cuts judged by its hits and seams.
+    lines.push("| # | At | Frame | Hit or seam | Off by | On it |", "| --- | --- | --- | --- | --- | --- |");
+    for (const c of r.cuts) lines.push(`| ${c.index} | ${c.at.toFixed(3)} s | ${c.frame} | ${c.beat !== undefined ? `${c.beat.toFixed(3)} s (${c.cue})` : ""} | ${c.off !== undefined ? `${c.off > 0 ? "+" : ""}${c.off} frames` : ""} | ${c.verdict || (!c.hard ? "soft change, not judged" : c.frame === 0 ? "the start" : "not judged")} |`);
+    lines.push("", `The track has no steady beat, so its cues hold no beat: a cut within ${RULES.nearBeat} frames of a hit or a seam is judged on it, and a cut farther from all of them is not judged.`);
+    lines.push("", `Hits in the cues: ${r.cues.hits.length ? r.cues.hits.map((h) => at(h)).join(", ") : "none"}. Seams: ${r.cues.seams.length ? r.cues.seams.map((h) => at(h)).join(", ") : "none"}.`);
+  } else if (r.cues) {
     lines.push("| # | At | Frame | Nearest beat | Off by | On the beat |", "| --- | --- | --- | --- | --- | --- |");
     for (const c of r.cuts) lines.push(`| ${c.index} | ${c.at.toFixed(3)} s | ${c.frame} | ${c.beat !== undefined ? `${c.beat.toFixed(3)} s${c.onBar ? " (bar)" : ""}` : ""} | ${c.off !== undefined ? `${c.off > 0 ? "+" : ""}${c.off} frames` : ""} | ${c.verdict || (c.hard ? "the start" : "soft change, not judged")} |`);
     if (r.cues.hits.length) lines.push("", `Hits in the cues: ${r.cues.hits.map((h) => at(h)).join(", ")}.`);
@@ -378,7 +404,7 @@ function report(r, { film, source }) {
     lines.push("", "Give the music's cues.json with --cues to check the cuts against the beat.");
   }
   lines.push("", "## Pictures", "", "- sheet.png: a frame from each shot, once its entrance has played, with the cut's number and time.",
-    "- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on the beat, yellow near it, red off it, white not judged), the beats and bars along the bottom, and the target loudness dashed.", "");
+    `- wave.png: the sound's outline and loudness over time, with the cuts as lines (${r.cues && !r.cues.beats ? "green on a hit or a seam, yellow near one" : "green on the beat, yellow near it, red off it"}, white not judged), ${r.cues && !r.cues.beats ? "the hits and seams" : "the beats and bars"} along the bottom, and the target loudness dashed.`, "");
   return lines.join("\n");
 }
 
@@ -444,6 +470,9 @@ async function drawWave(file, { film, duration, sound, target, cuts, cues, fps }
       draw.line(c, X(h), y0, X(h), y1, "#FF5FA2", { width: 2, dash: 6 });
       draw.rect(c, X(h) - 3, top, 6, bottom - top, "#FF5FA2");
     }
+    // Where a fit joined the track's parts, which time the cuts of a track
+    // with no steady beat with its hits.
+    for (const s of cues.seams) if (s <= duration) draw.rect(c, X(s) - 2, top, 4, bottom - top, "#5EEAD4");
   }
   for (const cut of cuts) {
     const colour = cut.verdict === "off" ? "#F87171" : cut.verdict === "near" ? "#FACC15" : cut.verdict === "on" ? "#4ADE80" : cut.hard ? "#E5E7EB" : "#9CA3AF";
@@ -462,9 +491,12 @@ async function drawWave(file, { film, duration, sound, target, cuts, cues, fps }
   if (target !== null) key("#FFD166", "TARGET", true);
   key("#E5E7EB", "CUT");
   if (cues) {
-    key("#8A97A8", "BEAT");
-    key("#D5DCE6", "BAR");
+    if (cues.beats.length) {
+      key("#8A97A8", "BEAT");
+      key("#D5DCE6", "BAR");
+    }
     key("#FF5FA2", "HIT", true);
+    if (cues.seams.length) key("#5EEAD4", "SEAM");
   }
   if (sound && sound.silence.length) key("#7F1D2D", "SILENCE");
   if (sound && Number.isFinite(sound.integrated)) {

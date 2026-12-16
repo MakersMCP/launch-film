@@ -210,7 +210,7 @@ An agent can't watch a film or listen to it. `check` measures it with ffmpeg's o
 | loudness | the integrated loudness is within 1 LU of `--lufs` |
 | true peak | it is -1 dBTP or lower (up to 0 is a warning) |
 | clipping | the sound never reaches full scale or sits flat on its peak |
-| cuts on beats | every cut is within one frame of a beat in `--cues` |
+| cuts on beats | every cut is within one frame of a beat in `--cues`; for a track with no steady beat, every cut within two frames of a hit or a seam is within one frame of it, and those between them are not judged |
 
 Holds are often meant, so they don't raise alarms: up to 1 s of black at the start and 2 s at the end, an end card that stands still for up to 6 s, and a still picture shorter than 2 s inside the film all pass. A longer stretch is a warning, not a failure, unless most of the film is black or silent. Give the stretches you meant with `--allow 27-30` and they count as meant. `check` exits with 1 when the film fails, so a script can stop on it.
 
@@ -218,14 +218,14 @@ The cuts come from the timeline launch-film writes next to its film. For a film 
 
 ### cues.json
 
-`--cues` reads a track's beats as frame numbers. A tool that fits music to a cut can write it, or you can write it by hand:
+`--cues` reads a track's beats as frame numbers, and for a track with no steady beat its hits and seams. A tool that fits music to a cut can write it, or you can write it by hand:
 
 ```json
 { "fps": 30, "beats": [0, 15, 30, 45], "bars": [0, 60, 120], "hits": [825], "frames": 960, "bpm": 120 }
 ```
 
-- `fps` and `beats` are needed. Every number is a whole frame at `fps`, and frame 0 is the film's first frame.
-- `bars` (each bar's first beat), `hits` (accents an edit should land on, like the drop), `frames` (the track's length) and `bpm` are optional.
+- `fps` and `beats` are needed. Every number is a whole frame at `fps`, and frame 0 is the film's first frame. For a track with no steady beat `beats` is an empty list, as musicfit writes it, and the cuts are judged by `hits` and `seams`: one within two frames of either is on it or near it, one farther from all of them is not judged, and with none judged the check warns.
+- `bars` (each bar's first beat), `hits` (accents an edit should land on, like the drop), `seams` (where a fit joined the track's parts, as frame numbers or as musicfit writes them, each with its `frame`), `frames` (the track's length) and `bpm` are optional.
 - Other keys are ignored, so a tool can add its own.
 - A cues.json is read only up to 16 MB, the most musicfit reads one of its own: a larger one, or one that is no file, as a pipe or a device, is refused.
 
