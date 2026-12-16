@@ -264,7 +264,16 @@ function hook() {
 function begin(dir) {
   if (stopping) throw stoppedError();
   const target = path.resolve(dir);
-  const there = lstat(target);
+  // A folder the system cannot look at, as one with a name longer than its
+  // disk takes (ENAMETOOLONG) or a path longer than it takes, is told of in
+  // launch-film's words, not in Node's ("ENAMETOOLONG: name too long, lstat
+  // '...'", as a folder of a name of 400 bytes on ext4 was).
+  let there;
+  try {
+    there = lstat(target);
+  } catch (err) {
+    throw new Error(`cannot make ${shown(target)}: ${reason(err)}`);
+  }
   if (there && !isDir(target)) throw new Error(`${shown(target)} is a file, not a folder`);
   const home = there ? target : path.dirname(target);
   const made = [];

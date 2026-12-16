@@ -193,6 +193,18 @@ const MEMBERS = new Map([["command", "command"], ...Object.keys(READS).map((name
 // at most, and cuts given as seconds no more than a file of them holds
 // (src/frames.js).
 const PATH_MOST = 4096;
+// The most a disk takes in one name of a path: 255 bytes on Linux's disks
+// and APFS, 255 characters of UTF-16 on NTFS and HFS+, so that no disk takes
+// a name of more than 255 such characters, whatever they are. A folder or a
+// film whose path holds a longer one is refused before any work (build), as
+// is the film's folder by default, launch-film-<site>, which a site's name
+// of 244 characters or more, as a name of the network may have up to 253,
+// makes too long: the run went on once the parameters were taken, and ended
+// in Node's own words, "ENAMETOOLONG: name too long, lstat '...'", its
+// --params-once file gone.
+const NAME_MOST = 255;
+// The first name in `file`'s whole path that no disk takes, or null.
+const tooLong = (file) => path.resolve(file).split(path.sep).find((name) => name.length > NAME_MOST) || null;
 const ADDRESS_MOST = 8192;
 const WORD_MOST = 100;
 const LIST_MOST = 65536;
@@ -361,6 +373,12 @@ function build(r) {
   const raw = r.raw;
   const bytes = (value) => Buffer.byteLength(String(value));
   for (const key of PATHS) if (raw.has(key) && bytes(raw.get(key)) > PATH_MOST) throw new ArgumentError(`--${key} takes a path, and was given ${bytes(raw.get(key))} bytes, longer than any file's path: ${cut(raw.get(key))}`);
+  // The folder and the film a run makes, by --out and --output, hold no name
+  // that no disk takes (NAME_MOST).
+  for (const key of ["out", "output"]) {
+    const name = raw.has(key) ? tooLong(raw.get(key)) : null;
+    if (name) throw new ArgumentError(`--${key} holds a name of ${name.length} characters, longer than the ${NAME_MOST} a disk takes in one name: ${cut(raw.get(key))}`);
+  }
   const reads = rest[0];
   if (reads !== undefined) {
     const address = command === "make" || command === "plan" || (command === "stills" && takes === "stills");
@@ -449,6 +467,12 @@ function build(r) {
     // in, and the part folder's name is as long in every run of this
     // process, so the longest that folder can be, in the film's folder, is
     // known before any folder is looked at, and is held to the bound.
+    // The film's folder by default, launch-film-<site>, is named after the
+    // site's host, whose name can be longer than a disk takes (NAME_MOST).
+    if (flags.out === undefined) {
+      const name = path.basename(folderFor(address, flags));
+      if (name.length > NAME_MOST) throw new ArgumentError(`The film's folder by default, ${cut(name)}, would have a name of ${name.length} characters, longer than the ${NAME_MOST} a disk takes in one name: give a folder with --out`);
+    }
     if (!flags.brand) {
       const folder = folderFor(address, flags);
       const handed = path.join(folder, partName(), "brand");
