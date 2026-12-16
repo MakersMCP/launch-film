@@ -9,6 +9,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const { version } = JSON.parse(read("package.json"));
 // The musicfit release launch-film names (src/pins.js).
 const MUSICFIT = require("../src/pins").MUSICFIT.release;
+const { EASYBRANDKIT } = require("../src/pins");
 
 // The skill runs the CLI release it was written for, so the commands it
 // describes are the ones that run. A release bumps it with package.json.
@@ -206,10 +207,13 @@ function agentInstalls(raw) {
 test("SKILL.md has npm install, npm i or npm add with -g or --global in no line of a fenced block and only in sentences that tell the user, its install advice among them, and the search finds each form in a skill made up for it", () => {
   const skill = "skills/launch-film/SKILL.md";
   const installs = agentInstalls(read(skill));
-  for (const install of [`npm install -g launch-film@${version}`, `npm install -g musicfit@${MUSICFIT}`, "npm install -g easybrandkit"]) {
+  for (const install of [`npm install -g launch-film@${version}`, `npm install -g musicfit@${MUSICFIT}`, `npm install -g easybrandkit@${EASYBRANDKIT.release}`]) {
     assert.ok(installs.found.includes(install), `${skill}: the search no longer finds \`${install}\`, which it tells the user to run`);
   }
-  assert.ok(installs.found.some((install) => install.startsWith("npm install -g easybrandkit@")), `${skill}: the search no longer finds the install of easybrandkit's release that it tells the user to run`);
+  // Every install of easybrandkit it tells the user of is the release
+  // launch-film pins, from the one place that holds it (src/pins.js):
+  // launch-film's verify found one unpinned beside the pinned one.
+  assert.deepEqual(installs.found.filter((install) => /easybrandkit/.test(install) && install !== `npm install -g easybrandkit@${EASYBRANDKIT.release}`), [], `${skill} tells the user to install another easybrandkit than ${EASYBRANDKIT.release}`);
   assert.deepEqual(installs.fenced, [], `${skill} has the agent run these itself, as lines of a fenced block`);
   assert.deepEqual(installs.untold, [], `${skill} has the agent run these itself, in a sentence that does not tell the user`);
   const madeUp = [
