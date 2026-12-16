@@ -404,7 +404,11 @@ test("a --params-once file swapped for another while it is opened is not read, o
 // was parsed and its members checked, so a video or a JSON file of the
 // user's given there by mistake was lost, and no refusal said so.
 test("a --params-once file is removed only once its parameters are built: a film, a film.json, its timeline, a kit's brand.json and the other JSON files launch-film writes given there by mistake are refused and left byte for byte, and so is a file of parameters launch-film refuses, each refusal saying so", () => {
-  const film = write("mistake.mp4", Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), require("node:crypto").randomBytes(4096)]));
+  // A film's first bytes and 4 KB of bytes of every value, the same in
+  // every run: random ones read as nested past 8 levels in about one run of
+  // nine, as the shape scan reads any text (launch-film's verify, should 2,
+  // which the shared params.js of the next round reads only past a [ or {).
+  const film = write("mistake.mp4", Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 37 + 11) % 256))]));
   const plan = files(fixture);
   const made = path.join(dir, "mistake-plan");
   assert.equal(kit(planArgs(made)).status, 0);
