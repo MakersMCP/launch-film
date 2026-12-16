@@ -118,6 +118,34 @@ test("cuts can be given as seconds, as frames or as a timeline", () => {
   assert.throws(() => givenCuts("soon"), /not a list of seconds or a file/);
 });
 
+// launch-film's verify: a file of cuts or a cues.json that is no JSON was
+// refused with JSON.parse's own words, which quote the text where it broke,
+// so a file of cuts that held a token printed "token=SECRE" (kit lessons
+// 3.25). The refusal names the file and the place it breaks, and nothing of
+// what it holds.
+test("a file of cuts or a cues.json that is no JSON is refused by the place it breaks, quoting none of it", () => {
+  const dir = tmp();
+  const secret = "token=SECRET-0f3a9c";
+  const cuts = path.join(dir, "cuts.txt");
+  fs.writeFileSync(cuts, `${secret}\n`);
+  assert.throws(() => givenCuts(cuts), { message: `${cuts} is not JSON: it breaks at line 1, column 2` });
+  const cues = path.join(dir, "cues.json");
+  fs.writeFileSync(cues, `{"fps": 25, "beats": [0, 25,\n  ${secret}]}`);
+  assert.throws(() => readCues(cues), { message: `${cues} is not JSON: it breaks at line 2, column 4` });
+  const cut = path.join(dir, "cut-short.json");
+  fs.writeFileSync(cut, `{"fps": 25, "cuts": [0, 50`);
+  assert.throws(() => givenCuts(cut), { message: `${cut} is not JSON: it ends before its JSON does` });
+  for (const file of [cuts, cues, cut]) {
+    for (const read of [givenCuts, readCues]) {
+      try {
+        read(file);
+      } catch (err) {
+        assert.doesNotMatch(err.message, /SECRE|token|\[0, 50/, err.message);
+      }
+    }
+  }
+});
+
 // The parameters can give the cuts as a list of numbers, which are seconds
 // and never a file's name: a list written out as text could name a file of
 // cuts that is there, as "3.2,7.5" here.

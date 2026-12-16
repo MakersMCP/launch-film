@@ -13,6 +13,7 @@
 // bpm are optional. Other keys are left alone, so a tool can add its own.
 
 const { readDoc } = require("./doc");
+const { whereItBreaks } = require("./json");
 
 // The largest cues.json read, 16 MB (doc.js): here, and beside a track
 // film.json names, where an earlier fit of musicfit's is told by it
@@ -27,11 +28,15 @@ const CUES_MOST = 16 * 1024 * 1024;
 // than CUES_MOST, is refused as that before it is read (doc.js), and one
 // that is not there, or is no JSON, as before.
 function readCues(file) {
+  // One that is no JSON is told of by where it breaks, quoting none of it
+  // (frames.js, givenCuts).
   let raw;
+  let read = null;
   try {
-    raw = JSON.parse(readDoc(file, CUES_MOST));
+    read = readDoc(file, CUES_MOST);
+    raw = JSON.parse(read);
   } catch (err) {
-    throw new Error(err.refused ? err.message : `${file} could not be read as JSON: ${err.message}`);
+    throw new Error(err.refused ? err.message : read === null ? `${file} could not be read as JSON: ${err.message}` : `${file} is not JSON: ${whereItBreaks(read)}`);
   }
   const problems = [];
   const fps = Number(raw && raw.fps);

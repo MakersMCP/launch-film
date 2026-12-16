@@ -16,6 +16,7 @@ const draw = require("./draw");
 const { within } = require("./out");
 const { filmListed } = require("./confine");
 const { readDoc } = require("./doc");
+const { whereItBreaks } = require("./json");
 const { cut } = require("./params");
 
 // The largest timeline read beside a film, 1 MB (doc.js). launch-film's
@@ -161,11 +162,16 @@ function givenCuts(given) {
   if (Array.isArray(given)) return given;
   const text = String(given);
   if (fs.existsSync(text) && fs.statSync(text).isFile()) {
+    // A file that is no JSON is told of by where it breaks, quoting none of
+    // it: JSON.parse's own words quote the text there, so a file of cuts
+    // that held a token printed "token=SECRE" (kit lessons 3.25).
     let raw;
+    let read = null;
     try {
-      raw = JSON.parse(readDoc(text, CUTS_MOST));
+      read = readDoc(text, CUTS_MOST);
+      raw = JSON.parse(read);
     } catch (err) {
-      throw new Error(err.refused ? err.message : `${text} could not be read as JSON: ${err.message}`);
+      throw new Error(err.refused ? err.message : read === null ? `${text} could not be read as JSON: ${err.message}` : `${text} is not JSON: ${whereItBreaks(read)}`);
     }
     let seconds = null;
     if (Array.isArray(raw)) seconds = raw.map(Number);
