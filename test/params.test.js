@@ -810,11 +810,23 @@ const HOSTILE = ["$(id)", "`id`", ";id", "|id", "&&id", "$HOME", "${HOME}", "$$"
 
 test("the hostile set of I8 in every member: none is taken for an option or a command, none runs anything, and none reaches the terminal raw", async () => {
   const sentinel = path.join(dir, "hostile-ran");
+  // Values that make the sentinel wherever a shell reads them as part of a
+  // command line, each first shown to make it so, through sh as a command
+  // line would hand it one, so that the sentinel missing at the end says
+  // that nothing ran them (launch-film's verify: the set made no file, so
+  // its absence said nothing).
+  const touch = `touch ${sentinel}`;
+  const RUNS = [`$(${touch})`, `\`${touch}\``, `;${touch}`, `|${touch}`, `&&${touch}`, `\n${touch}`, `x$(${touch})y`];
+  for (const value of RUNS) {
+    spawnSync("/bin/sh", ["-c", `echo ${value}`], { stdio: "ignore" });
+    assert.ok(fs.existsSync(sentinel), `sh made no sentinel of ${JSON.stringify(value)}`);
+    fs.rmSync(sentinel);
+  }
   const members = ["url", "film", "source", "word", "out", "brand", "words", "easybrandkit", "look", "seconds", "aspect", "jobs", "output", "expect", "lufs", "cues", "cuts", "allow", "for"];
   const commandOf = { url: "plan", film: "check", source: "stills", word: "icons", out: "plan", brand: "plan", words: "plan", easybrandkit: "plan", look: "plan", seconds: "plan", aspect: "plan", jobs: "render", output: "render", expect: "check", lufs: "check", cues: "check", cuts: "check", allow: "check", for: "stills" };
   const jobs = [];
   for (const member of members) {
-    for (const value of HOSTILE) {
+    for (const value of [...HOSTILE, ...RUNS]) {
       if (value === "") continue;
       const command = commandOf[member];
       const object = { command };

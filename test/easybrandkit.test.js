@@ -840,7 +840,12 @@ fs.writeFileSync(out + "/brand.json", "{}");`);
   // execvp, it ends there with ELOOP and no program starts, the test's own
   // of that name after it neither (D6 of the I2 design). Each was a script
   // that ended well, started with the page's address on its command line.
-  const { OPENERS } = require("../src/chrome");
+  // The programs the browser and xdg-open's scripts start for such an
+  // address, named here and not read from chrome.js, so a name its
+  // stand-ins leave out fails here (launch-film's verify took xdg-mime out
+  // of them and no test failed).
+  const OPENERS = ["xdg-open", "xdg-email", "x-www-browser", "www-browser", "sensible-browser", "xdg-settings", "xdg-mime"];
+  assert.deepEqual([...require("../src/chrome").OPENERS].sort(), [...OPENERS].sort());
   const mine = tmp();
   const ran = path.join(dir, "ran");
   for (const name of OPENERS) fs.writeFileSync(path.join(mine, name), `#!/bin/sh\necho ${name} >> '${ran}'\n`, { mode: 0o755 });

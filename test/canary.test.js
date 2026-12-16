@@ -4,10 +4,11 @@
 // --params-once and --params, as SKILL.md runs it through npx, and as it
 // starts easybrandkit, runs with a canary in every value from outside, the
 // site's address, its page, the folders, the film, the files film.json and
-// brand.json name, the cues, the word for icons, while every process this
-// user may see is read every 50 ms and a preload notes every program a node
-// process of the runs starts, as /proc read every 50 ms can miss one that
-// ends sooner. No process may hold the canary on its command line or in
+// brand.json name, the film's track, the cues, the word for icons and the
+// listing easybrandkit is handed as named-by, while every process this user
+// may see is read every 50 ms, a preload notes every program a node process
+// of the runs starts, as /proc read every 50 ms can miss one that ends
+// sooner, and strace follows every run that starts a program. No process may hold the canary on its command line or in
 // its environment, but as a whole path on the command line of ffmpeg or
 // ffprobe, which take files by their paths (I3's one exception), the folder
 // a run writes in among them, as makersmcp names it from a site's host on
@@ -16,7 +17,8 @@
 // a folder or a program to run, and so names on a command line. The page
 // goes to mailto: and to a scheme of the canary's as it loads, and strace
 // shows every exec of a stand-in Chrome tries for them end with ELOOP, so
-// no program starts with them (D6). The outputs hold the canary only where
+// no program starts with them (D6), and every exec of ffmpeg and ffprobe
+// that holds the canary hold it in whole paths alone. The outputs hold the canary only where
 // launch-film writes the user's text as data.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -35,10 +37,16 @@ const fixture = path.join(__dirname, "fixtures", "acme");
 // Every 50 ms, the command line and the environment of every process on the
 // machine this user may read: where one holds the canary, its pid, its
 // program and which argument, whether that argument is a whole path, or
-// which variable holds it, never their text.
+// which variable holds it, never their text. It counts its looks and the
+// processes of launch-film's it saw, so a test can tell it looked while
+// the runs ran (launch-film's verify: a watcher that never looked would
+// have passed).
 function watcher(canary) {
   const seen = new Map();
+  const kits = new Set();
+  let looks = 0;
   const look = () => {
+    looks++;
     let pids = [];
     try {
       pids = fs.readdirSync("/proc").filter((n) => /^\d+$/.test(n));
@@ -53,6 +61,7 @@ function watcher(canary) {
         } catch {
           continue;
         }
+        if (what === "cmdline" && parts.some((part) => part.endsWith(path.join("bin", "launch-film.js")))) kits.add(pid);
         parts.forEach((part, i) => {
           if (!part.includes(canary)) return;
           let program = "a program gone";
@@ -72,7 +81,7 @@ function watcher(canary) {
   return () => {
     clearInterval(timer);
     look();
-    return [...seen.values()];
+    return { hits: [...seen.values()], looks, kits: kits.size };
   };
 }
 
@@ -160,8 +169,10 @@ test("the canary of I9: a plan, a render, frames, a check, stills and icons give
   // A real one, 0.5.0 or newer, runs where LAUNCH_FILM_TEST_EASYBRANDKIT
   // names its script, its own browser reading the page.
   const real = process.env.LAUNCH_FILM_TEST_EASYBRANDKIT;
+  const handed = path.join(dir, "programs", "handed.log");
   const easybrandkit = real || write("programs/easybrandkit.js", `if (process.argv.includes("--version")) { console.log("0.5.0"); process.exit(0); }
 const fs = require("fs"); const params = JSON.parse(fs.readFileSync(0, "utf8"));
+fs.appendFileSync(${JSON.stringify(handed)}, JSON.stringify(params) + "\\n");
 fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
   if (!real) t.diagnostic("LAUNCH_FILM_TEST_EASYBRANDKIT names no easybrandkit: a stand-in reads the parameters launch-film hands it");
   const words = write(`words-${canary}.json`, JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8")));
@@ -170,7 +181,13 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
   fs.mkdirSync(filmDir);
   fs.copyFileSync(path.join(fixture, "screenshot-1.png"), path.join(filmDir, `shot-${canary}.png`));
   fs.cpSync(kit, path.join(filmDir, "brand"), { recursive: true });
-  const film = write(`film-${canary}/film.json`, { brand: "brand/brand.json", look: "launch", music: false, sfx: false, clips: [
+  // Its music a track of the user's, named with the canary, so the render
+  // hands ffmpeg the track's path too.
+  const track = path.join(filmDir, `track-${canary}.wav`);
+  const made = spawnSync(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:r=48000:d=8", "-ac", "2", "track.wav"], { cwd: filmDir, encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  fs.renameSync(path.join(filmDir, "track.wav"), track);
+  const film = write(`film-${canary}/film.json`, { brand: "brand/brand.json", look: "launch", music: path.basename(track), sfx: false, clips: [
     { kind: "screen", seconds: 2, image: `shot-${canary}.png`, mode: "pan" },
     { kind: "logo", seconds: 2, logo: `brand/logo-${canary}.png`, site: `acme-${canary}.example` }] });
   const cues = write(`cues-${canary}.json`, { fps: 25, beats: [0, 25, 50, 75], bars: [0], hits: [50], frames: 100, bpm: 120 });
@@ -186,25 +203,43 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
   // fail at once among them, which no look at /proc is sure to see.
   const strace = spawnSync("strace", ["-V"], { encoding: "utf8" }).status === 0;
   if (!strace) t.diagnostic("no strace here: the execs Chrome tries are not traced");
-  const traced = path.join(dir, "canary-strace.txt");
+  const traces = [];
+  const traced = (name) => {
+    if (!strace) return null;
+    const file = path.join(dir, `canary-strace-${name}.txt`);
+    traces.push(file);
+    return ["strace", "-f", "-qq", "-s", "4096", "-e", "trace=execve,execveat", "-e", "signal=none", "-o", file];
+  };
   const stop = watcher(canary);
   const runs = {};
   let seen;
   try {
     // A plan of the page, easybrandkit started as a plan starts it, through
     // --params -, one line as makersmcp writes it, under strace.
-    runs.plan = await run(["--params", "-"], { cwd: dir, env, input: `${JSON.stringify({ command: "plan", url: site, out: out("plan"), easybrandkit })}\n`,
-      command: strace ? ["strace", "-f", "-qq", "-s", "4096", "-e", "trace=execve,execveat", "-e", "signal=none", "-o", traced] : null });
+    runs.plan = await run(["--params", "-"], { cwd: dir, env, input: `${JSON.stringify({ command: "plan", url: site, out: out("plan"), easybrandkit })}\n`, command: traced("plan") });
+    // easybrandkit as a plan of an App Store listing starts it for the
+    // maker's site, the listing as the page that named it: named-by, which
+    // goes on its stdin with the rest (brand.js runEasybrandkit).
+    const listing = `https://apps.apple.com/us/app/acme-${canary}/id1234567890`;
+    // Run from a file, as the test's own command line would hold the canary.
+    const starts = write("named-by.js", `require(${JSON.stringify(path.join(root, "src", "brand.js"))}).runEasybrandkit(${JSON.stringify(site)}, ${JSON.stringify(out("named-by"))}, { command: ${JSON.stringify(easybrandkit)}, namedBy: ${JSON.stringify(listing)} }).then(() => process.exit(0), (err) => { process.stderr.write(err.message + "\\n"); process.exit(1); });`);
+    runs.namedBy = await new Promise((resolve) => {
+      const [program, ...args] = [...(traced("named-by") || []), process.execPath, starts];
+      const child = spawn(program, args, { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("close", (status) => resolve({ status, stderr }));
+    });
     // A plan given the kit and the words, from a file it removes, and the
     // film in one go would plan the same: the render of the film.json above
     // from a file it keeps, its output named too.
-    runs.given = await run(["--params-once", write("once-given.json", { command: "plan", url: site, brand: kit, words, out: out("given") })], { cwd: dir, env });
-    runs.render = await run(["--params", write("kept-render.json", { command: "render", film, output: path.join(filmDir, `movie-${canary}.mp4`), jobs: 1 })], { cwd: dir, env });
+    runs.given = await run(["--params-once", write("once-given.json", { command: "plan", url: site, brand: kit, words, out: out("given") })], { cwd: dir, env, command: traced("given") });
+    runs.render = await run(["--params", write("kept-render.json", { command: "render", film, output: path.join(filmDir, `movie-${canary}.mp4`), jobs: 1 })], { cwd: dir, env, command: traced("render") });
     const movie = path.join(filmDir, `movie-${canary}.mp4`);
-    runs.frames = await run(["--params", "-"], { cwd: dir, env, input: JSON.stringify({ command: "frames", film: movie, out: out("frames") }) });
-    runs.check = await run(["--params-once", write("once-check.json", { command: "check", film: movie, out: out("check"), cues, cuts: [0, 2], lufs: -14, expect: "1920x1080@25", seconds: 4, allow: ["3-4"] })], { cwd: dir, env });
-    runs.stills = await run(["--params", "-"], { cwd: dir, env, input: JSON.stringify({ command: "stills", source: film, for: ["og"] }) });
-    runs.icons = await run(["--params", "-"], { cwd: dir, env, input: JSON.stringify({ command: "icons", word: `rocket${canary}` }) });
+    runs.frames = await run(["--params", "-"], { cwd: dir, env, input: JSON.stringify({ command: "frames", film: movie, out: out("frames") }), command: traced("frames") });
+    runs.check = await run(["--params-once", write("once-check.json", { command: "check", film: movie, out: out("check"), cues, cuts: [0, 2], lufs: -14, expect: "1920x1080@25", seconds: 4, allow: ["3-4"] })], { cwd: dir, env, command: traced("check") });
+    runs.stills = await run(["--params", "-"], { cwd: dir, env, input: JSON.stringify({ command: "stills", source: film, for: ["og"] }), command: traced("stills") });
+    runs.icons = await run(["--params", "-"], { cwd: dir, env, input: JSON.stringify({ command: "icons", word: `rocket${canary}` }), command: traced("icons") });
     // As SKILL.md has an assistant run one: its parameters in a new file of
     // its own, run from the user's project through npx, from the package as
     // npm packs it.
@@ -218,7 +253,8 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
       const job = path.join(project, "launch-film-job.json");
       fs.writeFileSync(job, JSON.stringify({ command: "check", film: movie, out: `checked-${canary}` }));
       runs.skill = await new Promise((resolve) => {
-        const child = spawn("npx", ["--yes", "--offline", `--package=${tarball}`, "launch-film", "--params-once", job], { cwd: project, env: npmEnv, stdio: ["ignore", "pipe", "pipe"] });
+        const [program, ...args] = [...(traced("skill") || []), "npx", "--yes", "--offline", `--package=${tarball}`, "launch-film", "--params-once", job];
+        const child = spawn(program, args, { cwd: project, env: npmEnv, stdio: ["ignore", "pipe", "pipe"] });
         let stderr = "";
         child.stderr.on("data", (d) => (stderr += d));
         child.on("close", (status) => resolve({ status, stderr }));
@@ -230,25 +266,35 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
   }
   for (const [name, r] of Object.entries(runs)) {
     // A plan of a page on this machine through a real easybrandkit ends
-    // where easybrandkit refuses it; every other run ends well, check
-    // passing or failing its film.
-    if (name === "plan" && real) continue;
+    // where easybrandkit refuses it, in easybrandkit's words; every other
+    // run ends well, check passing or failing its film.
+    if ((name === "plan" || name === "namedBy") && real) {
+      assert.equal(r.status, 1, `${name}: ${r.stderr}`);
+      assert.match(r.stderr, /easybrandkit failed \(exit \d+\)/, `${name}: ${r.stderr}`);
+      continue;
+    }
     assert.ok(r.status === 0 || (name === "check" && r.status === 1) || (name === "skill" && r.status === 1), `${name}: ${r.status} ${r.stderr}`);
   }
+  // The stand-in easybrandkit was handed the listing as named-by, on its
+  // stdin with the address and the folder.
+  if (!real) assert.ok(fs.readFileSync(handed, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).some((p) => p["named-by"] && p["named-by"].includes(canary)), "named-by did not reach easybrandkit");
+  // The watcher looked all along, and saw launch-film run.
+  assert.ok(seen.looks >= 100, `the watcher looked ${seen.looks} times`);
+  assert.ok(seen.kits >= 5, `the watcher saw ${seen.kits} runs of launch-film`);
   assert.ok(fs.existsSync(path.join(filmDir, `movie-${canary}.mp4`)), runs.render.stderr);
   assert.ok(!fs.existsSync(path.join(dir, "once-given.json")) && !fs.existsSync(path.join(dir, "once-check.json")) && fs.existsSync(path.join(dir, "kept-render.json")));
   // No process held the canary but as a whole path on ffmpeg's or
   // ffprobe's command line: the film, its pictures and the folders a run
   // writes in, which ffmpeg takes by their paths.
   const media = /^(?:ffmpeg|ffprobe)$/;
-  assert.deepEqual(seen.filter((hit) => !(media.test(hit.program) && hit.whole)), [], "a process held the canary");
+  assert.deepEqual(seen.hits.filter((hit) => !(media.test(hit.program) && hit.whole)), [], "a process held the canary");
   const started = fs.readFileSync(spawns, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert.ok(started.length >= 10, `${started.length} programs started`);
   const ffmpegs = [path.basename(FFMPEG), "ffprobe"];
   assert.deepEqual(started.filter((p) => p.env.length || (p.argv.length && !(ffmpegs.includes(p.program) && p.argv.every(Boolean)))), [], "a program was started with the canary");
   assert.ok(started.some((p) => ffmpegs.includes(p.program) && p.argv.length), "no ffmpeg was given a path with the canary: the test reached none");
   if (strace) {
-    const execs = fs.readFileSync(traced, "utf8").split("\n").map(execOf).filter(Boolean);
+    const execs = traces.flatMap((file) => fs.readFileSync(file, "utf8").split("\n")).map(execOf).filter(Boolean);
     const holding = execs.filter((e) => [e.file, ...e.args].some((a) => a.includes(canary)));
     // Each exec Chrome tried for the page's addresses is a stand-in's, and
     // ends with ELOOP: no program started with them.
@@ -261,6 +307,12 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
     for (const e of holding.filter((x) => !tries.includes(x))) {
       assert.ok(media.test(path.basename(e.file)) && e.args.filter((a) => a.includes(canary)).every((a) => path.isAbsolute(a)), `${path.basename(e.file)}: ${e.args.filter((a) => a.includes(canary)).map((a) => a.replaceAll(canary, "<canary>")).join(" ")}`);
     }
+    // strace followed every run that starts ffmpeg: it saw ffmpeg and
+    // ffprobe given the film, its pictures, its track and the folders by
+    // their whole paths, the track among them.
+    const fed = holding.filter((e) => media.test(path.basename(e.file)));
+    assert.ok(fed.length >= 10, `strace saw ${fed.length} execs of ffmpeg or ffprobe with the canary`);
+    assert.ok(fed.some((e) => e.args.includes(track)), "strace saw no ffmpeg given the track");
     // And no program started for those addresses past the stand-ins.
     assert.deepEqual(execs.filter((e) => e.ok && /(?:^|\/)(?:xdg-open|xdg-email|xdg-settings|xdg-mime|x-www-browser|www-browser|sensible-browser|gio)$/.test(e.file)).map((e) => e.file), []);
   }
@@ -280,7 +332,7 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
     if (!stat.isFile() || stat.size > 64 * 1048576) continue;
     if (fs.readFileSync(at).includes(canary)) holders.push(name);
   }
-  const ours = /^(?:canary-[^/]+|kept-render\.json|words-[^/]+\.json|cues-[^/]+\.json|kit-[^/]+\/brand\.json|film-[^/]+\/(?:film\.json|brand\/brand\.json)|programs\/easybrandkit\.js)$/;
+  const ours = /^(?:canary-[^/]+|kept-render\.json|words-[^/]+\.json|cues-[^/]+\.json|kit-[^/]+\/brand\.json|film-[^/]+\/(?:film\.json|brand\/brand\.json)|programs\/(?:easybrandkit\.js|handed\.log)|named-by\.js)$/;
   const data = /(?:^|\/)(?:film\.json|words\.json|brand\.json|BRAND\.md|FACTS\.md|facts\.json|film\.timeline\.json|movie-[^/]+\.timeline\.json|CHECK\.md|check\.json|STILLS\.md)$/;
   assert.deepEqual(holders.filter((name) => !ours.test(name) && !data.test(name)), [], "a file holds the canary that is no text launch-film writes as data");
   assert.ok(holders.some((name) => /^given-[^/]+\/film\.json$/.test(name)), holders.join(", "));

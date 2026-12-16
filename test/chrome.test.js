@@ -676,15 +676,18 @@ test("the stand-ins stop the search for xdg-open and the like on a temp folder m
   // one that ran would note it.
   const mine = tmp();
   const ran = path.join(tmp(), "ran");
-  for (const name of require("../src/chrome").OPENERS) fs.writeFileSync(path.join(mine, name), `#!/bin/sh\necho ${name} >> ${sh(ran)}\n`, { mode: 0o755 });
+  // The names Chrome and xdg-open's scripts start, named here and not read
+  // from chrome.js, so one its stand-ins leave out fails here.
+  const OPENERS = ["xdg-open", "xdg-email", "x-www-browser", "www-browser", "sensible-browser", "xdg-settings", "xdg-mime"];
+  for (const name of OPENERS) fs.writeFileSync(path.join(mine, name), `#!/bin/sh\necho ${name} >> ${sh(ran)}\n`, { mode: 0o755 });
   const inside = (...args) => spawnSync("unshare", ["-rm", "sh", "-c", `mount -t tmpfs -o noexec,size=1m none ${sh(mount)} && exec "$@"`, "sh", process.execPath, ...args],
     { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: mount, LAUNCH_FILM_CHROME: chrome } });
   // Each name started through PATH with the stand-ins first, by env, whose
   // execvp is the system's as Chrome's is: it ends at the stand-in, 126.
   const tried = inside("-e", `const c = require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}); const dir = c.standIns();
 const { spawnSync } = require("child_process");
-console.log(c.OPENERS.map((name) => spawnSync("env", [name, "mailto:hello@acme-notes.example"], { env: { PATH: [dir, ${JSON.stringify(mine)}, process.env.PATH].join(":") } }).status).join(" "));`);
-  assert.equal(tried.stdout, `${require("../src/chrome").OPENERS.map(() => "126").join(" ")}\n`, tried.stderr);
+console.log(${JSON.stringify(OPENERS)}.map((name) => spawnSync("env", [name, "mailto:hello@acme-notes.example"], { env: { PATH: [dir, ${JSON.stringify(mine)}, process.env.PATH].join(":") } }).status).join(" "));`);
+  assert.equal(tried.stdout, `${OPENERS.map(() => "126").join(" ")}\n`, tried.stderr);
   assert.ok(!fs.existsSync(ran), fs.existsSync(ran) ? fs.readFileSync(ran, "utf8") : "");
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ look: "launch", clips: [{ kind: "scene", seconds: 3, scene: { type: "headline", title: "A title" } }] }));
