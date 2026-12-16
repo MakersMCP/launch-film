@@ -1010,3 +1010,34 @@ test("params.js says at its top what a kit gives it, (a) to (h), and is reframek
   assert.doesNotMatch(fs.readFileSync(path.join(root, "src", "out.js"), "utf8"), /function writeAll/);
 });
 
+test("README and SKILL.md tell each refusal of the parameters as it is: what became of a --params-once file where one was there, and nothing where none was, and every refusal SKILL.md quotes is in params.js's own words", () => {
+  const flat = (file) => fs.readFileSync(path.join(root, file), "utf8").replace(/\s+/g, " ");
+  const readme = flat("README.md");
+  for (const words of [
+    "which `--params-once` reads and, once launch-film takes the parameters, removes before any other work,",
+    "A file it refuses, as a film or a film.json given there by mistake, or parameters with an address that is none, stays as it was, and the refusal says so; a refusal of what they name, as a film that is not there, comes once the file is removed, and says that.",
+    "`--params-once <file>` from a file it removes once it takes the parameters, before any folder is looked at or any program starts, and leaves as it was when it refuses them, as the refusal then says wherever a file was there to leave,",
+    "and so are, before the text is parsed, a text that is not UTF-8, anything but an object at its top, an object nested more than 8 levels deep, one of more than 64 members and one of more than 65,536 values in all, which no parameters reach.",
+    "and a `--params-once` file that has a second name (a hard link), that is replaced or written anew while it is read, or that cannot be removed refuses the run, and is left as it was, or, where its name was taken again meanwhile, or on a disk without hard links (FAT, exFAT), where it cannot be linked back, beside it under the private name the refusal gives.",
+    "A file named `.<name>.params-` and 32 hex digits beside a file of parameters, `<name>` its name or the start of a long one, holds the parameters of a run killed in the instant of their removal, and is safe to remove;",
+    "\"has another name too\" means the file has a second name, a hard link elsewhere or, on NTFS, the short DOS name Windows gives a long name: write the parameters to a new file, or keep this one with `--params`.",
+  ]) assert.ok(readme.includes(words), words);
+  const skill = flat(path.join("skills", "launch-film", "SKILL.md"));
+  for (const words of [
+    "launch-film reads the file and removes it once it takes the parameters, before any other work, so write a new one for each run; a file it refuses stays as it was, and the refusal says so,",
+    '"is not JSON", "is not UTF-8 text", "holds a list", "is nested more than 8 levels deep", "holds more than 64 members" or "holds more than 65,536 values" means its text, to write again;',
+    '"is a link", "belongs to another user", "has another name too", "changed while it was read" or "could not be removed" means the file itself',
+    'Where a refusal of a `--params-once` run says the file "was left as it was" or "was removed", at its end or within it, that is what became of it; one that says neither, as "no such file" or "was taken away while it was read", found no file there to leave, and one that says what was at its name "was left under the name" of a hidden file beside it gives where that is: tell the user.',
+    "A file named `.<name>.params-` and 32 hex digits beside a parameters file (`<name>` its name, or the start of a long one) holds the parameters of a run killed in the instant of their removal: it is safe to remove.",
+    '"has another name too" means the parameters file has a second name, a hard link elsewhere or, on NTFS, its short DOS name: write the parameters to a new file.',
+  ]) assert.ok(skill.includes(words), words);
+  assert.doesNotMatch(skill, /ends saying whether the file|Each such line says whether/);
+  // Each refusal it quotes of the file of parameters, in params.js's words,
+  // its bounds as the messages write them.
+  const { DEEPEST, MEMBERS, VALUES } = require(PARAMS);
+  const source = fs.readFileSync(PARAMS, "utf8").replace(/\$\{DEEPEST\}/g, String(DEEPEST)).replace(/\$\{MEMBERS\}/g, String(MEMBERS)).replace(/\$\{VALUES\.toLocaleString\("en-US"\)\}/g, VALUES.toLocaleString("en-US")).replace(/\$\{away\}/g, "the name");
+  const part = skill.slice(skill.indexOf("A line that names `--params-once` or `--params` is about the file of parameters"), skill.indexOf("tell the user.", skill.indexOf("A line that names `--params-once`")));
+  const quotes = [...part.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(quotes.length >= 15, quotes.join(", "));
+  for (const quote of quotes) assert.ok(source.includes(quote), quote);
+});
