@@ -419,6 +419,7 @@ test("a --params-once file is removed only once its parameters are built: a film
     [check, /^--file is not an option of launch-film <url>/],
     [write("mistake-unknown.json", { command: "looks", wat: 1 }), /^--wat is not an option of launch-film looks, which takes no options$/],
     [write("mistake-bounds.json", { command: "render", film: "film.json", jobs: 9 }), /^--jobs "9": give a whole number from 1 to 4$/],
+    [write("mistake-output.json", { command: "render", film: "film.json", output: "film/movie.m3u8" }), /^--output \S+movie\.m3u8: \.m3u8 is no kind of film file launch-film writes as one file/],
     [write("mistake-list.json", [{ command: "looks" }]), /holds a list, not one JSON object: /],
   ]) {
     const before = fs.readFileSync(file);

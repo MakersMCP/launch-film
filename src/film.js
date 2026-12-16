@@ -537,6 +537,27 @@ async function pool(items, jobs, fn) {
 // The kinds of file the film is written as without a try first: H.264 and
 // AAC with faststart, as the last ffmpeg call writes them.
 const FILM_KINDS = new Set([".mp4", ".m4v", ".mov", ".mkv"]);
+// The kinds of one file that holds a film, the others tried first (below).
+// A name of another kind is refused by its name before any work: ffmpeg
+// writes .m3u8 as an HLS playlist with its segments beside it, .mpd as a
+// DASH manifest with its chunks, and a picture's kind as one picture, and
+// launch-film's verify found a film.m3u8 said to be "Rendered 6.0 s" while
+// the segments it names were gone with the run's own files.
+const ONE_FILE = new Set([...FILM_KINDS, ".webm", ".avi", ".ts", ".m2ts", ".mts", ".flv", ".f4v", ".3gp", ".3g2", ".nut", ".mxf", ".mpg", ".mpeg", ".ogv", ".wmv", ".asf"]);
+
+// Why the film `out`, --output's whole path, cannot be written by its name
+// alone, or null: one of launch-film's own, a name with no extension, or
+// one of a kind that is no one file of a film. The command line and the
+// parameters are refused so before any work (bin/launch-film.js, build),
+// a --params-once file left as it was with them.
+function outputNamed(out) {
+  const named = `--output ${out}`;
+  if (path.basename(out).startsWith(".launch-film-")) return `${named}: a name that starts with .launch-film- is one of launch-film's own: give another`;
+  const kind = path.extname(out).toLowerCase();
+  if (!kind) return `${named} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`;
+  if (!ONE_FILE.has(kind)) return `${named}: ${kind} is no kind of film file launch-film writes as one file, as a playlist with its segments or a picture is not: give a name that ends in .mp4, .mov or .mkv`;
+  return null;
+}
 
 // Why the film cannot be written to `out` (--output when `given`), or null.
 // Read before anything renders: the name was first used once every clip had
@@ -550,7 +571,8 @@ const FILM_KINDS = new Set([".mp4", ".m4v", ".mov", ".mkv"]);
 // as it does with a film.mp4.
 async function outputProblem(out, given) {
   const named = given ? `--output ${out}` : out;
-  if (path.basename(out).startsWith(".launch-film-")) return `${named}: a name that starts with .launch-film- is one of launch-film's own: give another`;
+  const unnamed = given && outputNamed(out);
+  if (unnamed) return unnamed;
   let folder = false;
   try {
     folder = fs.statSync(out).isDirectory();
@@ -560,7 +582,6 @@ async function outputProblem(out, given) {
   if (folder) return given ? `${named} is a folder: give the film's file in it, such as ${path.join(out, "film.mp4")}` : `${named} is a folder, where the film goes: move it, or give --output another file`;
   const kind = path.extname(out).toLowerCase();
   if (FILM_KINDS.has(kind)) return null;
-  if (!kind) return `${named} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`;
   const work = tempDir("launch-film-work-");
   const write = (name) => run(["-f", "lavfi", "-i", "color=c=black:s=16x16:r=25", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-frames:v", "1", "-t", "0.04",
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path.join(work, name)]);
@@ -732,4 +753,4 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
   }
 }
 
-module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };
+module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };

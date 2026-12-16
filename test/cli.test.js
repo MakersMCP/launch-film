@@ -1149,15 +1149,25 @@ test("a render refuses an --output it could not write the film to before any Chr
   fs.rmSync(path.join(dir, "film.mp4"));
   fs.mkdirSync(path.join(dir, "adir"));
   fs.writeFileSync(path.join(dir, "adir", "notes.txt"), "the user's");
+  fs.mkdirSync(path.join(dir, "adir.mp4"));
   const chrome = noteChrome();
   const before = snap(dir);
   const render = (...args) => cliWith({ LAUNCH_FILM_CHROME: chrome.chrome }, "render", path.join(dir, "film.json"), ...args);
   const out = (name) => path.join(dir, name);
   for (const [name, said] of [
     [".launch-film-x.mp4", `--output ${out(".launch-film-x.mp4")}: a name that starts with .launch-film- is one of launch-film's own: give another`],
-    ["adir", `--output ${out("adir")} is a folder: give the film's file in it, such as ${path.join(out("adir"), "film.mp4")}`],
+    // A folder by its name alone, which has no extension, is refused for
+    // that with the other values given, before any work; one whose name
+    // ends as a film's, once launch-film looks at it.
+    ["adir", `--output ${out("adir")} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`],
+    ["adir.mp4", `--output ${out("adir.mp4")} is a folder: give the film's file in it, such as ${path.join(out("adir.mp4"), "film.mp4")}`],
     ["noext", `--output ${out("noext")} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`],
     ["film.webm", `--output ${out("film.webm")}: ffmpeg cannot write the film as a .webm file (H.264 video and AAC sound): give a name that ends in .mp4, .mov or .mkv`],
+    // A kind that is no one file of a film, refused by its name: ffmpeg
+    // wrote .m3u8 as a playlist and segments beside it, which the run's
+    // own files took away, and said "Rendered 6.0 s" (launch-film's
+    // verify), .mpd as a manifest and chunks, and a picture's kind as one.
+    ...[".m3u8", ".mpd", ".png", ".M3U8"].map((kind) => [`film${kind}`, `--output ${out(`film${kind}`)}: ${kind.toLowerCase()} is no kind of film file launch-film writes as one file, as a playlist with its segments or a picture is not: give a name that ends in .mp4, .mov or .mkv`]),
   ]) {
     const r = render("--output", out(name));
     assert.equal(r.status, 1, r.stderr);

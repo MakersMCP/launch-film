@@ -386,6 +386,13 @@ function build(r) {
     throw new ArgumentError(`--seconds "${cut(flags.seconds)}": give a length from 20 to 40 seconds, such as 30`);
   }
   if (flags.jobs !== undefined && !/^[1-4]$/.test(flags.jobs)) throw new ArgumentError(`--jobs "${cut(flags.jobs)}": give a whole number from 1 to 4`);
+  // The film's file by its name alone (film.js, outputNamed): one of
+  // launch-film's own, one with no extension, or one of a kind that is no
+  // one file of a film, as a playlist (.m3u8) is not.
+  if (flags.output !== undefined) {
+    const unnamed = require("../src/film").outputNamed(path.resolve(flags.output));
+    if (unnamed) throw new ArgumentError(unnamed);
+  }
   // A list's items each one target or stretch, as a comma text gives them.
   const items = (key) => (Array.isArray(raw.get(key)) ? raw.get(key) : []);
   if (flags.for !== undefined) {
