@@ -403,7 +403,25 @@ function build(r) {
     parseAllow(flags.allow);
     if (Array.isArray(flags.cuts) && flags.cuts.some((at) => at < 0)) throw new ArgumentError(`--cuts ${cutJson(flags.cuts)} is not a list of seconds`);
   }
+  // The address a plan, the film in one go and stills of a site read, by
+  // its form alone (normaliseUrl, which opens nothing): one that is none is
+  // refused here with the rest, in the words it was refused in as the run
+  // began, so a --params-once file is left as it was for it too (the lead's
+  // fix 1b of 2026-12-16), where it had been removed first.
+  if ((command === "make" || command === "plan" || takes === "stills") && !normaliseUrl(rest[0])) throw new ArgumentError(noAddress(command, rest[0], r.from));
   return { ...options, command, takes, rest, flags };
+}
+
+// Why `given` is no address of the site, for `command`'s refusal: a plan
+// asks for one, stills for one or a film.json, and the film in one go, whose
+// command line holds the address where a command's name stands, says it is
+// neither. An address at localhost or [::1] is told what to give instead.
+function noAddress(command, given, from) {
+  const hint = loopbackHint(given);
+  if (command === "plan") return `give the site's address, ${example(from, "launch-film plan example.com", '{"command": "plan", "url": "example.com"}')}${hint}`;
+  if (command === "stills") return `"${cut(given)}" is not an address or a film.json${hint}`;
+  if (hint) return `"${cut(given)}" is not a command or an address${hint}`;
+  return `"${cut(given)}" is not a command or an address. ${from === "params" ? 'Give the site\'s address, for example {"url": "example.com"}.' : "Run launch-film --help."}`;
 }
 
 // The programs a command runs, looked at before any work (programs.js): one
@@ -754,7 +772,7 @@ async function main() {
     process.stdout.write(HELP);
     return;
   }
-  const { command, takes, rest, flags, from } = options;
+  const { command, takes, rest, flags } = options;
   // The easybrandkit given, or else the one LAUNCH_FILM_EASYBRANDKIT names,
   // is a path alone, of easybrandkit's script or program, and is looked at
   // by every command that takes --easybrandkit, whether or not it comes to
@@ -874,8 +892,8 @@ async function main() {
       ready();
       r = await makeStills(filmFile, { targets: flags.for, log: say });
     } else {
+      // An address, as build found it: one that is none was refused there.
       const url = normaliseUrl(rest[0]);
-      if (!url) return fail(`"${cut(rest[0])}" is not an address or a film.json${loopbackHint(rest[0])}`);
       const inputs = planArgs(flags, url, [...PLANNED, "stills", ...stillsMade(flags.for).map((name) => path.join("stills", name))]);
       ready(url);
       // The address given is the run's own: its scheme, host and port are
@@ -896,12 +914,8 @@ async function main() {
     return;
   }
   const isPlan = command === "plan";
+  // An address, as build found it: one that is none was refused there.
   const url = normaliseUrl(rest[0]);
-  if (!url) {
-    const hint = loopbackHint(rest[0]);
-    if (isPlan) return fail(`give the site's address, ${example(from, "launch-film plan example.com", '{"command": "plan", "url": "example.com"}')}${hint}`);
-    return fail(hint ? `"${cut(rest[0])}" is not a command or an address${hint}` : `"${cut(rest[0])}" is not a command or an address. ${from === "params" ? 'Give the site\'s address, for example {"url": "example.com"}.' : "Run launch-film --help."}`);
-  }
   const { framesMade } = require("../src/frames");
   const made = isPlan ? [] : ["film.mp4", "film.timeline.json", "frames", ...framesMade().map((name) => path.join("frames", name))];
   const inputs = planArgs(flags, url, [...PLANNED, ...made]);

@@ -203,7 +203,8 @@ test("with any of the three spellings nothing else stands on the command line: w
   // After -- a spelling is what the command reads, and as an option's value
   // given with = it is that value.
   assert.deepEqual(build(readArgv(["check", "--", "--params"])).rest, ["--params"]);
-  assert.deepEqual(build(readArgv(["--", "--params-once", "x.json"])).rest, ["--params-once", "x.json"]);
+  // So it is the address of the film in one go, which is none.
+  assert.throws(() => build(readArgv(["--", "--params-once", "x.json"])), { message: '"--params-once" is not a command or an address. Run launch-film --help.' });
   assert.equal(build(readArgv(["check", "f.mp4", "--out=--params"])).flags.out, "--params");
 });
 
@@ -438,6 +439,32 @@ test("a --params-once file is removed only once its parameters are built: a film
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stderr, `launch-film: ${asNamed(path.join(dir, "no-film.json"))} is not a file, and ${asNamed(gone)} was removed\n`);
   assert.ok(!fs.existsSync(gone));
+});
+
+// The lead's fix 1b of 2026-12-16, found by launch-film's verify: the form
+// of the address the film in one go, a plan and stills read was judged once
+// the --params-once file was gone, so an address that is none was refused
+// saying the file was removed, where a plan given none left it: every
+// command refuses one now with the rest of the parameters, in its own words.
+test("an address that is none, or none given, leaves a --params-once file as it was for the film in one go, a plan and stills alike, each refused in its own words with exit 1 and saying so", () => {
+  for (const object of [
+    { url: "ftp://x.com" }, { url: "not an address" }, { url: "" }, { url: "localhost:3000" }, { command: "make" }, { command: "make", url: "javascript:alert(1)" },
+    { command: "plan" }, { command: "plan", url: "ftp://x.com" }, { command: "plan", url: "localhost:3000" }, { command: "plan", url: "a b.com" },
+    { command: "stills", source: "ftp://x.com" }, { command: "stills", source: "[::1]:8080" },
+  ]) {
+    const file = write("no-address.json", object);
+    const before = fs.readFileSync(file);
+    const r = kit(["--params-once", file]);
+    assert.equal(r.status, 1, `${JSON.stringify(object)}: ${r.stderr}`);
+    let words;
+    assert.throws(() => build(readObject(object)), (err) => (words = err.message, true));
+    assert.equal(r.stderr, `launch-film: ${words.replace(/\.$/, "")}, and ${asNamed(file)} was left as it was\n`, JSON.stringify(object));
+    assert.deepEqual(fs.readFileSync(file), before, JSON.stringify(object));
+  }
+  // The same words on the command line, as the flags' tests give them.
+  assert.equal(kit(["plan", "ftp://x.com"]).stderr, "launch-film: give the site's address, e.g. launch-film plan example.com\n");
+  assert.equal(kit(["stills", "ftp://x.com"]).stderr, 'launch-film: "ftp://x.com" is not an address or a film.json\n');
+  assert.equal(kit(["ftp://x.com"]).stderr, 'launch-film: "ftp://x.com" is not a command or an address. Run launch-film --help.\n');
 });
 
 test("a --params-once file is gone before the run looks at any folder it writes in and before it starts its first program, in a plan and in a render", () => {
@@ -704,8 +731,10 @@ test("every value the parameters give is a value, never an option: a film named 
     assert.equal(r.status, 1, r.stderr);
     assert.doesNotMatch(r.stderr, /is not an option|needs a value|^Usage/m);
   }
-  assert.deepEqual(build(readObject({ command: "render", film: "f.json", output: "--keep" })).flags, { output: "--keep" });
-  assert.deepEqual(build(readObject({ url: "--help" })).rest, ["--help"]);
+  assert.deepEqual(build(readObject({ command: "render", film: "f.json", output: "--keep.mp4" })).flags, { output: "--keep.mp4" });
+  // An address that reads like an option is refused as no address, with
+  // the parameters' other values, before any work.
+  assert.throws(() => build(readObject({ url: "--help" })), { message: '"--help" is not a command or an address. Give the site\'s address, for example {"url": "example.com"}.' });
   const r = runParams({ url: "--help" });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, 'launch-film: "--help" is not a command or an address. Give the site\'s address, for example {"url": "example.com"}.\n');
@@ -842,7 +871,9 @@ test("SKILL.md runs launch-film only as its parameters in a file, or doctor, loo
   const objects = [...blocks.filter((b) => b.kind === "json").flatMap((b) => b.lines.filter((l) => /"command"|"url"/.test(l))), ...spans.filter((s) => /^\{.*\}$/.test(s) && /"command"|"url"/.test(s))]
     .filter((text) => !/"track"|"timeout"/.test(text));
   assert.ok(objects.length >= 7, objects.join("\n"));
-  for (const text of objects) assert.doesNotThrow(() => build(readObject(JSON.parse(text))), text);
+  // An address it shows by its place, as <url>, stands for one.
+  const filled = (object) => Object.fromEntries(Object.entries(object).map(([key, value]) => [key, (key === "url" || key === "source") && /^<[^>]+>$/.test(value) ? "example.com" : value]));
+  for (const text of objects) assert.doesNotThrow(() => build(readObject(filled(JSON.parse(text)))), text);
   assert.ok(skill.includes("Never type a name, an address or words from the user, a page or a file into a shell command"));
   assert.ok(skill.replace(/\s+/g, " ").includes("is the user's to act on: tell the user, and never remove or move the user's files yourself"));
   assert.ok(skill.replace(/\s+/g, " ").includes("`--out` is `out`, `--seconds 30` is `\"seconds\": 30`"));
