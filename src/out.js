@@ -47,6 +47,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { oneLine } = require("./confine");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
 const STALE = 15 * 60 * 1000;
@@ -199,10 +200,12 @@ function copyPlain(from, to, { held = false } = {}) {
   });
 }
 
-// A name on one line: a line break or another control character in it,
-// and a backslash, are written escaped.
+// A name on one line: a line break or another control character in it, a
+// format character such as a bidi control, which turns what follows around
+// (kit lessons 3.18), and a backslash, are written escaped, as in
+// launch-film-kept.txt, which a person reads with cat.
 const ESCAPES = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
-const plain = (name) => String(name).replace(/[\\\p{Cc}\u2028\u2029]/gu, (c) => ESCAPES[c] || `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+const plain = (name) => String(name).replace(/[\\\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => ESCAPES[c] || (c.codePointAt(0) > 0xffff ? `\\u{${c.codePointAt(0).toString(16)}}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
 
 // Whether it is gone: a folder another program is still writing to, or
 // holds open (on Windows), may stay, and why(err) is told the reason.
@@ -759,12 +762,14 @@ function keep(run, stuck) {
 // renamed keeps its own name, and sweep never removes it either. The note
 // is made as a new file, so a link or a file of its name already there is
 // never written through; the folder is kept without it then. Each file is
-// listed on a line of its own, whatever its name holds.
+// listed on a line of its own, whatever its name holds, and the folders the
+// note names are written on its lines with their controls escaped
+// (confine.js, oneLine), as a person reads the note with cat.
 function keepFolder(folder, files, what) {
   const home = shown(path.dirname(folder));
   try {
-    fs.writeFileSync(path.join(folder, "launch-film-kept.txt"), `${what}:\n${files.map((f) => `  ${plain(f)}`).join("\n")}\n` +
-      `They are in .old here, each by its path from ${home}. Put back the ones you want, then remove this folder: launch-film leaves it alone.\n`, { flag: "wx" });
+    fs.writeFileSync(path.join(folder, "launch-film-kept.txt"), `${oneLine(what)}:\n${files.map((f) => `  ${plain(f)}`).join("\n")}\n` +
+      `They are in .old here, each by its path from ${oneLine(home)}. Put back the ones you want, then remove this folder: launch-film leaves it alone.\n`, { flag: "wx" });
   } catch {
     // Kept all the same.
   }

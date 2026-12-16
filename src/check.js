@@ -21,7 +21,8 @@ const frames = require("./frames");
 const { readCues } = require("./cues");
 const draw = require("./draw");
 const { within, save } = require("./out");
-const { filmListed } = require("./confine");
+const { filmListed, md } = require("./confine");
+const { toJson } = require("./json");
 const { cut } = require("./params");
 
 const RULES = {
@@ -344,7 +345,7 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
     rules: RULES,
     files: { report: "CHECK.md", sheet: "sheet.png", wave: "wave.png" },
   };
-  save(job.out("check.json"), JSON.stringify(result, null, 2) + "\n");
+  save(job.out("check.json"), toJson(result, 2) + "\n");
   save(job.out("CHECK.md"), report(result, { film, source }));
   return { ...result, dir };
 }
@@ -353,7 +354,9 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
 function report(r, { film, source }) {
   const lines = [];
   const verdict = r.pass ? `PASS${r.warnings.length ? ` with ${r.warnings.length} warning${r.warnings.length > 1 ? "s" : ""}` : ""}` : `FAIL (${r.failed.join(", ")})`;
-  lines.push(`# ${path.basename(film)}: ${verdict}`, "");
+  // The film's name and the timeline's labels come from outside: each as
+  // a Markdown report takes a name (confine.js, md).
+  lines.push(`# ${md(path.basename(film))}: ${verdict}`, "");
   lines.push(`${r.video.width}x${r.video.height} at ${r.video.fps} fps, ${r.video.seconds} s${r.audio ? `, sound ${r.audio.channels === 2 ? "in stereo" : `on ${r.audio.channels} channel${r.audio.channels > 1 ? "s" : ""}`} at ${r.audio.sampleRate} Hz` : ", no sound"}.`, "");
   lines.push("| Check | Result | Asked for | Found |", "| --- | --- | --- | --- |");
   for (const c of r.checks) lines.push(`| ${c.name} | ${c.status} | ${c.expected || ""} | ${c.found} |`);
@@ -372,7 +375,7 @@ function report(r, { film, source }) {
     if (r.cues.hits.length) lines.push("", `Hits in the cues: ${r.cues.hits.map((h) => at(h)).join(", ")}.`);
   } else {
     lines.push("| # | At | Frame | Kind |", "| --- | --- | --- | --- |");
-    for (const c of r.cuts) lines.push(`| ${c.index} | ${c.at.toFixed(3)} s | ${c.frame} | ${c.label || (c.hard ? "cut" : "soft change")} |`);
+    for (const c of r.cuts) lines.push(`| ${c.index} | ${c.at.toFixed(3)} s | ${c.frame} | ${c.label ? md(c.label) : c.hard ? "cut" : "soft change"} |`);
     lines.push("", "Give the music's cues.json with --cues to check the cuts against the beat.");
   }
   lines.push("", "## Pictures", "", "- sheet.png: a frame from each shot, once its entrance has played, with the cut's number and time.",

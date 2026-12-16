@@ -17,6 +17,7 @@ const { readPixels } = require("./ffmpeg");
 const { save } = require("./out");
 const { brandText } = require("./brand");
 const web = require("./web");
+const { toJson } = require("./json");
 
 const STORE_HOSTS = /(^|\.)(apple\.com|google\.com|youtube\.com|instagram\.com|x\.com|twitter\.com|facebook\.com|linkedin\.com|tiktok\.com|linktr\.ee)$/i;
 
@@ -185,7 +186,7 @@ async function storeBrand(url, dir, { runEasybrandkit, log = () => {}, guard = n
   brand.app = { name: listing.name, by: listing.by, site: listing.seller || "" };
   brand.stores = [store, ...(brand.stores || []).filter((s) => s && s.type !== "appstore")];
   const brandFile = path.join(dir, "brand.json");
-  save(brandFile, JSON.stringify(brand, null, 2) + "\n");
+  save(brandFile, toJson(brand, 2) + "\n");
   return { brandFile, words: wordsFromListing(listing), listing };
 }
 

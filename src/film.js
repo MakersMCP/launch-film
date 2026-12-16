@@ -18,6 +18,7 @@ const { readBrand } = require("./brand");
 const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
 const confine = require("./confine");
+const { toJson } = require("./json");
 const { readDoc, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
 const { MUSICFIT } = require("./pins");
@@ -164,7 +165,7 @@ function loadFilm(file) {
 // would refuse, is refused before it is written, in the words they refuse
 // one in (doc.js, largerThan), so a plan never writes one they do not read.
 function filmText(film) {
-  const text = JSON.stringify(film, null, 2) + "\n";
+  const text = toJson(film, 2) + "\n";
   if (Buffer.byteLength(text) > FILM_MOST) throw largerThan("the film.json this plan makes", FILM_MOST);
   return text;
 }
@@ -723,7 +724,7 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
     // Each encode is made in the part folder, under a name no output can
     // have (out.js), so what is not kept goes with it.
     await addSound({ video, wav, out: job.out(path.basename(out)), seconds: total, tries: (n) => path.join(job.part, `.launch-film-sound-${n}${path.extname(out)}`) });
-    save(job.out(timelineOf(out)), JSON.stringify(timeline, null, 2) + "\n");
+    save(job.out(timelineOf(out)), toJson(timeline, 2) + "\n");
     return { output: out, seconds: total, clips: timeline.clips, notes };
   } finally {
     if (!keep) release(work);

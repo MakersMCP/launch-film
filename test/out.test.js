@@ -151,6 +151,27 @@ async function withPartStuck(fn) {
   }
 }
 
+// The note of earlier files kept is read with cat: a file's name and the
+// folder it names, as the user's earlier files and folders have them, are
+// written with every control and bidi character escaped, where U+202E and
+// U+0085 stood in it as they were (the train's rule of 2026-12-16).
+test("the note of earlier files kept names them and their folder with every control and bidi character escaped", async () => {
+  const hostile = "\u001b]0;title\u0007\u009b31m\u0085\u202e";
+  const dir = path.join(tmp(), `out ${hostile}`);
+  fs.mkdirSync(dir);
+  write(dir, { [`brand/brand ${hostile}.json`]: "old kit" });
+  await withPartStuck(() => out.within(dir, async (run) => {
+    fs.mkdirSync(run.folder("brand"));
+    fs.writeFileSync(path.join(run.part, "brand", `brand ${hostile}.json`), "new kit");
+  }));
+  out.noticed();
+  const kept = fs.readdirSync(dir).filter((n) => n.startsWith("launch-film-kept-"));
+  assert.equal(kept.length, 1, fs.readdirSync(dir).join(", "));
+  const note = fs.readFileSync(path.join(dir, kept[0], "launch-film-kept.txt"), "utf8");
+  assert.doesNotMatch(note, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  assert.match(note, /brand\/brand \\u001b\]0;title\\u0007\\u009b31m\\u0085\\u202e\.json/);
+});
+
 test("earlier files that still cannot be removed are kept and said, and no later run tells of a killed run", async () => {
   const dir = tmp();
   write(dir, { "brand/brand.json": "old kit" });

@@ -169,4 +169,20 @@ const said = (name, room = 100) => {
 // characters, so that a folder's own long path is said whole.
 const saidPath = (file) => said(file, 300);
 
-module.exports = { confined, outside, listOf, filmListed, said, saidPath, oneLine, CONTROL };
+// A name from outside, as a film's file name, a timeline's labels or a
+// font's name, for a Markdown report (CHECK.md, STILLS.md): as it is when it
+// is plain, letters, digits, _, . and - but not first; else on one line,
+// each character that acts on a terminal or hides in text as ?, and each
+// that Markdown reads as code, emphasis, a link, HTML, a heading or a table
+// cell after a backslash, so it adds no line, heading or link of its own to
+// a report agents read (kit lessons 3.18; reframekit's lib/text.js md). A
+// film named with an escape and U+202E put both into CHECK.md's heading as
+// they were.
+const PLAIN = /^\w[\w.-]*$/;
+const HIDDEN = /[\p{Cc}\u2028\u2029\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}\p{Cs}]/gu;
+const md = (name) => {
+  const text = String(name);
+  return PLAIN.test(text) ? text : text.replace(HIDDEN, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
+};
+
+module.exports = { confined, outside, listOf, filmListed, said, saidPath, oneLine, md, CONTROL };

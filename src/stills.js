@@ -19,7 +19,7 @@ const { markEnd } = require("./plan");
 const { within, reason, save } = require("./out");
 // A name film.json gives, and a path made from one, on one line and cut when
 // long (confine.js).
-const { said, saidPath } = require("./confine");
+const { said, saidPath, md } = require("./confine");
 const { cut } = require("./params");
 
 // What each target makes. kind: hero (mark, promise and screen), tile (the
@@ -235,11 +235,20 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
     // Where it is once the run has ended.
     made.push({ name: `${j.name}.png`, file: path.join(outDir, `${j.name}.png`), W: j.W, H: j.H, use: j.use });
   }
-  const lines = ["# Launch stills", "", `Made by launch-film from ${path.relative(outDir, path.resolve(filmFile)) || "film.json"} in the ${look} look. Every picture is an opaque PNG at the exact size its place asks for.`, "",
-    "| File | Size | For |", "| --- | --- | --- |", ...made.map((f) => `| ${f.name} | ${f.W}x${f.H} | ${f.use} |`), ""];
-  if (notes.length) lines.push("Notes:", "", ...notes.map((n) => `- ${n}`), "");
-  save(run.out("STILLS.md"), lines.join("\n"));
+  save(run.out("STILLS.md"), stillsReport({ outDir, filmFile, look, made, notes }));
   return { dir: outDir, files: made, notes };
 }
 
-module.exports = { makeStills, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, TARGETS };
+// STILLS.md: the pictures made, what each is for, and the notes. The
+// film.json's path and the notes, which name typefaces, pictures and what a
+// page said, come from outside: each is written as a Markdown report takes
+// a name (confine.js, md), where a font's name with an escape and U+202E
+// reached the report as it was.
+function stillsReport({ outDir, filmFile, look, made, notes }) {
+  const lines = ["# Launch stills", "", `Made by launch-film from ${md(path.relative(outDir, path.resolve(filmFile)) || "film.json")} in the ${look} look. Every picture is an opaque PNG at the exact size its place asks for.`, "",
+    "| File | Size | For |", "| --- | --- | --- |", ...made.map((f) => `| ${f.name} | ${f.W}x${f.H} | ${f.use} |`), ""];
+  if (notes.length) lines.push("Notes:", "", ...notes.map((n) => `- ${md(n)}`), "");
+  return lines.join("\n");
+}
+
+module.exports = { makeStills, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, TARGETS };

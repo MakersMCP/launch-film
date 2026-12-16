@@ -20,6 +20,7 @@ const path = require("path");
 const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, writeAll } = require("../src/out");
 const { paramsForm, readParams, removeFile, fileFate, cut, cutJson, ArgumentError } = require("../src/params");
 const { oneLine } = require("../src/confine");
+const { toJson } = require("../src/json");
 
 const HELP = `launch-film: a 20-40 second launch film made from a product's own site.
 
@@ -450,6 +451,15 @@ function fated(text) {
   return fate ? `${String(text).replace(/[.\s]+$/, "")}, and ${fate}` : text;
 }
 
+// easybrandkit's own words, which --verbose passes on as they come: each
+// line on its own, every other character that acts on a terminal written as
+// its escape (confine.js, oneLine), as a page's words and names reach them;
+// easybrandkit 0.5.0's line naming its folder carried a U+202E as it was.
+const passedOn = (text) => shown(text).replace(/\r\n/g, "\n").split("\n").map(oneLine).join("\n");
+// A line of launch-film's own that names what came from outside, as a store
+// listing's site or easybrandkit's last words (store.js): on one line, its
+// controls written as their escapes.
+const sayLine = (text) => say(`${oneLine(shown(String(text).replace(/\n$/, "")))}\n`);
 // Written whole before anything goes on, as the process can end right
 // after (out.js, writeAll): a progress line, a note or the last line.
 const say = (text) => writeAll(2, text);
@@ -641,22 +651,22 @@ async function makePlan(url, flags, run, inputs) {
       // lookup API.
       say(`Reading the store listing with easybrandkit...\n`);
       try {
-        brandFile = await runEasybrandkit(url, local, { command: flags.easybrandkit, log: (t) => flags.verbose && say(shown(t)) });
+        brandFile = await runEasybrandkit(url, local, { command: flags.easybrandkit, log: (t) => flags.verbose && say(passedOn(t)) });
         const kit = JSON.parse(brandText(brandFile));
         const listing = (kit.stores || []).find((s) => s && /appstore|googleplay/i.test(String(s.type)) && s.ok !== false);
         if (!listing) throw new Error("easybrandkit read no store listing from it");
         kit.app = { name: listing.name || kit.name || "", by: listing.by || "", site: listing.site || "" };
-        save(brandFile, JSON.stringify(kit, null, 2) + "\n");
+        save(brandFile, toJson(kit, 2) + "\n");
       } catch (err) {
         if (!appStoreId(url)) throw err;
         say(`easybrandkit could not read the listing (${oneLine(shown(err.message.split(". ")[0]))}); reading it from the App Store instead.\n`);
         fs.rmSync(local, { recursive: true, force: true });
-        const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: say, guard: require("../src/web").run() });
+        const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: sayLine, guard: require("../src/web").run() });
         brandFile = made.brandFile;
       }
     } else {
       say(`Reading the brand of ${url} with easybrandkit...\n`);
-      brandFile = await runEasybrandkit(url, local, { command: flags.easybrandkit, log: (t) => flags.verbose && say(shown(t)) });
+      brandFile = await runEasybrandkit(url, local, { command: flags.easybrandkit, log: (t) => flags.verbose && say(passedOn(t)) });
     }
   }
   const brand = readBrand(brandFile);
@@ -828,10 +838,12 @@ async function main() {
         unstarted = err.message;
       }
     }
-    // Each program on its line: its version, or what is wrong with it.
-    const line = (c) => (c.problem ? c.detail : `${version(c)}${old(c) ? " (4.4 or newer is needed)" : ""}`);
+    // Each program on its line: its version, or what is wrong with it, on
+    // one line with its controls escaped, as a program's words and the path
+    // a setting names are the program's and the user's (confine.js).
+    const line = (c) => oneLine(c.problem ? c.detail : `${version(c)}${old(c) ? " (4.4 or newer is needed)" : ""}`);
     process.stdout.write(`node    ${process.versions.node}${node >= 22 ? "" : " (22 or newer is needed)"}\n` +
-      `chrome  ${chrome.problem ? chrome.detail : `${chrome.file}${unstarted ? `: ${unstarted}` : ""}`}\n` +
+      `chrome  ${oneLine(chrome.problem ? chrome.detail : `${chrome.file}${unstarted ? `: ${unstarted}` : ""}`)}\n` +
       `ffmpeg  ${line(ffmpeg)}\n` +
       `ffprobe ${line(ffprobe)}\n`);
     if (chrome.problem || unstarted || ffmpeg.problem || old(ffmpeg) || ffprobe.problem || old(ffprobe) || node < 22) process.exitCode = 1;

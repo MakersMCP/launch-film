@@ -15,6 +15,7 @@ const { launch, evaluate, late: lateCall, proxyFailure, proxyNotes, updaterWhy, 
 const web = require("./web");
 const { said } = require("./confine");
 const { largerThan } = require("./doc");
+const { toJson } = require("./json");
 
 // The largest words.json a plan is given (--words), 16 MB (doc.js). A plan
 // writes one of the words it read (bin/launch-film.js, makePlan): the
@@ -36,7 +37,9 @@ const WORDS_MOST = 16 * 1024 * 1024;
 // refused before it is written, in the words a --words file past the bound
 // is refused in (doc.js, largerThan).
 function wordsText(words) {
-  const textOf = (w) => JSON.stringify(w, null, 2) + "\n";
+  // Written as every file of launch-film's is, a page's controls escaped
+  // (json.js, toJson), and measured so.
+  const textOf = (w) => toJson(w, 2) + "\n";
   const paragraphs = words && typeof words === "object" && !Array.isArray(words) && Array.isArray(words.paragraphs) ? words.paragraphs : null;
   const whole = textOf(words);
   if (Buffer.byteLength(whole) <= WORDS_MOST) return { text: whole, words, kept: paragraphs ? paragraphs.length : 0, of: paragraphs ? paragraphs.length : 0 };
@@ -53,7 +56,7 @@ function wordsText(words) {
   let room = WORDS_MOST - Buffer.byteLength(textOf({ ...words, paragraphs: [] })) - 2;
   let kept = 0;
   while (kept < paragraphs.length) {
-    const size = Buffer.byteLength(JSON.stringify(paragraphs[kept]) ?? "null") + 6;
+    const size = Buffer.byteLength(toJson(paragraphs[kept]) ?? "null") + 6;
     if (size > room) break;
     room -= size;
     kept++;
