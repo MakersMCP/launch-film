@@ -176,6 +176,13 @@ test("check and frames write CHECK.md, check.json and their lines with a film's 
   assert.ok(check.status === 0 || check.status === 1, check.stderr);
   assert.ok(fs.existsSync(path.join(checked, "CHECK.md")), check.stderr);
   found.push(...clean("check", check, [checked]));
+  // Given no cues, CHECK.md lists the cuts by their kinds, the timeline's
+  // labels, which a check given cues shows in no column.
+  const labelled = path.join(dir, `labelled ${HOSTILE}`);
+  const kinds = cliIn(dir, ["check", film, "--out", labelled]);
+  assert.ok(kinds.status === 0 || kinds.status === 1, kinds.stderr);
+  assert.match(fs.readFileSync(path.join(labelled, "CHECK.md"), "utf8"), /^\| 1 \| [\d.]+ s \| \d+ \| scene \?\\\[31m/m);
+  found.push(...clean("check without cues", kinds, [labelled]));
   const framed = path.join(dir, `frames ${HOSTILE}`);
   const frames = cliIn(dir, ["frames", film, "--out", framed]);
   assert.equal(frames.status, 0, frames.stderr);
