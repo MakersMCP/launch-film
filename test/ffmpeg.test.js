@@ -35,6 +35,50 @@ test("a picture in a folder named like a numbered sequence is read and written a
   assert.equal(readPixels(path.join(base, "photo.png")).width, 40);
 });
 
+// launch-film's verify: a picture ffmpeg picked the reader of by its name
+// was read as another file. shot%d.tga, whose kind TGA has no mark of its
+// own, was read as shot1.tga beside it, a TGA in a folder named job%d as
+// the one in job1, and pic.y with the pic.U and pic.V beside it (kit
+// lessons 2.4, 2.6 and 2.10). Each is read as the one file it is now, by
+// the reader of its kind, and pic.y, which only image2 would read, is
+// refused by its name.
+test("a picture is read as the one file it names, never a pattern of other files: shot%d.tga, a TGA in a folder named job%d, and a .y name refused where only image2 reads it", { skip }, async () => {
+  const base = tmp();
+  const colour = async (name, c, kind = "") => {
+    const made = path.join(base, `made${path.extname(name)}`);
+    await mustRun(["-f", "lavfi", "-i", `color=c=${c}:s=8x8`, "-frames:v", "1", ...(kind ? ["-c:v", kind] : []), "-update", "1", made], "a test picture");
+    fs.mkdirSync(path.dirname(path.join(base, name)), { recursive: true });
+    fs.renameSync(made, path.join(base, name));
+    return path.join(base, name);
+  };
+  const red = [253, 0, 0];
+  const first = (file) => [...readPixels(file).data.subarray(0, 3)];
+  // The picture named, red, and the one ffmpeg's pattern would read, blue.
+  const shot = await colour("shot%d.tga", "red");
+  await colour("shot1.tga", "blue");
+  assert.deepEqual(first(shot), red);
+  assert.deepEqual([probe(shot, { picture: true }).width, probe(shot, { picture: true }).height], [8, 8]);
+  const inFolder = await colour(path.join("job%d", "shot.tga"), "red");
+  await colour(path.join("job1", "shot.tga"), "blue");
+  assert.deepEqual(first(inFolder), red);
+  // A PNG, a JPEG and a TGA by such names, and a PNG and a JPEG named .y,
+  // are read by what they are.
+  assert.deepEqual(first(await colour("logo%d.png", "red")), red);
+  assert.ok(Math.abs(first(await colour(path.join("job%d", "photo.jpg"), "red"))[0] - 253) < 8);
+  assert.deepEqual(first(await colour("mark.y", "red", "png")), red);
+  // A .y of no kind told by its first bytes is refused before ffmpeg runs,
+  // which would read the .U and .V beside it.
+  const planes = await colour("pic.y", "red", "targa");
+  for (const plane of ["pic.U", "pic.V"]) fs.writeFileSync(path.join(base, plane), Buffer.alloc(64, 0xff));
+  assert.throws(() => readPixels(planes), { message: `${planes} is no picture launch-film can tell by its first bytes, and its name ends in .y, which ffmpeg reads with the .U and .V files beside it: give it as a PNG, a JPEG or another picture by another name` });
+  // And one whose first bytes say it is a list of other files, as an HLS
+  // playlist saved as logo.png, is read as the picture it is named, which
+  // it is not, never as the list.
+  const list = path.join(base, "playlist.png");
+  fs.writeFileSync(list, `#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n${shot.replace("%d", "1")}\n#EXT-X-ENDLIST\n`);
+  assert.throws(() => readPixels(list), /could not be read as a picture/);
+});
+
 test("a failed run of ffmpeg says why: its words, the signal that ended it, or its exit code", () => {
   assert.equal(why({ code: 1, signal: null, stderr: "a\nb\nc\nNo space left on device\n" }), "ffmpeg failed: b | c | No space left on device");
   assert.equal(why({ code: null, signal: "SIGKILL", stderr: "" }), "ffmpeg was stopped by SIGKILL, most often because the system ran out of memory");

@@ -12,7 +12,7 @@ const path = require("path");
 const motion = require("./motion");
 const { parseScene, resolveFonts, iconSvg } = require("./scene");
 const { renderPage, PAGE_FILE_MAX } = require("./chrome");
-const { input, picture, whole, writePicture, run, mustRun, pictureSize, readPixels, readSound, loudnessOf, loudnormPass, levelOf } = require("./ffmpeg");
+const { pictureInput, picture, whole, writePicture, run, mustRun, pictureSize, readPixels, readSound, loudnessOf, loudnormPass, levelOf } = require("./ffmpeg");
 const { prepareLogo, prepareIcon } = require("./logo");
 const { readBrand } = require("./brand");
 const audio = require("./audio");
@@ -411,7 +411,7 @@ async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what
   let k = Math.min(1, maxW / shown.w, maxH / shown.h);
   for (let tries = 0; tries < 4; tries++) {
     const size = (n) => Math.max(2, 2 * Math.round((n * k) / 2));
-    await writePicture([...input(file), "-vf", `${crop}scale=${size(shown.w)}:${size(shown.h)}:flags=lanczos`, "-frames:v", "1", ...(/\.jpe?g$/i.test(out) ? ["-q:v", "2"] : [])], out, what);
+    await writePicture([...pictureInput(file), "-vf", `${crop}scale=${size(shown.w)}:${size(shown.h)}:flags=lanczos`, "-frames:v", "1", ...(/\.jpe?g$/i.test(out) ? ["-q:v", "2"] : [])], out, what);
     const bytes = fs.statSync(out).size;
     if (bytes <= PAGE_FILE_MAX) return fs.readFileSync(out);
     // A tenth to spare.
@@ -436,7 +436,7 @@ async function buildClip(clip, ctx) {
     const info = pictureSize(clip.imageFile);
     const ext = path.extname(clip.imageFile).toLowerCase() === ".png" ? ".png" : ".jpg";
     const soft = path.join(work, `soft-${clip.index}.jpg`);
-    const blurred = await run([...input(clip.imageFile), "-vf", "scale='min(1400,iw)':-2,gblur=sigma=12", "-q:v", "5", ...picture(soft)]);
+    const blurred = await run([...pictureInput(clip.imageFile), "-vf", "scale='min(1400,iw)':-2,gblur=sigma=12", "-q:v", "5", ...picture(soft)]);
     if (blurred.short) throw Object.assign(new Error(blurred.short), { short: true });
     // The blurred ground is left out when it could not be made whole.
     const hasSoft = blurred.code === 0 && whole(soft);
@@ -471,7 +471,7 @@ async function buildClip(clip, ctx) {
     const keepH = Math.min(info.height, Math.ceil(info.height * page.use) + 2);
     const width = 2 * Math.round(Math.min(info.width, Math.ceil(page.drawnW * 1.25)) / 2);
     const prepared = path.join(work, `device-${clip.index}.png`);
-    await writePicture([...input(clip.imageFile), "-vf", `crop=${info.width}:${keepH}:0:0,scale=${width}:-2:flags=lanczos`, "-frames:v", "1"], prepared, `clip ${clip.index + 1}`);
+    await writePicture([...pictureInput(clip.imageFile), "-vf", `crop=${info.width}:${keepH}:0:0,scale=${width}:-2:flags=lanczos`, "-frames:v", "1"], prepared, `clip ${clip.index + 1}`);
     return { html: page.html, files: { "screen.png": fs.readFileSync(prepared) }, cues: page.cues, W: page.W, H: page.H };
   }
   // The logo close.

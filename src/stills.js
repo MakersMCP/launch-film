@@ -165,7 +165,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   // mark itself.
   let square = icon;
   for (const l of !square && brand ? brand.logos : []) {
-    const info = probe(l.file);
+    const info = probe(l.file, { picture: true });
     if (!info.width || !info.height || Math.abs(Math.log(info.width / info.height)) > Math.log(1.25)) continue;
     try {
       square = await prepareLogo(l.file, path.join(work, "square.png"));

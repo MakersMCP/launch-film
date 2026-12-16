@@ -43,6 +43,53 @@ function input(file) {
   return String(file).includes("%") && PICTURE.test(file) ? ["-f", "image2", "-pattern_type", "none", "-i", file] : ["-i", file];
 }
 
+// A picture is read as the one file it is, never as a pattern of other
+// files nor as a list of them (kit lessons 2.4, 2.6 and 2.10): told by its
+// first bytes, it is read by the demuxer of that one kind, named with -f,
+// which opens that file alone, whatever its name holds; one of no kind told
+// so, as a TGA, which has no mark of its own, is read by image2 with its
+// pattern turned off, its decoder by its name's extension. ffmpeg left to
+// pick read shot%d.tga as shot1.tga, a picture in a folder named job%d as
+// the one in job1, pic.y with the pic.U and pic.V beside it, and an HLS
+// playlist saved as logo.png as the files it lists (launch-film's verify).
+// Such a name is refused only where image2 would read it: one that ends in
+// .y opens its .U and .V files whatever its pattern is.
+const PICTURE_KINDS = [
+  ["png_pipe", (b) => b.length >= 8 && b.toString("latin1", 0, 8) === "\x89PNG\r\n\x1a\n"],
+  ["jpeg_pipe", (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
+  ["webp_pipe", (b) => b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP"],
+  ["gif", (b) => b.length >= 6 && /^GIF8[79]a$/.test(b.toString("latin1", 0, 6))],
+  ["bmp_pipe", (b) => b.length >= 14 && b.toString("latin1", 0, 2) === "BM"],
+  ["tiff_pipe", (b) => b.length >= 4 && ["II*\0", "MM\0*"].includes(b.toString("latin1", 0, 4))],
+  ["ico", (b) => b.length >= 6 && b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0 && b.readUInt16LE(4) > 0],
+  ["mov", (b) => b.length >= 12 && b.toString("latin1", 4, 8) === "ftyp" && /^(?:avif|avis|heic|heix|mif1|msf1)$/.test(b.toString("latin1", 8, 12))],
+  ["svg_pipe", (b) => /^(?:\ufeff)?\s*(?:<svg[\s>]|<(?:\?xml|!--|!DOCTYPE)[\s\S]*<svg[\s>])/i.test(b.toString("utf8"))],
+];
+const HEAD = 64 * 1024;
+function pictureKind(file) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, "r");
+    const head = Buffer.alloc(HEAD);
+    const n = fs.readSync(fd, head, 0, HEAD, 0);
+    const found = PICTURE_KINDS.find(([, is]) => is(head.subarray(0, n)));
+    return found ? found[0] : null;
+  } catch {
+    // One that cannot be read is told of as ffmpeg reads it.
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+// The arguments that open the picture `file` (see above).
+function pictureInput(file) {
+  const kind = pictureKind(file);
+  if (kind) return ["-f", kind, "-i", file];
+  if (/\.y$/i.test(file)) throw new Error(`${confine.saidPath(file)} is no picture launch-film can tell by its first bytes, and its name ends in .y, which ffmpeg reads with the .U and .V files beside it: give it as a PNG, a JPEG or another picture by another name`);
+  return ["-f", "image2", "-pattern_type", "none", "-i", file];
+}
+
 // The arguments that write one picture to `file` (see above).
 const picture = (file) => ["-update", "1", file];
 
@@ -195,8 +242,8 @@ function clock(text) {
 
 // Where the picture of a file ends by its packets: the end of the latest, in
 // the stream's own time, or 0 when its packets have no times.
-function lastPacket(file) {
-  const r = spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...input(file)],
+function lastPacket(file, opened = input(file)) {
+  const r = spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -214,11 +261,13 @@ function lastPacket(file) {
 // sound runs on past its picture ends its picture before the film ends. The
 // picture's own length is its stream's, which Matroska and WebM give only as
 // a DURATION tag, else where its last packet ends; the film's length when
-// none of them says.
-function probe(file) {
+// none of them says. A picture, `picture` true, is opened as the one file
+// it is (pictureInput).
+function probe(file, { picture = false } = {}) {
+  const opened = picture ? pictureInput(file) : input(file);
   const r = spawnSync(FFPROBE, ["-v", "error", "-show_entries",
     "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION",
-    "-of", "json", ...input(file)], { encoding: "utf8", timeout: 20_000 });
+    "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
   if (short(r.error, "ffprobe")) throw new Error(short(r.error, "ffprobe"));
@@ -239,7 +288,7 @@ function probe(file) {
   let shown = own > 0 ? own + (Number(video.start_time) || 0) - (Number(format.start_time) || 0) : 0;
   // A picture alone has no length to look for.
   if (!(shown > 0) && video.codec_type && duration) {
-    const end = lastPacket(file);
+    const end = lastPacket(file, opened);
     if (end > 0) shown = end - (Number(format.start_time) || 0);
   }
   return {
@@ -339,7 +388,7 @@ async function loudnormPass(file, filter) {
 // A picture made exactly W x H: scaled to cover the size and cut to it from
 // the middle, as an opaque PNG (stores refuse transparency).
 function coverPng(from, output, W, H) {
-  return writePicture([...input(from), "-vf", `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},setsar=1`,
+  return writePicture([...pictureInput(from), "-vf", `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},setsar=1`,
     "-frames:v", "1", "-pix_fmt", "rgb24"], output, `making ${output}`);
 }
 
@@ -348,7 +397,7 @@ function coverPng(from, output, W, H) {
 // clip that showed nothing, and so does one ffprobe could not read, with
 // its words.
 function pictureSize(file) {
-  const info = probe(file);
+  const info = probe(file, { picture: true });
   if (!info.width || !info.height) throw new Error(`${confine.saidPath(file)} could not be read as a picture${info.failed ? ` (${info.failed})` : ""}`);
   return info;
 }
@@ -360,7 +409,7 @@ function readPixels(file, max = 0) {
   const k = max ? Math.min(1, max / Math.max(info.width, info.height)) : 1;
   const width = Math.max(1, Math.round(info.width * k));
   const height = Math.max(1, Math.round(info.height * k));
-  const r = spawnSync(FFMPEG, ["-v", "error", ...input(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
+  const r = spawnSync(FFMPEG, ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
     { timeout: 30_000, maxBuffer: width * height * 4 + 1024 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -419,4 +468,4 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   };
 }
 
-module.exports = { FFMPEG, FFPROBE, available, input, picture, whole, writePicture, why, stoppedSync, run, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+module.exports = { FFMPEG, FFPROBE, available, input, pictureInput, picture, whole, writePicture, why, stoppedSync, run, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
