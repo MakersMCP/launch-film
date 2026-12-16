@@ -48,6 +48,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { oneLine } = require("./confine");
+const { writeAll } = require("./params");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
 const STALE = 15 * 60 * 1000;
@@ -1216,51 +1217,6 @@ function endAll() {
   temps.clear();
 }
 
-// Writes `text` whole to the file descriptor `fd` before it returns, as
-// the process can end right after it: a pipe whose reader is slow takes a
-// long text in parts, and process.exit dropped what it had not taken yet,
-// as a text of 300 KB written to stderr through a pipe nobody read for a
-// second came to 146 KB. A pipe that is full answers EAGAIN, and the rest
-// is written once a moment has passed, until the reader has taken nothing
-// for `wait` ms: one that never reads held the process for good, Ctrl-C and
-// SIGTERM too, which wait for the write to end. Given up on so, a pipe is
-// written to at once from then on, while it takes nothing, so a run with
-// many lines left to say waits on it once (reframekit's params.js writeAll
-// gives up so too). A reader that has gone (EPIPE), or any other error, ends
-// the write: nobody is there to read it. Gives whether all of it went.
-//
-// stdout and stderr are opened as Node opens them before the first write,
-// which makes a pipe non-blocking: a pipe the process was started with can
-// block, and a write to it waited in the system for a reader, where no
-// time could be kept.
-const PAUSE = new Int32Array(new SharedArrayBuffer(4));
-const WAIT = 10_000;
-const stuck = new Set();
-function writeAll(fd, text, wait = WAIT) {
-  if (fd === 1) process.stdout.fd;
-  else if (fd === 2) process.stderr.fd;
-  const buf = Buffer.from(String(text));
-  let until = stuck.has(fd) ? 0 : Date.now() + wait;
-  for (let at = 0; at < buf.length;) {
-    try {
-      const n = fs.writeSync(fd, buf, at, buf.length - at);
-      at += n;
-      if (n > 0) {
-        stuck.delete(fd);
-        until = Date.now() + wait;
-      }
-    } catch (err) {
-      if (err.code !== "EAGAIN") return false;
-      if (Date.now() >= until) {
-        stuck.add(fd);
-        return false;
-      }
-      Atomics.wait(PAUSE, 0, 0, 5);
-    }
-  }
-  return true;
-}
-
 // Ctrl-C, SIGTERM or SIGHUP: the signal goes on to the processes the runs
 // started, so easybrandkit under npx and Chrome can end on their own; those
 // still running after STOP_WAIT are killed. Then the runs and temp folders
@@ -1272,7 +1228,9 @@ function onSignal(name) {
   stopping = name;
   settle(name, () => {
     endAll();
-    // Written whole at once: the process ends by the signal right after.
+    // Written whole at once, as the process ends by the signal right after
+    // (params.js writeAll, which gives up once a reader has taken nothing
+    // for 10 s).
     writeAll(2, `launch-film: stopped${told.length ? `, so ${[...new Set(told)].join(" and ")}` : ""}\n`);
     for (const s of SIGNALS) process.removeListener(s, onSignal);
     // Where the signal does not end the process (Windows), the exit code
@@ -1404,5 +1362,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, writeAll, stopping: () => stopping, sweep, reason, full, save, copyPlain,
+module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain,
   socketFolder, closeProfile, fetching, socketFits, STALE, LOCK, SOCKET_ROOM };

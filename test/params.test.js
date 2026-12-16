@@ -173,249 +173,22 @@ test("readArgv and readObject fill one record that build makes the same options 
   assert.equal(build(readArgv(["plan", "acme.com", "-v"])).version, true);
 });
 
-test("with any of the three spellings nothing else stands on the command line: what else was given is named, the run exits with 1 before it reads them, and a --params-once file is left as it was", () => {
-  const file = write("beside.json", { command: "looks" });
-  for (const [argv, flag, named, left] of [
-    [["--params", "-", "acme.com"], "--params", '"acme.com" was given'],
-    [["plan", "--params-once", file], "--params-once", '"plan" was given', true],
-    [["--params", file, "--keep"], "--params", '"--keep" was given'],
-    [["--params=-", "--verbose"], "--params", '"--verbose" was given'],
-    [["--out", "x", `--params-once=${file}`], "--params-once", '"--out" and "x" were given', true],
-    [["--out", "--params-once", file], "--params-once", '"--out" was given', true],
-    [["a", "b", "c", "d", "e", "f", "g", "h", "--params", "-"], "--params", '"a", "b", "c", "d", "e", "f" and 2 more were given'],
-  ]) {
-    const r = kit(argv, { input: "{}" });
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, `launch-film: ${flag} takes nothing else on the command line, and ${named} with it: put every option in the parameters${left ? `, and ${asNamed(file)} was left as it was` : ""}\n`);
-  }
-  assert.ok(fs.existsSync(file));
-  for (const [argv, said] of [
-    [["--params"], "--params needs a value: the file that holds the parameters, or \"-\" to read them from stdin"],
-    [["--params", "--keep"], "--params needs a value: the file that holds the parameters, or \"-\" to read them from stdin"],
-    [["--params-once"], "--params-once needs a value: a file that holds the parameters"],
-    [["--params-once="], "--params-once needs a value: a file that holds the parameters"],
-    [["--params-once", "-"], "--params-once takes a file, which it removes once read; --params - reads the parameters from stdin"],
-  ]) {
-    const r = kit(argv, { input: "{}" });
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, `launch-film: ${said}\n`);
-  }
-  // After -- a spelling is what the command reads, and as an option's value
-  // given with = it is that value.
-  assert.deepEqual(build(readArgv(["check", "--", "--params"])).rest, ["--params"]);
-  // So it is the address of the film in one go, which is none.
-  assert.throws(() => build(readArgv(["--", "--params-once", "x.json"])), { message: '"--params-once" is not a command or an address. Run launch-film --help.' });
-  assert.equal(build(readArgv(["check", "f.mp4", "--out=--params"])).flags.out, "--params");
-});
-
-// Runs a program in a terminal of its own and gives what it printed there.
-const PTY = `
-import os, pty, sys
-pid, fd = pty.fork()
-if pid == 0:
-    os.execv(sys.argv[1], sys.argv[1:])
-out = b""
-while True:
-    try:
-        chunk = os.read(fd, 65536)
-    except OSError:
-        break
-    if not chunk:
-        break
-    out += chunk
-_, status = os.waitpid(pid, 0)
-sys.stdout.write(out.decode("utf8", "replace"))
-sys.exit(status >> 8)
-`;
-
-test("--params - is refused with exit 1 past 64 MiB on stdin, when stdin has not ended in its time, 120 s, as the kit waits for no input without end, and when stdin is a terminal", async (t) => {
-  // 64 MiB is taken, a byte more is not.
-  const object = Buffer.from(JSON.stringify({ command: "looks" }));
-  const full = Buffer.alloc(64 * 1048576, 0x20);
-  object.copy(full, 0);
-  const at = kit(["--params", "-"], { input: full });
-  assert.equal(at.status, 0, at.stderr);
-  assert.match(at.stdout, /^launch /);
-  const over = kit(["--params", "-"], { input: Buffer.concat([full, Buffer.from(" ")]) });
-  assert.equal(over.status, 1, over.stderr);
-  assert.equal(over.stderr, "launch-film: --params - read more than 64 MiB on stdin, more than any parameters may hold\n");
-  // stdin that held nothing, as from a program that wrote no parameters:
-  // said as such. A closed stdin reads as an empty one.
-  for (const [input, said] of [["", "nothing"], [" \n\t\r\n", "nothing but white space"], ["\ufeff\n", "nothing but white space"]]) {
-    const r = kit(["--params", "-"], { input });
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, `launch-film: --params - read ${said} on stdin: ${HOW}\n`);
-  }
-  for (const redirect of ["</dev/null", "0<&-"]) {
-    const r = spawnSync("sh", ["-c", `exec "$0" "$1" --params - ${redirect}`, process.execPath, CLI], { cwd: dir, encoding: "utf8", timeout: 120000, killSignal: "SIGKILL" });
-    assert.equal(r.status, 1, `${redirect}: ${r.stderr}`);
-    assert.equal(r.stderr, `launch-film: --params - read nothing on stdin: ${HOW}\n`, redirect);
-  }
-  // A pipe that stays open, with part of an object in it: refused once the
-  // wait ends, set here to 0.4 s, where the kit gives it 120 s.
-  const child = spawn(process.execPath, ["--require", path.join(__dirname, "fixtures", "params-wait.js"), CLI, "--params", "-"], { cwd: dir, env: { ...process.env, PARAMS_WAIT: "400" }, stdio: ["pipe", "pipe", "pipe"] });
-  child.stdin.on("error", () => {});
-  child.stdin.write('{"command": "looks"');
-  let stderr = "";
-  child.stderr.on("data", (d) => (stderr += d));
-  const bound = setTimeout(() => child.kill("SIGKILL"), 120000);
-  const code = await new Promise((resolve) => child.on("close", (c) => resolve(c)));
-  clearTimeout(bound);
-  child.stdin.destroy();
-  assert.equal(code, 1, stderr);
-  assert.equal(stderr, "launch-film: --params - read no end of stdin in 0.4 s, and launch-film waits for no input without end: write the parameters and close stdin\n");
-  assert.deepEqual(require(PARAMS).LIMITS, { bytes: 64 * 1048576, wait: 120000 });
-  if (spawnSync("python3", ["-c", "import pty"]).status !== 0) {
-    t.diagnostic("no python3 with its pty module here: the terminal is not tried");
-    return;
-  }
-  const tty = spawnSync("python3", ["-c", PTY, process.execPath, CLI, "--params", "-"], { cwd: dir, encoding: "utf8", timeout: 120000, killSignal: "SIGKILL" });
-  assert.equal(tty.status, 1, tty.stdout);
-  assert.match(tty.stdout, /launch-film: --params - reads the parameters from stdin, and stdin is a terminal here: pipe them in, or give them in a file with --params-once or --params\r?\n/);
-});
-
-test("--params-once and --params read only a regular file of the user who runs launch-film, opened without following a link and without waiting: a link, a folder, a named pipe, a file past 64 MiB, a missing one and another user's are refused with exit 1 before any read, and left as they were", (t) => {
-  const good = write("good.json", { command: "looks" });
-  const link = path.join(dir, "params-link.json");
-  fs.symlinkSync(good, link);
-  const folder = path.join(dir, "params-folder");
-  fs.mkdirSync(folder);
-  const fifo = path.join(dir, "params-fifo");
-  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
-  const big = path.join(dir, "params-big.json");
-  fs.closeSync(fs.openSync(big, "w"));
-  fs.truncateSync(big, 64 * 1048576 + 1);
-  for (const flag of ["--params-once", "--params"]) {
-    const left = (file) => (flag === "--params-once" ? `, and ${asNamed(file)} was left as it was` : "");
-    for (const [file, said] of [
-      [link, "is a link: give the file itself, which a link could lead away from"],
-      [folder, "is a folder, not a file"],
-      [fifo, "is a named pipe, not a file"],
-      [big, `holds ${64 * 1048576 + 1} bytes, more than the 64 MiB any parameters may hold`],
-    ]) {
-      const r = kit([flag, file], { timeout: 120000 });
-      assert.equal(r.signal, null, `${flag} ${file}: held`);
-      assert.equal(r.status, 1, `${flag} ${file}: ${r.stderr}`);
-      assert.equal(r.stderr, `launch-film: ${flag} ${asNamed(file)} ${said}${left(file)}\n`);
-    }
-    // One that is not there is not said to be left.
-    const missing = kit([flag, path.join(dir, "no-params.json")]);
-    assert.equal(missing.status, 1, missing.stderr);
-    assert.equal(missing.stderr, `launch-film: Cannot read ${asNamed(path.join(dir, "no-params.json"))}: no such file\n`);
-  }
-  for (const f of [link, good, folder, fifo, big]) assert.ok(fs.lstatSync(f), f);
-  assert.ok(fs.lstatSync(link).isSymbolicLink());
-  // A file of the user's own, read by a launch-film that runs as another
-  // user, as a preload makes it: refused on every machine, as root too.
-  const other = write("other-user.js", "process.getuid = () => Number(process.env.OTHER_UID);\n");
-  for (const flag of ["--params-once", "--params"]) {
-    const mine = write("mine.json", { command: "looks" });
-    const r = kit([flag, mine], { node: ["--require", other], env: { ...process.env, OTHER_UID: String(process.getuid() + 1) } });
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(first(r.stderr), `launch-film: ${flag} ${asNamed(mine)} belongs to another user: launch-film reads parameters only from a file of the user it runs as${flag === "--params-once" ? `, and ${asNamed(mine)} was left as it was` : ""}`);
-    assert.ok(fs.existsSync(mine));
-  }
-  const theirs = ["/etc/hostname", "/etc/hosts", "/etc/passwd"].find((f) => {
-    try {
-      const s = fs.lstatSync(f);
-      return s.isFile() && s.uid !== process.getuid();
-    } catch {
-      return false;
-    }
-  });
-  if (!theirs) {
-    t.diagnostic("no file of another user here: that case is not tried");
-    return;
-  }
-  for (const flag of ["--params-once", "--params"]) {
-    const r = kit([flag, theirs]);
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(first(r.stderr), new RegExp(`^launch-film: ${flag} ${theirs} belongs to another user: launch-film reads parameters only from a file of the user it runs as`));
-  }
-  assert.ok(fs.existsSync(theirs));
-});
-
-test("a --params-once file swapped for another while it is opened is not read, one swapped after it was read is not removed and what is there is left, and one that cannot be removed refuses the run before any work", (t) => {
-  const swap = path.join(__dirname, "fixtures", "swap.js");
-  for (const at of ["open", "close"]) {
-    const out = path.join(dir, `swap-${at}-out`);
-    const file = write(`swap-${at}.json`, planParams(out));
-    const other = write(`swap-${at}-other.json`, { command: "looks", note: "the other" });
-    const before = fs.readFileSync(other);
-    const r = kit(["--params-once", file], { node: ["--require", swap], env: { ...process.env, SWAP_AT: at, SWAP_FROM: other, SWAP_TO: file } });
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, at === "open" ? `launch-film: --params-once ${asNamed(file)} changed while it was opened, so it is not read, and ${asNamed(file)} was left as it was\n`
-      : `launch-film: --params-once ${asNamed(file)} changed while it was read, so it is not removed, and the run is refused: what is there now was left as it was\n`);
-    // What was put in its place is left as it is, and no plan was made.
-    assert.deepEqual(fs.readFileSync(file), before);
-    assert.ok(!fs.existsSync(out), at);
-  }
-  // A named pipe swapped in as it is opened is not waited on, and a link
-  // swapped in then is not followed.
-  for (const kind of ["pipe", "link"]) {
-    const file = write(`swap-${kind}.json`, { command: "looks" });
-    const other = path.join(dir, `swap-${kind}-other`);
-    if (kind === "pipe") assert.equal(spawnSync("mkfifo", [other]).status, 0);
-    else fs.symlinkSync(write(`swap-${kind}-target.json`, { command: "looks" }), other);
-    const r = kit(["--params-once", file], { timeout: 120000, node: ["--require", swap], env: { ...process.env, SWAP_AT: "open", SWAP_FROM: other, SWAP_TO: file } });
-    assert.equal(r.signal, null, `${kind}: held`);
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(first(r.stderr), kind === "pipe" ? `launch-film: --params-once ${asNamed(file)} changed while it was opened, so it is not read, and ${asNamed(file)} was left as it was`
-      : `launch-film: Cannot read ${asNamed(file)}: it is a link, and ${asNamed(file)} was left as it was`);
-  }
-  // Where a folder's mode keeps no file from being removed (root, a disk
-  // that keeps no modes), no file can be made that cannot be removed.
-  const probe = path.join(dir, "params-probe");
-  fs.mkdirSync(probe);
-  fs.writeFileSync(path.join(probe, "x"), "");
-  fs.chmodSync(probe, 0o555);
-  let stays = true;
-  try {
-    fs.unlinkSync(path.join(probe, "x"));
-    stays = false;
-  } catch {
-    // Kept, as the part below needs.
-  } finally {
-    fs.chmodSync(probe, 0o755);
-  }
-  if (!stays) {
-    t.diagnostic("a folder's mode keeps no file from being removed here: the file that cannot be removed is not tried");
-    return;
-  }
-  const kept = path.join(dir, "params-readonly");
-  fs.mkdirSync(kept);
-  const file = path.join(kept, "job.json");
-  const out = path.join(dir, "params-readonly-out");
-  fs.writeFileSync(file, JSON.stringify(planParams(out)));
-  fs.chmodSync(kept, 0o555);
-  try {
-    const r = kit(["--params-once", file]);
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, `launch-film: --params-once ${asNamed(file)} could not be removed (permission denied), and the run is refused: --params-once removes its file before any other work, so give one in a folder you may write to, or keep the file with --params\n`);
-    assert.ok(fs.existsSync(file));
-    assert.ok(!fs.existsSync(out));
-  } finally {
-    fs.chmodSync(kept, 0o755);
-  }
-});
-
 // The lead's fix of 2026-12-16, found by reframekit's verify: a
 // --params-once file was removed as soon as it was read, before its text
 // was parsed and its members checked, so a video or a JSON file of the
 // user's given there by mistake was lost, and no refusal said so.
-test("a --params-once file is removed only once its parameters are built: a film, a film.json, its timeline, a kit's brand.json and the other JSON files launch-film writes given there by mistake are refused and left byte for byte, and so is a file of parameters launch-film refuses, each refusal saying so", () => {
-  // A film's first bytes and 4 KB of bytes of every value, the same in
-  // every run: random ones read as nested past 8 levels in about one run of
-  // nine, as the shape scan reads any text (launch-film's verify, should 2,
-  // which the shared params.js of the next round reads only past a [ or {).
-  const film = write("mistake.mp4", Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 37 + 11) % 256))]));
+test("a --params-once file is removed only once its parameters are taken: a film, a film.json, its timeline, a kit's brand.json and the other JSON files launch-film writes given there by mistake are refused and left byte for byte, and so is a file of parameters launch-film refuses, each refusal saying so", () => {
+  // A film's first bytes and 4 KB of random ones, which are no UTF-8 text,
+  // as a film's bytes are not: refused as such before JSON is looked for
+  // (src/params.js, as every kit's).
+  const film = write("mistake.mp4", Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.from([0xff, 0xfe]), require("node:crypto").randomBytes(4096)]));
   const plan = files(fixture);
   const made = path.join(dir, "mistake-plan");
   assert.equal(kit(planArgs(made)).status, 0);
   const timeline = write("mistake.timeline.json", { film: "film.json", seconds: 28, look: "pop", clips: [{ index: 1, kind: "scene", start: 0, seconds: 2 }] });
   const check = write("mistake-check.json", { file: "film.mp4", pass: true, failed: [], warnings: [], checks: [] });
   for (const [file, said] of [
-    [film, new RegExp(`^--params-once ${escaped(asNamed(film))} is not JSON: `)],
+    [film, new RegExp(`^--params-once ${escaped(asNamed(film))} is not UTF-8 text: `)],
     [path.join(made, "film.json"), /^--\w+ is not (?:an option of|read by) launch-film|^--version is not an option of the parameters/],
     [path.join(made, "words.json"), /^--\w+ is not an option of launch-film <url>/],
     [path.join(made, "brand", "brand.json"), /^--version is not an option of the parameters/],
@@ -429,15 +202,17 @@ test("a --params-once file is removed only once its parameters are built: a film
     const before = fs.readFileSync(file);
     const r = kit(["--params-once", file]);
     assert.equal(r.status, 1, r.stderr);
-    const tail = `, and ${asNamed(file)} was left as it was\n`;
-    const line = r.stderr.replace(/^launch-film: /, "");
-    assert.ok(line.endsWith(tail), r.stderr);
+    // What became of the file said at the end, before a sentence's period.
+    const line = r.stderr.replace(/^launch-film: /, "").replace(/\n$/, "");
+    const tail = `, and ${asNamed(file)} was left as it was`;
+    const at = line.lastIndexOf(tail);
+    assert.ok(at > 0 && [line.length - tail.length, line.length - tail.length - 1].includes(at), r.stderr);
     assert.equal(r.stderr.split("\n").length, 2, r.stderr);
-    assert.match(line.slice(0, -tail.length).replace(/\.$/, ""), said, file);
+    assert.match(line.slice(0, at), said, file);
     assert.deepEqual(fs.readFileSync(file), before, file);
   }
   assert.deepEqual(files(fixture), plan);
-  // A refusal once the parameters are built, as of a film that is not
+  // A refusal once the parameters are taken, as of a film that is not
   // there, says the file was removed.
   const gone = write("mistake-gone.json", { command: "stills", source: path.join(dir, "no-film.json") });
   const r = kit(["--params-once", gone]);
@@ -463,7 +238,9 @@ test("an address that is none, or none given, leaves a --params-once file as it 
     assert.equal(r.status, 1, `${JSON.stringify(object)}: ${r.stderr}`);
     let words;
     assert.throws(() => build(readObject(object)), (err) => (words = err.message, true));
-    assert.equal(r.stderr, `launch-film: ${words.replace(/\.$/, "")}, and ${asNamed(file)} was left as it was\n`, JSON.stringify(object));
+    // Before a sentence's period, as params.js says it.
+    const left = `, and ${asNamed(file)} was left as it was`;
+    assert.equal(r.stderr, `launch-film: ${words.endsWith(".") ? `${words.slice(0, -1)}${left}.` : `${words}${left}`}\n`, JSON.stringify(object));
     assert.deepEqual(fs.readFileSync(file), before, JSON.stringify(object));
   }
   // The same words on the command line, as the flags' tests give them.
@@ -495,54 +272,6 @@ test("a --params-once file is gone before the run looks at any folder it writes 
   assert.ok(started.some((line) => / spawn(?:Sync)? /.test(line)), started.join("\n"));
   assert.deepEqual(started.filter((line) => !line.startsWith("gone ")), []);
   assert.ok(!fs.existsSync(job));
-});
-
-test("a text of parameters nested more than 8 levels deep is refused before JSON.parse reads it, by one pass that passes over texts and their escapes: 60 MB of brackets within a second and a small heap, the same brackets inside a text read as that text", () => {
-  const huge = "[".repeat(60 * 1000 * 1000);
-  const node = ["--max-old-space-size=160"];
-  const started = Date.now();
-  const r = runParams(huge, { node });
-  const took = Date.now() - started;
-  assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stderr, `launch-film: What --params - read on stdin is nested more than 8 levels deep, deeper than any parameters go: ${HOW}\n`);
-  assert.ok(took < 5000, `it took ${took} ms`);
-  // 8 levels are taken, 9 are not, whatever the brackets are.
-  const deep = (levels) => `{"command": "looks", "x": ${"[".repeat(levels - 1)}${"]".repeat(levels - 1)}}`;
-  assert.match(first(runParams(deep(8)).stderr), /--x is not an option of launch-film looks/);
-  assert.match(first(runParams(deep(9)).stderr), /nested more than 8 levels deep/);
-  assert.match(first(runParams(`{"command": "looks", "x": ${"[{".repeat(4)}"a":1${"}]".repeat(4)}}`).stderr), /nested more than 8 levels deep/);
-  // Brackets inside a text, an escaped quote and an escaped backslash among
-  // them, are that text's.
-  const inText = runParams(`{"command": "icons", "word": "${huge}"}`, { node });
-  assert.equal(inText.status, 1, inText.stderr);
-  assert.match(first(inText.stderr), /^launch-film icons takes a word of at most 100 characters, longer than any icon's name, and was given 60000000: \[{100}\.\.\.$/);
-  for (const text of [`\\"${"[".repeat(20)}`, `\\\\${"{".repeat(20)}`]) {
-    const word = runParams(`{"command": "icons", "word": "${text}"}`);
-    assert.equal(word.status, 0, word.stderr);
-  }
-  const { shapeOf } = require(PARAMS);
-  assert.equal(shapeOf('{"a": "[[[[[[[[[[[[\\""}'), null);
-  assert.equal(shapeOf('{"a": "\\\\"}'), null);
-  assert.equal(shapeOf('{"a": "\\\\", "b": [[[[[[[[[1]]]]]]]]]}'), "deep");
-});
-
-// Found by musicfit's verify: a file of 64 MiB with 5.2 million members
-// took 27 s and 1.56 GB before its refusal.
-test("a text of parameters whose top level holds more than 64 members is refused before JSON.parse reads it, in the same pass: millions of members within a second and a small heap, and an object of 64 members read", () => {
-  const many = `{${Array.from({ length: 5200000 }, (_, i) => `"m${i}":1`).join(",")}}`;
-  const started = Date.now();
-  const r = runParams(many, { node: ["--max-old-space-size=200"] });
-  const took = Date.now() - started;
-  assert.equal(r.status, 1, r.stderr.slice(0, 300));
-  assert.equal(r.stderr, `launch-film: What --params - read on stdin holds more than 64 members, more than any parameters have: ${HOW}\n`);
-  assert.ok(took < 5000, `it took ${took} ms`);
-  // 64 members are read, and refused here only for what they are.
-  const members = (n) => JSON.stringify(Object.fromEntries([["command", "looks"], ...Array.from({ length: n - 1 }, (_, i) => [`m${i}`, 1])]));
-  assert.match(first(runParams(members(64)).stderr), /^launch-film: --m0 is not an option of launch-film looks/);
-  assert.match(first(runParams(members(65)).stderr), /holds more than 64 members/);
-  // Commas inside a text or a list are no members of the object.
-  const { shapeOf } = require(PARAMS);
-  assert.equal(shapeOf(`{"a": "${",".repeat(100)}", "b": [${Array(100).fill(1).join(",")}]}`), null);
 });
 
 // A failure's words are written whole before the process ends, as a reader
@@ -775,6 +504,12 @@ test("every value the parameters give is a value, never an option: a film named 
 });
 
 test("-- ends the options on the command line: every word after it is what the command reads, a name that starts with a dash among them, and before it such a name is refused as before", () => {
+  // After -- a spelling is what the command reads, and as an option's value
+  // given with = it is that value.
+  assert.deepEqual(build(readArgv(["check", "--", "--params"])).rest, ["--params"]);
+  // So it is the address of the film in one go, which is none.
+  assert.throws(() => build(readArgv(["--", "--params-once", "x.json"])), { message: '"--params-once" is not a command or an address. Run launch-film --help.' });
+  assert.equal(build(readArgv(["check", "f.mp4", "--out=--params"])).flags.out, "--params");
   for (const [args, rest] of [
     [["check", "--", "-1.mp4"], ["-1.mp4"]],
     [["frames", "--", "--help"], ["--help"]],

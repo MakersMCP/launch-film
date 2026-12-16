@@ -17,8 +17,9 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, writeAll } = require("../src/out");
-const { paramsForm, readParams, removeFile, fileFate, cut, cutJson, ArgumentError } = require("../src/params");
+const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain } = require("../src/out");
+const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
+const { ArgumentError } = require("../src/errors");
 const { oneLine } = require("../src/confine");
 const { toJson } = require("../src/json");
 
@@ -44,11 +45,12 @@ Usage:
                                        The same as one JSON object, alone on
                                        the command line: from stdin, from a
                                        file removed once the parameters are
-                                       read, or from a file kept. Its members
-                                       are command (make, the one-go film, when
-                                       left out), what the command reads as
-                                       url, film, source or word, and each
-                                       option by its name without the two
+                                       taken and left as it was where they
+                                       are refused, or from a file kept. Its
+                                       members are command (make, the one-go
+                                       film, when left out), what the command
+                                       reads as url, film, source or word, and
+                                       each option by its name without the two
                                        dashes, such as {"command": "plan",
                                        "url": "acme.com", "no-music": true}.
 
@@ -450,13 +452,11 @@ function programsOf(takes, address) {
 // A run made with the parameters, as main read them: the spelling, and
 // whether a --params-once file was removed, so its last line says what
 // became of that file.
-const ran = { form: null, removed: false };
-// What became of a --params-once file, after a message's words: removed
-// once the parameters were built, else left as it was (params.js).
-function fated(text) {
-  const fate = fileFate(ran.form, ran.removed);
-  return fate ? `${String(text).replace(/[.\s]+$/, "")}, and ${fate}` : text;
-}
+const ran = { form: null, taken: false };
+// A message once the parameters were taken, with what it says of a
+// --params-once file, which is gone then: "..., and <file> was removed"
+// (params.js removedWords). Any other run's message is as it was.
+const fated = (text) => (ran.taken ? removedWords(String(text), ran.form) : String(text));
 
 // easybrandkit's own words, which --verbose passes on as they come: each
 // line on its own, every other character that acts on a terminal written as
@@ -468,19 +468,20 @@ const passedOn = (text) => shown(text).replace(/\r\n/g, "\n").split("\n").map(on
 // controls written as their escapes.
 const sayLine = (text) => say(`${oneLine(shown(String(text).replace(/\n$/, "")))}\n`);
 // Written whole before anything goes on, as the process can end right
-// after (out.js, writeAll): a progress line, a note or the last line.
+// after (params.js, writeAll): a progress line, a note or the last line.
 const say = (text) => writeAll(2, text);
 // A message as the line that says it: after "launch-film: ", unless it names
 // launch-film itself first, as "launch-film needs ffmpeg, and ..." does.
 const lineOf = (text) => `${/^launch-film /.test(text) ? "" : "launch-film: "}${text}\n`;
-// A command given wrong: said on one line, and the process ends. A refusal
-// that says itself what became of its file (told) is not told of twice.
-function fail(message, { told = false } = {}) {
+// A command given wrong, or the world not as a command needs it before any
+// work: said on one line, with what became of a --params-once file once the
+// parameters were taken, and main ends with exit code 1, where an exit cut
+// what a pipe had not taken yet (params.js, the header's item h).
+function fail(message) {
   // A stop ends the process by its own signal once it has cleaned up.
   if (stopping()) return;
-  say(lineOf(oneLine(told ? said(message) : fated(said(message)))));
-  // At once, or once the Chrome and ffmpeg still running have stopped.
-  exit(1);
+  say(lineOf(oneLine(fated(said(message)))));
+  process.exitCode = 1;
 }
 // A run that failed: said with what became of its folder. A Ctrl-C reaches
 // ffmpeg or ffprobe as well, and one that ends them while launch-film waits
@@ -494,13 +495,16 @@ function failed(err) {
     // A failure that says itself what became of its folder is not told of
     // twice.
     const folders = aftermath().filter((f) => !message.includes(f));
-    const fate = fileFate(ran.form, ran.removed);
     // Each line on one line, as a name in it can hold a line break or
     // another control character: the lines of a list of film.json's
-    // problems as its lines (lines), any other message as one.
+    // problems as its lines (lines), what became of a --params-once file
+    // said in its first, before its colon, and any other message as one.
     const own = (text) => (err && err.ownWords ? shown(text) : said(text));
-    const text = err && Array.isArray(err.lines) ? err.lines.map((line) => oneLine(own(line))).join("\n") : oneLine(own(message));
-    say(`${lineOf(text)}${folders.length ? `launch-film: ${oneLine(folders.join(" and "))}.\n` : ""}${fate ? `launch-film: ${oneLine(fate)}.\n` : ""}`);
+    const lines = err && Array.isArray(err.lines) ? err.lines.map(own) : null;
+    const text = lines ? [lines[0].endsWith(":") ? `${fated(lines[0].slice(0, -1))}:` : fated(lines[0]), ...lines.slice(1)].map((line) => oneLine(line)).join("\n") : oneLine(fated(own(message)));
+    say(`${lineOf(text)}${folders.length ? `launch-film: ${oneLine(folders.join(" and "))}.\n` : ""}`);
+    // At once, or once the Chrome and ffmpeg still running have stopped,
+    // its words written whole first (params.js writeAll).
     exit(1);
   }));
 }
@@ -752,35 +756,41 @@ async function frames(file, flags) {
 const NO_VALUES = new Set();
 
 async function main() {
+  // First, before any write: when a write to stdout or stderr fails, as
+  // when whatever reads it went away (EPIPE: a pipe into head or true), a
+  // terminal was closed (EIO) or the disk is full (ENOSPC, /dev/full), the
+  // run goes on quietly to its end, and ends with its own exit code,
+  // instead of failing half way in Node's trace of an unhandled error.
+  // Touching both streams also makes a pipe's descriptor not wait, as
+  // writeAll() needs to give up on a reader that never reads (params.js,
+  // the header's item f).
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
   const argv = process.argv.slice(2);
-  // Ctrl-C or a signal stops the run and leaves its folder as it was.
-  listen();
-  // A reader that stops reading, as head does once it has its lines, leaves
-  // nothing to write to: the command ends as it would have, without a word,
-  // where the write that failed ended it in Node's stack trace.
-  process.stdout.on("error", (err) => {
-    if (err.code !== "EPIPE") throw err;
-    exit(process.exitCode || 0);
-  });
   let options;
   try {
-    // The parameters as one JSON object, read and built before any other
-    // work: a --params-once file goes once they are built, before a folder
-    // is looked at or a program starts, and is left as it was where they
-    // are refused (the lead's fix of 2026-12-16).
+    // The parameters as one JSON object, read and taken before any other
+    // work: a --params-once file goes once they are taken, by build's
+    // checks of every value's form, an address's among them, before a
+    // folder is looked at or a program starts, and is left as it was where
+    // they are refused (params.js takeParams).
     ran.form = paramsForm(argv, NO_VALUES);
     if (ran.form) {
-      const { object, stat } = await readParams(ran.form);
-      options = build(readObject(object));
-      if (ran.form.flag === "--params-once") {
-        removeFile(ran.form.flag, ran.form.value, stat);
-        ran.removed = true;
-      }
+      options = await takeParams(ran.form, (object) => build(readObject(object)));
+      ran.taken = true;
     } else options = build(readArgv(argv));
   } catch (err) {
-    if (!ran.form && err.form) ran.form = err.form;
-    return fail(err.message, { told: Boolean(err.told) });
+    // Its words say what became of a --params-once file where one was
+    // there (params.js): nothing is added to them.
+    if (!stopping()) say(lineOf(oneLine(said(err.message))));
+    process.exitCode = 1;
+    return;
   }
+  // Ctrl-C or a signal stops the run and leaves its folder as it was. Its
+  // listeners come once the parameters are taken, as takeParams holds those
+  // signals across the removal and sends the first that came again once it
+  // is over, which a listener there before would hear twice (params.js, the
+  // header's item d).
+  listen();
   if (options.version) {
     process.stdout.write(`${require("../package.json").version}\n`);
     return;
@@ -956,10 +966,12 @@ async function main() {
 // Run as a program; required, it gives its readers of options and the check
 // that builds them, as makersmcp's and MakersMCP-Api's tests read them. A
 // run that ended well says last what it found left by runs killed outright.
+// The process ends once main's last words are written, or 10 s after a
+// reader that takes none of them last took any (params.js endInTime).
 if (require.main === module) {
   main().then(() => {
     for (const note of noticed()) say(`note: ${oneLine(note)}\n`);
-  }, failed);
+  }, failed).finally(() => endInTime());
 }
 
 module.exports = { readArgv, readObject, build, normaliseUrl, HELP };
