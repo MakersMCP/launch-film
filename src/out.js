@@ -1216,20 +1216,44 @@ function endAll() {
 // long text in parts, and process.exit dropped what it had not taken yet,
 // as a text of 300 KB written to stderr through a pipe nobody read for a
 // second came to 146 KB. A pipe that is full answers EAGAIN, and the rest
-// is written once a moment has passed. A reader that has gone (EPIPE), or
-// any other error, ends the write: nobody is there to read it.
+// is written once a moment has passed, until the reader has taken nothing
+// for `wait` ms: one that never reads held the process for good, Ctrl-C and
+// SIGTERM too, which wait for the write to end. Given up on so, a pipe is
+// written to at once from then on, while it takes nothing, so a run with
+// many lines left to say waits on it once (reframekit's params.js writeAll
+// gives up so too). A reader that has gone (EPIPE), or any other error, ends
+// the write: nobody is there to read it. Gives whether all of it went.
+//
+// stdout and stderr are opened as Node opens them before the first write,
+// which makes a pipe non-blocking: a pipe the process was started with can
+// block, and a write to it waited in the system for a reader, where no
+// time could be kept.
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
-function writeAll(fd, text) {
+const WAIT = 10_000;
+const stuck = new Set();
+function writeAll(fd, text, wait = WAIT) {
+  if (fd === 1) process.stdout.fd;
+  else if (fd === 2) process.stderr.fd;
   const buf = Buffer.from(String(text));
-  let at = 0;
-  while (at < buf.length) {
+  let until = stuck.has(fd) ? 0 : Date.now() + wait;
+  for (let at = 0; at < buf.length;) {
     try {
-      at += fs.writeSync(fd, buf, at, buf.length - at);
+      const n = fs.writeSync(fd, buf, at, buf.length - at);
+      at += n;
+      if (n > 0) {
+        stuck.delete(fd);
+        until = Date.now() + wait;
+      }
     } catch (err) {
-      if (err.code !== "EAGAIN") return;
+      if (err.code !== "EAGAIN") return false;
+      if (Date.now() >= until) {
+        stuck.add(fd);
+        return false;
+      }
       Atomics.wait(PAUSE, 0, 0, 5);
     }
   }
+  return true;
 }
 
 // Ctrl-C, SIGTERM or SIGHUP: the signal goes on to the processes the runs

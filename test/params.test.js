@@ -563,6 +563,35 @@ test("a long refusal or failure reaches a reader that reads slowly whole, and th
   assert.match(stderr, /logos\[2999\]\.file "[^"]*" is outside brand\.json's folder\n(?:launch-film: [^\n]*\n)?$/);
 });
 
+// launch-film's verify: with a reader of stderr that never reads, the same
+// failure held the process for good, past a SIGTERM too, as the write that
+// waits for the pipe to take its words had no end. It gives up once the
+// pipe has taken nothing for 10 s, and the process ends.
+test("a failure written to a stderr nobody reads ends the process once the pipe has taken nothing for 10 s, a SIGTERM sent meanwhile too, and leaves no process", async () => {
+  const kitDir = path.join(dir, "stuck-kit");
+  fs.cpSync(fixture, kitDir, { recursive: true });
+  const brandFile = path.join(kitDir, "brand.json");
+  const brand = JSON.parse(fs.readFileSync(brandFile, "utf8"));
+  brand.logos = Array.from({ length: 3000 }, (_, i) => ({ file: `/outside/of/the/kit/logo-${i}-${"x".repeat(40)}.png`, where: "header" }));
+  fs.writeFileSync(brandFile, JSON.stringify(brand));
+  for (const signal of [null, "SIGTERM"]) {
+    const started = Date.now();
+    const child = spawn(process.execPath, [CLI, "plan", "https://acme-notes.example", "--brand", kitDir, "--words", words, "--out", path.join(dir, `stuck-out-${signal}`)],
+      { cwd: dir, env: { ...process.env, LAUNCH_FILM_CONFINE: "1" }, stdio: ["ignore", "ignore", "pipe"] });
+    // Never read: the pipe fills and stays full.
+    child.stderr.pause();
+    if (signal) setTimeout(() => child.kill(signal), 2000).unref();
+    const ended = await Promise.race([new Promise((resolve) => child.on("exit", (code, sig) => resolve({ code, sig }))), new Promise((resolve) => setTimeout(() => resolve(null), 30000))]);
+    const took = Date.now() - started;
+    if (!ended) child.kill("SIGKILL");
+    child.stderr.destroy();
+    assert.ok(ended, `the process still ran after ${took} ms`);
+    assert.ok(took < 20000, `it took ${took} ms`);
+    assert.ok(took >= 9000, `it gave up after ${took} ms, before the reader had taken nothing for 10 s`);
+    assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
+  }
+});
+
 // What the flags' tests refuse, through the parameters: the same exit code
 // and the same words, but for an example run, which each gives as the run
 // came, and nothing is made.
