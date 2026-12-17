@@ -190,6 +190,7 @@ function judgeStretches(kind, list, duration, allow, frame) {
 }
 
 const at = (s) => `${s.toFixed(2)} s`;
+const listed = (items) => `${items.slice(0, -1).join(", ")}${items.length > 1 ? " and " : ""}${items[items.length - 1]}`;
 const span = (s) => `${at(s.from)} to ${at(s.to)} (${s.seconds.toFixed(2)} s)`;
 const WHY = { meant: "allowed", start: "at the start, allowed", end: "at the end, allowed", hold: "a short hold, allowed", warn: "look at it", fail: "most of the film" };
 
@@ -403,8 +404,15 @@ function report(r, { film, source }) {
     for (const c of r.cuts) lines.push(`| ${c.index} | ${c.at.toFixed(3)} s | ${c.frame} | ${c.label ? md(c.label) : c.hard ? "cut" : "soft change"} |`);
     lines.push("", "Give the music's cues.json with --cues to check the cuts against the beat.");
   }
+  // wave.png as drawWave draws it: the cuts in the colours of their verdicts
+  // where cues were given, and along the bottom what the cues hold, the
+  // beats and bars, the hits and the seams, each only where there are some;
+  // the target loudness where one was asked for.
+  const lane = r.cues ? [r.cues.beats ? "the beats and bars" : "", r.cues.hits.length ? "the hits" : "", r.cues.seams.length ? "the seams" : ""].filter(Boolean) : [];
+  const colours = !r.cues ? "white, a soft change grey" : r.cues.beats ? "green on the beat, yellow near it, red off it, white not judged" : "green on a hit or a seam, yellow near one, white not judged";
+  const target = r.checks.some((c) => c.name === "loudness" && c.expected);
   lines.push("", "## Pictures", "", "- sheet.png: a frame from each shot, once its entrance has played, with the cut's number and time.",
-    `- wave.png: the sound's outline and loudness over time, with the cuts as lines (${r.cues && !r.cues.beats ? "green on a hit or a seam, yellow near one" : "green on the beat, yellow near it, red off it"}, white not judged), ${r.cues && !r.cues.beats ? "the hits and seams" : "the beats and bars"} along the bottom, and the target loudness dashed.`, "");
+    `- wave.png: the sound's outline and loudness over time, with the cuts as lines (${colours})${lane.length ? `, ${listed(lane)} along the bottom` : ""}${target ? ", and the target loudness dashed" : ""}.`, "");
   return lines.join("\n");
 }
 

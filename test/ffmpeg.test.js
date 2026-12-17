@@ -298,3 +298,22 @@ for (const key of ["spawn", "spawnSync"]) {
   }
 });
 
+// A picture past 1023 bytes in a folder this user may not enter: ffmpeg is
+// started in that folder (forFfmpeg), which fails, and was told of as an
+// ffprobe that "could not be started: permission denied".
+test("a picture past 1023 bytes in a folder that cannot be entered is told of as that, by its whole path", { skip: noShell || (process.getuid && process.getuid() === 0 && "root enters every folder") }, () => {
+  const base = tmp();
+  const at = path.join(base, ...Array.from({ length: 5 }, (_, i) => `${i}${"e".repeat(219)}`));
+  fs.mkdirSync(at, { recursive: true });
+  const made = path.join(base, "shot.tga");
+  const r0 = require("child_process").spawnSync(require("../src/program").findProgram("ffmpeg"), ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x16", "-frames:v", "1", "-update", "1", made]);
+  assert.equal(r0.status, 0, String(r0.stderr));
+  const tga = path.join(at, "shot.tga");
+  fs.renameSync(made, tga);
+  fs.chmodSync(at, 0o600);
+  try {
+    assert.throws(() => readPixels(tga, 8), { message: `the folder of ${tga} cannot be entered: permission denied (EACCES)` });
+  } finally {
+    fs.chmodSync(at, 0o755);
+  }
+});

@@ -503,8 +503,11 @@ test("an address is held to 8192 bytes written in full too, as launch-film hands
 // part folder, which is in the film's folder when that folder is there,
 // and easybrandkit 0.5.0 refuses a folder past 4096 bytes with exit 2: an
 // --out within 4096 bytes as given left no room for it, and the plan was
-// refused there once under way. The folders here are never made.
-test("brand/ in the run's part folder in the film's folder, which a plan given no kit hands easybrandkit, is held to the 4096 bytes easybrandkit takes before any work, by --out or the folder by default, for the film in one go, a plan and stills of a site, with a --params-once file left as it was; at 4096 bytes, or given a kit, it is taken", () => {
+// refused there once under way. It is held to 4095 bytes, the longest path
+// Linux takes, PATH_MAX counting the NUL that ends one, where easybrandkit's
+// bound goes too: a folder of 4096 bytes was taken by both kits and failed
+// in easybrandkit's raw ENAMETOOLONG. The folders here are never made.
+test("brand/ in the run's part folder in the film's folder, which a plan given no kit hands easybrandkit, is held to the 4095 bytes a path may have on Linux before any work, by --out or the folder by default, for the film in one go, a plan and stills of a site, with a --params-once file left as it was; at 4096 bytes, or given a kit, it is taken", () => {
   const { cut } = require(PARAMS);
   // A whole path of `bytes` bytes under the test's folder.
   const folderOf = (bytes) => {
@@ -518,23 +521,23 @@ test("brand/ in the run's part folder in the film's folder, which a plan given n
   // A part folder's name at its longest, a process's number of 7 digits on
   // Linux and 10 elsewhere (test/purity.test.js), and brand/ in it.
   const room = `/.launch-film-part-${"9".repeat(process.platform === "linux" ? 7 : 10)}-12345678/brand`.length;
-  const said = (folder, handed) => `The film's folder ${cut(folder)} is ${Buffer.byteLength(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${handed}, longer than the 4096 easybrandkit takes: give a shorter --out`;
-  const at = folderOf(4096 - room);
-  const past = folderOf(4097 - room);
+  const said = (folder, handed) => `The film's folder ${cut(folder)} is ${Buffer.byteLength(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${handed}, longer than the 4095 a path may have on Linux, as easybrandkit takes it: give a shorter --out`;
+  const at = folderOf(4095 - room);
+  const past = folderOf(4096 - room);
   assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: at })));
   for (const object of [{ url: "acme.com", out: past }, { command: "plan", url: "acme.com", out: past }, { command: "stills", source: "acme.com", out: past }]) {
-    assert.throws(() => build(readObject(object)), { message: said(past, 4097) }, object.command);
+    assert.throws(() => build(readObject(object)), { message: said(past, 4096) }, object.command);
   }
-  assert.throws(() => build(readArgv(["plan", "acme.com", "--out", past])), { message: said(past, 4097) });
+  assert.throws(() => build(readArgv(["plan", "acme.com", "--out", past])), { message: said(past, 4096) });
   assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: past, brand: fixture })));
   // The folder by default, launch-film-<site> in the folder the run starts
   // in, from a folder deep enough, which is made for it.
   const start = process.cwd();
-  const deep = folderOf(4097 - room - "/launch-film-acme.com".length);
+  const deep = folderOf(4096 - room - "/launch-film-acme.com".length);
   fs.mkdirSync(deep, { recursive: true });
   try {
     process.chdir(deep);
-    assert.throws(() => build(readObject({ url: "acme.com" })), { message: said(path.join(deep, "launch-film-acme.com"), 4097) });
+    assert.throws(() => build(readObject({ url: "acme.com" })), { message: said(path.join(deep, "launch-film-acme.com"), 4096) });
   } finally {
     process.chdir(start);
     fs.rmSync(path.join(dir, "deep"), { recursive: true, force: true });
@@ -546,7 +549,7 @@ test("brand/ in the run's part folder in the film's folder, which a plan given n
   const r = kit(["--params-once", job]);
   assert.equal(r.status, 1, r.stderr);
   const handed = /, can be (\d+), longer than/.exec(r.stderr);
-  assert.ok(handed && Number(handed[1]) > 4096, r.stderr);
+  assert.ok(handed && Number(handed[1]) > 4095, r.stderr);
   assert.equal(r.stderr, `launch-film: ${said(out, handed[1])}, and ${asNamed(job)} was left as it was\n`);
   assert.deepEqual(fs.readFileSync(job), before);
   assert.ok(!fs.existsSync(path.join(dir, "deep")), "nothing is made");
@@ -555,21 +558,27 @@ test("brand/ in the run's part folder in the film's folder, which a plan given n
 
 // The film's folder by default is launch-film-<site>, named after the
 // site's host, which a name of the network makes up to 253 characters
-// long, while a disk takes at most 255 in one name of a path: a host of
-// 244 or more made a name no disk takes, and a plan, once its parameters
-// were taken and a --params-once file gone, ended in Node's own words,
-// "ENAMETOOLONG: name too long, lstat '...'". An --out or an --output that
-// holds such a name is refused with them before any work, and a name the
-// disk refuses all the same, as one of 200 letters of two bytes each where
-// a disk takes 255 bytes, is told of in launch-film's words.
-test("the film's folder by default, launch-film-<site>, and a folder or a film that --out or --output names, holding a name of more than 255 characters, which no disk takes, are refused before any work with a --params-once file left as it was, and a name the disk refuses all the same is told of in launch-film's words", (t) => {
+// long, while ext4 and APFS take at most 255 bytes in one name of a path: a
+// host of 244 or more made a name no disk takes, and a plan, once its
+// parameters were taken and a --params-once file gone, ended in Node's own
+// words, "ENAMETOOLONG: name too long, lstat '...'". An --out or an --output
+// that holds a name past 255 bytes is refused with them before any work, as
+// one of 200 letters of two bytes each, which a render ran to its end for
+// and then failed in Node's words; a path the system takes in no folder, as
+// one past 4095 bytes, is told of in launch-film's words.
+test("the film's folder by default, launch-film-<site>, and a folder or a film that --out or --output names, holding a name of more than 255 bytes, which ext4 and APFS take in no name, are refused before any work with a --params-once file left as it was, one of 255 bytes is taken, and a path the system takes in no folder is told of in launch-film's words", (t) => {
   const { cut } = require(PARAMS);
-  // 247 characters, a name the network takes: the folder's is 259.
+  // A host of 247 characters, a name the network takes, its folder's name
+  // 259 bytes; and one of 243, its folder's name 255 bytes, taken.
   const host = `${["a", "b", "c", "d"].map((c) => c.repeat(60)).join(".")}.com`;
-  const said = `The film's folder by default, ${cut(`launch-film-${host}`)}, would have a name of 259 characters, longer than the 255 a disk takes in one name: give a folder with --out`;
+  const at = `${["a", "b", "c"].map((c) => c.repeat(60)).join(".")}.${"d".repeat(56)}.com`;
+  assert.deepEqual([host.length, at.length], [247, 243]);
+  const said = `The film's folder by default, ${cut(`launch-film-${host}`)}, would have a name of 259 bytes, longer than the 255 a disk takes in one name: give a folder with --out`;
   for (const object of [{ url: host }, { command: "plan", url: host }, { command: "stills", source: host }]) assert.throws(() => build(readObject(object)), { message: said }, object.command);
   assert.throws(() => build(readArgv(["plan", host])), { message: said });
   assert.doesNotThrow(() => build(readObject({ command: "plan", url: host, out: "film" })));
+  for (const object of [{ url: at }, { command: "plan", url: at }, { command: "stills", source: `https://${at}/pricing` }]) assert.doesNotThrow(() => build(readObject(object)), object.command);
+  assert.throws(() => build(readObject({ url: `${at.slice(0, -4)}d.com` })), { message: /would have a name of 256 bytes/ });
   // A plan given a kit and the page's words, which runs offline and
   // starts no program, so far as its folder.
   const job = write("long-host.json", { command: "plan", url: `http://${host}/`, brand: fixture, words });
@@ -579,26 +588,31 @@ test("the film's folder by default, launch-film-<site>, and a folder or a film t
   assert.equal(r.stderr, `launch-film: ${said}, and ${asNamed(job)} was left as it was\n`);
   assert.deepEqual(fs.readFileSync(job), before);
   fs.rmSync(job);
-  // --out and --output.
-  for (const [key, object] of [["out", { command: "plan", url: "acme.com", out: "x".repeat(256) }], ["out", { command: "check", film: "f.mp4", out: `checks/${"é".repeat(256)}` }],
-    ["output", { command: "render", film: "f.json", output: `${"z".repeat(252)}.mp4` }]]) {
-    assert.throws(() => build(readObject(object)), { message: `--${key} holds a name of 256 characters, longer than the 255 a disk takes in one name: ${cut(object[key])}` });
+  // --out and --output, by the bytes of a name: 256 bytes of letters of one
+  // byte, of two, as é, and of three, as €, each refused; 255 taken.
+  const wide = `${"é".repeat(127)}x`;
+  assert.equal(Buffer.byteLength(wide), 255);
+  for (const [key, object, bytes] of [["out", { command: "plan", url: "acme.com", out: "x".repeat(256) }, 256], ["out", { command: "check", film: "f.mp4", out: `checks/${"é".repeat(128)}` }, 256],
+    ["out", { command: "frames", film: "f.mp4", out: `${"é".repeat(200)}/frames` }, 400], ["output", { command: "render", film: "f.json", output: `${"€".repeat(84)}.mp4` }, 256]]) {
+    assert.throws(() => build(readObject(object)), { message: `--${key} holds a name of ${bytes} bytes, longer than the 255 a disk takes in one name: ${cut(object[key])}` }, JSON.stringify(object).slice(0, 60));
   }
-  assert.doesNotThrow(() => build(readObject({ command: "plan", url: "acme.com", out: "x".repeat(255) })));
-  // A name of 200 letters of two bytes each, where the disk takes no name
-  // of 400 bytes, as ext4 takes none.
-  const wide = path.join(dir, "é".repeat(200));
-  let refused = false;
+  for (const object of [{ command: "plan", url: "acme.com", out: "x".repeat(255) }, { command: "check", film: "f.mp4", out: `checks/${wide}` }, { command: "render", film: "f.json", output: `${"€".repeat(83)}x.mp4` }]) {
+    assert.doesNotThrow(() => build(readObject(object)), JSON.stringify(object).slice(0, 60));
+  }
+  // A whole path past the 4095 bytes Linux takes in a folder, from a folder
+  // deep enough and an --out of names it takes, given a kit so no brand/ is
+  // handed on: told of in launch-film's words, not Node's.
+  if (process.platform !== "linux") return t.diagnostic("the bound of a path is Linux's");
+  const deepest = path.join(dir, ...Array.from({ length: 16 }, (_, i) => `${i}${"p".repeat(239)}`));
+  fs.mkdirSync(deepest, { recursive: true });
   try {
-    fs.mkdirSync(wide);
-    fs.rmdirSync(wide);
-  } catch (err) {
-    refused = err.code === "ENAMETOOLONG";
+    const out = path.join(...Array.from({ length: 2 }, (_, i) => `o${i}${"q".repeat(200)}`));
+    const p = spawnSync(process.execPath, [CLI, "--params", "-"], { cwd: deepest, encoding: "utf8", timeout: 120_000, input: JSON.stringify({ command: "plan", url: "acme-notes.example", brand: fixture, words, out }) });
+    assert.equal(p.status, 1, p.stderr);
+    assert.match(p.stderr.split("\n")[0], /^launch-film: cannot make \/\S+: name too long \(ENAMETOOLONG\)$/);
+  } finally {
+    fs.rmSync(path.join(dir, `0${"p".repeat(239)}`), { recursive: true, force: true });
   }
-  if (!refused) return t.diagnostic("this disk takes a name of 400 bytes, so none is refused here");
-  const p = runParams({ command: "plan", url: "acme-notes.example", brand: fixture, words, out: wide });
-  assert.equal(p.status, 1, p.stderr);
-  assert.equal(p.stderr.split("\n")[0], `launch-film: cannot make ${wide}: name too long (ENAMETOOLONG)`);
 });
 
 // The texts of 60 MB are made one at a time, and the lists of commas by

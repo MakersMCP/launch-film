@@ -107,6 +107,15 @@ function forFfmpeg(args, cwd = null) {
     // A picture in a folder that is not there is named whole, as before:
     // no folder to start in, and none to write or read it in.
     if (Buffer.byteLength(file) <= PICTURE_PATH_MOST || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
+    // A folder this user may not enter can neither be started in nor hold
+    // a picture ffmpeg could read or write: said so, naming the picture by
+    // its whole path, where the start in it failed as if ffmpeg could not
+    // be started ("ffprobe could not be started: permission denied").
+    try {
+      fs.accessSync(folder, fs.constants.X_OK);
+    } catch (err) {
+      throw new Error(`the folder of ${file} cannot be entered: ${reason(err)}`);
+    }
     if (at === null) at = folder;
     let name = path.basename(file);
     if (at !== folder) {

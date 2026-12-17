@@ -96,7 +96,9 @@ default check/ next to the film; it exits with 1 when the film fails):
   --expect <WxH@fps>   The size and frame rate, like 1920x1080@30.
   --seconds <n>        The length: 30 (give or take half a second) or 28-32.
   --lufs <n>           The integrated loudness, like -14 (give or take 1 LU).
-  --cues <file>        The music's cues.json, to check the cuts on the beat.
+  --cues <file>        The music's cues.json, to check the cuts on the beat,
+                       or on the hits and seams of a track with no steady
+                       beat.
   --cuts <list|file>   The cuts in seconds (3.2,7.5) or a JSON file, when the
                        film has no timeline from launch-film.
   --allow <stretches>  Stretches meant to hold still, black or silent, in
@@ -193,18 +195,24 @@ const MEMBERS = new Map([["command", "command"], ...Object.keys(READS).map((name
 // at most, and cuts given as seconds no more than a file of them holds
 // (src/frames.js).
 const PATH_MOST = 4096;
-// The most a disk takes in one name of a path: 255 bytes on Linux's disks
-// and APFS, 255 characters of UTF-16 on NTFS and HFS+, so that no disk takes
-// a name of more than 255 such characters, whatever they are. A folder or a
-// film whose path holds a longer one is refused before any work (build), as
-// is the film's folder by default, launch-film-<site>, which a site's name
-// of 244 characters or more, as a name of the network may have up to 253,
-// makes too long: the run went on once the parameters were taken, and ended
-// in Node's own words, "ENAMETOOLONG: name too long, lstat '...'", its
-// --params-once file gone.
+// The most a disk takes in one name of a path: 255 bytes on ext4, the disks
+// of Linux and APFS, which count the bytes of a name, where NTFS and HFS+
+// count 255 characters of UTF-16. A folder or a film whose path holds a
+// longer name is refused before any work (build), as is the film's folder
+// by default, launch-film-<site>, which a site's name of 244 characters or
+// more, as a name of the network may have up to 253, makes too long: the run
+// went on once the parameters were taken, and ended in Node's own words,
+// "ENAMETOOLONG: name too long, lstat '...'", its --params-once file gone;
+// and a name of 200 letters of two bytes each, 404 bytes, failed so once a
+// whole render had run.
 const NAME_MOST = 255;
-// The first name in `file`'s whole path that no disk takes, or null.
-const tooLong = (file) => path.resolve(file).split(path.sep).find((name) => name.length > NAME_MOST) || null;
+// The first name in `file`'s whole path longer than a disk takes, or null.
+const tooLong = (file) => path.resolve(file).split(path.sep).find((name) => Buffer.byteLength(name) > NAME_MOST) || null;
+// The longest path Linux takes, PATH_MAX counting the NUL that ends one:
+// brand/ in the run's part folder, which easybrandkit is handed, is held to
+// it, as easybrandkit holds the folder it is given (build). A folder of 4096
+// bytes was taken by both kits and failed in easybrandkit's raw words.
+const FOLDER_MOST = 4095;
 const ADDRESS_MOST = 8192;
 const WORD_MOST = 100;
 const LIST_MOST = 65536;
@@ -390,7 +398,7 @@ function build(r) {
   // that no disk takes (NAME_MOST).
   for (const key of ["out", "output"]) {
     const name = raw.has(key) ? tooLong(raw.get(key)) : null;
-    if (name) throw new ArgumentError(`--${key} holds a name of ${name.length} characters, longer than the ${NAME_MOST} a disk takes in one name: ${cut(raw.get(key))}`);
+    if (name) throw new ArgumentError(`--${key} holds a name of ${Buffer.byteLength(name)} bytes, longer than the ${NAME_MOST} a disk takes in one name: ${cut(raw.get(key))}`);
   }
   const reads = rest[0];
   if (reads !== undefined) {
@@ -469,10 +477,12 @@ function build(r) {
     // A plan given no kit has easybrandkit make one in brand/ in the run's
     // part folder (makePlan), which is made in the film's folder when that
     // folder is there and beside it when it is not (src/out.js begin), and
-    // easybrandkit 0.5.0 holds the folder it is handed to PATH_MOST bytes
-    // and refuses a longer one with exit 2: an --out within the bound as
-    // given, or a film's folder in a folder deep enough, left no room for
-    // it, and easybrandkit refused the plan once it was under way. The
+    // easybrandkit 0.5.0 holds the folder it is handed to 4096 bytes and
+    // refuses a longer one with exit 2: an --out within the bound as given,
+    // or a film's folder in a folder deep enough, left no room for it, and
+    // easybrandkit refused the plan once it was under way. It is held to
+    // FOLDER_MOST, the 4095 bytes Linux takes in a path, to which
+    // easybrandkit's own bound goes as well (the lead's decision). The
     // film's folder is a whole path here, from the folder the run started
     // in, and the part folder's name is counted at the longest it can be
     // whatever the process's number (src/out.js PART_NAME_MOST), so the
@@ -483,13 +493,13 @@ function build(r) {
     // site's host, whose name can be longer than a disk takes (NAME_MOST).
     if (flags.out === undefined) {
       const name = path.basename(folderFor(address, flags));
-      if (name.length > NAME_MOST) throw new ArgumentError(`The film's folder by default, ${cut(name)}, would have a name of ${name.length} characters, longer than the ${NAME_MOST} a disk takes in one name: give a folder with --out`);
+      if (bytes(name) > NAME_MOST) throw new ArgumentError(`The film's folder by default, ${cut(name)}, would have a name of ${bytes(name)} bytes, longer than the ${NAME_MOST} a disk takes in one name: give a folder with --out`);
     }
     if (!flags.brand) {
       const folder = folderFor(address, flags);
       const handed = path.join(folder, "p".repeat(PART_NAME_MOST), "brand");
-      if (bytes(handed) > PATH_MOST) {
-        throw new ArgumentError(`The film's folder ${cut(folder)} is ${bytes(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${bytes(handed)}, longer than the ${PATH_MOST} easybrandkit takes: give a shorter --out`);
+      if (bytes(handed) > FOLDER_MOST) {
+        throw new ArgumentError(`The film's folder ${cut(folder)} is ${bytes(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${bytes(handed)}, longer than the ${FOLDER_MOST} a path may have on Linux, as easybrandkit takes it: give a shorter --out`);
       }
     }
   }

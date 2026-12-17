@@ -383,17 +383,18 @@ function runOnce(command, url, dir, log, namedBy = "") {
     // it, says nothing of its own: the run says what easybrandkit did.
     child.stdin.on("error", () => {});
     child.stdin.end(`${JSON.stringify({ url, out: dir, ...(namedBy ? { "named-by": namedBy } : {}) })}\n`);
-    let out = "";
+    const kept = lastLines();
     child.stdout.on("data", (d) => {
-      out = (out + d).slice(-3000);
+      kept.add(String(d));
       log(String(d));
     });
     child.stderr.on("data", (d) => {
-      out = (out + d).slice(-3000);
+      kept.add(String(d));
       log(String(d));
     });
     child.on("close", (code) => {
       done();
+      const out = kept.text();
       if (code === 0 && fs.existsSync(path.join(dir, "brand.json"))) return resolve(path.join(dir, "brand.json"));
       // npm's notices and warnings, as the one npx prints as it ends when a
       // newer npm is out, are not easybrandkit's words: its last two lines
@@ -407,6 +408,44 @@ function runOnce(command, url, dir, log, namedBy = "") {
       else reject(Object.assign(new Error(`easybrandkit failed (exit ${code})${said ? `: ${said}` : ""}`), { ownWords: true }));
     });
   });
+}
+
+// The last lines a program wrote, as it writes them in pieces: the last
+// LINES_KEPT, each held to LINE_MOST characters, one longer cut in the
+// middle, its start and its end kept, as a program says first what went
+// wrong and then names what it was. Only the last 3000 characters of what
+// easybrandkit said were kept, so a last line past them, as one with an
+// address of thousands of characters in it, came without its start, which
+// held the reason.
+const LINE_MOST = 3000;
+const LINES_KEPT = 8;
+function lastLines() {
+  const lines = [];
+  let head = "";
+  let tail = "";
+  let cut = false;
+  const line = () => (cut ? `${head}...${tail}` : head + tail);
+  return {
+    add(text) {
+      for (const [i, piece] of String(text).split("\n").entries()) {
+        if (i > 0) {
+          lines.push(line());
+          if (lines.length > LINES_KEPT) lines.shift();
+          head = "";
+          tail = "";
+          cut = false;
+        }
+        const room = LINE_MOST / 2 - head.length;
+        head += piece.slice(0, Math.max(0, room));
+        tail += piece.slice(Math.max(0, room));
+        if (tail.length > LINE_MOST / 2) {
+          tail = tail.slice(-LINE_MOST / 2);
+          cut = true;
+        }
+      }
+    },
+    text: () => [...lines, line()].join("\n"),
+  };
 }
 
 // A family as Google Fonts names it: "Inter Variable", "InterVariable" and

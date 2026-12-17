@@ -283,6 +283,9 @@ test("a film is checked by measuring it", { skip }, async () => {
   assert.ok(Math.abs(black.from - 2) < 0.05 && Math.abs(black.to - 3) < 0.05, JSON.stringify(black));
   const report = fs.readFileSync(path.join(r.dir, "CHECK.md"), "utf8");
   assert.match(report, /^# film\.mp4: FAIL \(loudness\)/);
+  assert.ok(report.includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on the beat, yellow near it, red off it, white not judged), the beats and bars and the hits along the bottom, and the target loudness dashed.\n"), report);
+  // The help says what --cues is for, a track with no steady beat's too.
+  assert.match(require("../bin/launch-film.js").HELP, /--cues <file> +The music's cues\.json, to check the cuts on the beat,\n +or on the hits and seams of a track with no steady\n +beat\.\n/);
   assert.ok(!/[\u2013\u2014]/.test(report), "CHECK.md has no dashes");
   const saved = JSON.parse(fs.readFileSync(path.join(r.dir, "check.json"), "utf8"));
   assert.equal(saved.pass, false);
@@ -300,6 +303,9 @@ test("cuts off the beat fail, and stretches given as meant pass", { skip }, asyn
   assert.equal(status(off, "cuts on beats"), "fail");
   assert.ok(off.cuts.filter((c) => c.verdict === "off").length === 4);
   const meant = await checkFilm(file, { allow: "2-3,4-6,6-9", out: path.join(dir, "meant") });
+  // No cues and no loudness asked for: the cuts in white, and nothing along
+  // the bottom.
+  assert.ok(fs.readFileSync(path.join(meant.dir, "CHECK.md"), "utf8").includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (white, a soft change grey).\n"));
   assert.equal(status(meant, "black"), "pass");
   assert.equal(status(meant, "still picture"), "pass");
   assert.equal(status(meant, "silence"), "pass");
@@ -328,6 +334,10 @@ test("the cues of a track with no steady beat, musicfit's with empty beats and b
   const report = fs.readFileSync(path.join(picture.dir, "CHECK.md"), "utf8");
   assert.ok(report.includes("| 4 | 6.000 s | 180 | 6.000 s (hit) | 0 frames | on |\n| 5 | 9.000 s | 270 |  |  | not judged |\n"), report);
   assert.ok(report.includes("\nHits in the cues: 6.00 s. Seams: 5.00 s.\n"), report);
+  // wave.png as it is drawn: the cuts' colours of a track with no steady
+  // beat, and the hits and the seams along the bottom, no beat, no bar and
+  // no target loudness, none being asked for.
+  assert.ok(report.includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on a hit or a seam, yellow near one, white not judged), the hits and the seams along the bottom.\n"), report);
   assert.ok(!/[–—]/.test(report), "CHECK.md has no dashes");
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(picture.dir, "check.json"), "utf8")).cues, { fps: 30, beats: 0, bars: 0, hits: [6], seams: [5], bpm: null, seconds: 12 });
   // Cuts given on the seam and 2 frames past the hit: on one, near the other.
@@ -335,6 +345,11 @@ test("the cues of a track with no steady beat, musicfit's with empty beats and b
   assert.equal(found(given).status, "warn");
   assert.equal(found(given).found, "1 of 2 on a hit or a seam, 1 near one, 1 between them, not judged");
   assert.deepEqual(cutsOf(given), [[0, null, null], [5, "on", "seam"], [6.067, "near", "hit"], [8, null, null]]);
+  // Three frames from the seam and from the hit, past the 2 of the window:
+  // neither is judged.
+  const three = await checkFilm(file, { cues: NO_BEAT, cuts: "4.9,6.1", out: path.join(dir, "three") });
+  assert.equal(found(three).found, "no cut on a hit or a seam");
+  assert.deepEqual(cutsOf(three), [[0, null, null], [4.9, null, null], [6.1, null, null]]);
   // None within 2 frames of either: nothing judged, a warning.
   const none = await checkFilm(file, { cues: NO_BEAT, cuts: "3.5,8", out: path.join(dir, "none") });
   assert.equal(found(none).status, "warn");

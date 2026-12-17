@@ -153,14 +153,14 @@ test("build does no I/O: over a corpus of calls, every command with each option 
 test("brand/ in the run's part folder is bounded at the longest name a part folder can have, whatever the process's number, so a process of any number judges a call at the bound as the run does", () => {
   const most = ".launch-film-part-".length + (process.platform === "linux" ? 7 : 10) + 1 + 8;
   const room = 1 + most + "/brand".length;
-  const at = deep(4096 - room);
-  const past = deep(4097 - room);
+  const at = deep(4095 - room);
+  const past = deep(4096 - room);
   const real = Object.getOwnPropertyDescriptor(process, "pid");
   try {
     for (const pid of [1, 4321, 4194303]) {
       Object.defineProperty(process, "pid", { ...real, value: pid });
       assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: at })), `pid ${pid}`);
-      assert.throws(() => build(readObject({ command: "plan", url: "acme.com", out: past })), { message: /, so the brand\/ in the run's part folder there, which launch-film hands easybrandkit, can be 4097, longer than the 4096 easybrandkit takes: give a shorter --out$/ }, `pid ${pid}`);
+      assert.throws(() => build(readObject({ command: "plan", url: "acme.com", out: past })), { message: /, so the brand\/ in the run's part folder there, which launch-film hands easybrandkit, can be 4096, longer than the 4095 a path may have on Linux, as easybrandkit takes it: give a shorter --out$/ }, `pid ${pid}`);
     }
   } finally {
     Object.defineProperty(process, "pid", real);

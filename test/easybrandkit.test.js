@@ -82,6 +82,23 @@ test("the easybrandkit to run: the one a path names, one on PATH that takes its 
   });
 });
 
+// What easybrandkit said last is told with the failure: launch-film kept
+// only the last 3000 characters it wrote, so a last line past them, as one
+// naming an address of thousands of characters, came without its start,
+// where easybrandkit says what went wrong. A long line keeps its start and
+// its end, cut in the middle.
+test("easybrandkit's last line, however long, is told with its start, where it says what went wrong, and its end", async () => {
+  const dir = fs.realpathSync.native(tmp());
+  const script = path.join(dir, "easybrandkit.js");
+  const long = `https://acme.example/${"a".repeat(8000)}`;
+  fs.writeFileSync(script, `${VERSION_ONLY}process.stderr.write("easybrandkit: Could not open " + ${JSON.stringify(long)} + ": net::ERR_FAILED\\n"); process.exit(1);\n`);
+  await assert.rejects(runEasybrandkit("https://acme.example", path.join(dir, "kit"), { command: script }), (err) => {
+    assert.match(err.message, /^easybrandkit failed \(exit 1\): easybrandkit: Could not open https:\/\/acme\.example\/a+\.\.\.a+: net::ERR_FAILED$/);
+    assert.ok(err.message.length < 3200, String(err.message.length));
+    return true;
+  });
+});
+
 // --easybrandkit and LAUNCH_FILM_EASYBRANDKIT take a path alone of
 // easybrandkit's own file (brand.js namedEasybrandkit). 0.3.2 split a value
 // that named no script on spaces and ran what it got, so a value an agent
