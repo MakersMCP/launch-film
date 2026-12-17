@@ -91,10 +91,10 @@ test("a program is looked for once a run: one put in an earlier folder of the sa
   assert.equal(findProgram("kitprog3", { env }), path.join(early, "kitprog3"));
 });
 
-test("on Windows, the folder a program starts in is never looked in, nor ., an empty entry, a relative folder, one from the current drive's root or one of another drive's current folder; each absolute folder is looked in for the name and then with each extension of PATHEXT, in its order", () => {
+test("on Windows, the folder a program starts in is never looked in, nor ., an empty entry, a relative folder or one of another drive's current folder; each absolute folder, one from the current drive's root among them, is looked in for the name and then with each extension of PATHEXT, in its order", () => {
   const env = { Path: `.;;tools;\\rooted;C:relative;"C:\\Program Files\\FF";C:\\bin;\\\\server\\share\\bin`, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
   const win = { env, platform: "win32" };
-  assert.deepEqual(folders(win), ["C:\\Program Files\\FF", "C:\\bin", "\\\\server\\share\\bin"]);
+  assert.deepEqual(folders(win), ["\\rooted", "C:\\Program Files\\FF", "C:\\bin", "\\\\server\\share\\bin"]);
   assert.deepEqual(namesOf("ffmpeg", win), ["ffmpeg.com", "ffmpeg.exe", "ffmpeg.bat", "ffmpeg.cmd"]);
   assert.deepEqual(namesOf("npx.cmd", win), ["npx.cmd", "npx.cmd.com", "npx.cmd.exe", "npx.cmd.bat", "npx.cmd.cmd"]);
   assert.deepEqual(placesOf("ffmpeg", { env: { PATH: ".;C:\\bin", PATHEXT: ".EXE;.CMD" }, platform: "win32" }), ["C:\\bin\\ffmpeg.exe", "C:\\bin\\ffmpeg.cmd"]);
@@ -123,8 +123,9 @@ test("a setting that names a program is taken as a whole path, a bare name in it
   // On Windows a \ or a drive makes a path, and a whole one is the first of
   // its names that is there.
   const win = { env: { Path: "C:\\bin", PATHEXT: ".EXE" }, platform: "win32" };
-  for (const relative of ["bin\\ffmpeg", "bin/ffmpeg", ".\\ffmpeg", "C:ffmpeg", "\\tools\\ffmpeg"]) assert.deepEqual(programPath(relative, win), { relative: true }, relative);
+  for (const relative of ["bin\\ffmpeg", "bin/ffmpeg", ".\\ffmpeg", "C:ffmpeg"]) assert.deepEqual(programPath(relative, win), { relative: true }, relative);
   assert.deepEqual(programPath("C:\\tools\\ffmpeg", win), { file: "C:\\tools\\ffmpeg" });
+  assert.deepEqual(programPath("\\tools\\ffmpeg", win), { file: "\\tools\\ffmpeg" });
   assert.deepEqual(programPath("\\\\server\\share\\ffmpeg.exe", win), { file: "\\\\server\\share\\ffmpeg.exe" });
   assert.deepEqual([isBare("ffmpeg", "win32"), isBare("ffmpeg.exe", "win32"), isBare("a\\b", "win32"), isBare("a\\b", "linux"), isBare("a/b", "linux")], [true, true, false, true, false]);
 });

@@ -14,7 +14,8 @@
 // 1. A bare name is looked for only in PATH's absolute folders, in their
 //    order: an empty entry, "." and every other relative one are passed over.
 // 2. It is looked for once a run, and the program is started by the whole
-//    path found (findProgram keeps what it found for each name and PATH).
+//    path found (findProgram keeps what it found for each name and PATH; a
+//    name found nowhere is looked for again).
 // 3. On Windows each folder is looked in for the name as it is, where it has
 //    an extension, and then for the name with each extension of PATHEXT, in
 //    its order, as cmd.exe looks: from absolute folders only, never from the
@@ -44,13 +45,17 @@ function pathText(env, platform) {
 }
 
 // The folders a bare name is looked for in: PATH's absolute folders, in
-// their order. On Windows a folder may stand in double quotes.
+// their order. On Windows a folder may stand in double quotes, and one from
+// the root of the current drive, as \tools, is absolute too, as it is read
+// from that root and not from the folder a program starts in.
+// PATH's entries are divided by the delimiter of the system this runs on,
+// or, judged for another platform, by that platform's.
 function folders({ env = process.env, platform = process.platform } = {}) {
   const p = pathOf(platform);
   return pathText(env, platform)
-    .split(p.delimiter)
+    .split(platform === process.platform ? path.delimiter : p.delimiter)
     .map((dir) => (platform === "win32" ? dir.trim().replace(/^"(.*)"$/, "$1") : dir))
-    .filter((dir) => dir && p.isAbsolute(dir) && !(platform === "win32" && /^[\\/](?![\\/])/.test(dir)));
+    .filter((dir) => dir && p.isAbsolute(dir));
 }
 
 // The extensions of PATHEXT, in its order, in lower case.
@@ -70,11 +75,17 @@ function namesOf(name, { env = process.env, platform = process.platform } = {}) 
   return [...(path.win32.extname(name) ? [name] : []), ...extensions(env).map((ext) => `${name}${ext}`)];
 }
 
+// A name in a folder, joined by the folder's own separator: \ on Windows,
+// but where the folder is written with / alone, and / elsewhere.
+function inFolder(dir, name, platform) {
+  const sep = platform === "win32" && (dir.includes("\\") || !dir.includes("/")) ? "\\" : "/";
+  return /[\\/]$/.test(dir) ? `${dir}${name}` : `${dir}${sep}${name}`;
+}
+
 // Each place a bare name is looked for, in order: every name of it
 // (namesOf) in every folder (folders).
 function placesOf(name, { env = process.env, platform = process.platform } = {}) {
-  const p = pathOf(platform);
-  return folders({ env, platform }).flatMap((dir) => namesOf(name, { env, platform }).map((each) => p.join(dir, each)));
+  return folders({ env, platform }).flatMap((dir) => namesOf(name, { env, platform }).map((each) => inFolder(dir, each, platform)));
 }
 
 // Whether the system would start `file`: a file that is there, not a
@@ -96,8 +107,9 @@ function isBare(text, platform = process.platform) {
 }
 
 // What findProgram has found, for each test of a place (accept), name and
-// PATH: a program is looked for once a run, so the one a kit checked as it
-// began is the one it starts.
+// PATH: a program found is kept for the run, so the one a kit checked as it
+// began is the one it starts. A name found nowhere is looked for again the
+// next time, as one installed meanwhile is the one to start.
 let found = new WeakMap();
 const DEFAULT = (platform) => (file) => runnable(file, platform);
 
@@ -111,8 +123,10 @@ function findProgram(name, { env = process.env, platform = process.platform, acc
   if (!found.has(key)) found.set(key, new Map());
   const kept = found.get(key);
   const at = [name, platform, pathText(env, platform), platform === "win32" ? extensions(env).join(";") : ""].join("\0");
-  if (!kept.has(at)) kept.set(at, placesOf(name, { env, platform }).find(test) || null);
-  return kept.get(at);
+  if (kept.has(at)) return kept.get(at);
+  const file = placesOf(name, { env, platform }).find(test) || null;
+  if (file) kept.set(at, file);
+  return file;
 }
 
 // Forgets what findProgram found, as a test that puts programs in place
@@ -136,7 +150,7 @@ function programPath(value, { env = process.env, platform = process.platform, ac
     return file ? { file } : { missing: true };
   }
   const p = pathOf(platform);
-  if (!p.isAbsolute(text) || (platform === "win32" && /^[\\/](?![\\/])/.test(text))) return { relative: true };
+  if (!p.isAbsolute(text)) return { relative: true };
   if (platform !== "win32") return { file: text };
   return { file: namesOf(text, { env, platform }).find((each) => fs.existsSync(each)) || text };
 }
