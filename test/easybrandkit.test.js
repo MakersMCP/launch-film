@@ -62,7 +62,14 @@ test("the easybrandkit to run: the one a path names, one on PATH that takes its 
   fs.writeFileSync(script, VERSION_ONLY);
   assert.deepEqual(easybrandkitCommands(script), [[process.execPath, script]]);
   await withPath(dir, () => {
-    const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+    // npx is started by its whole path, found in PATH's absolute folders
+    // (src/program.js), as it starts in the root folder, where its bare name
+    // would be looked up again; with none there, easybrandkit cannot be
+    // fetched, which is said before any work, where its bare name was run
+    // and failed once the plan was under way.
+    assert.throws(() => easybrandkitCommands(), { message: /^npx is not on your PATH, so easybrandkit cannot be fetched\. Install easybrandkit \(npm install -g easybrandkit\), or point LAUNCH_FILM_EASYBRANDKIT/ });
+    const npx = path.join(dir, "npx");
+    fs.writeFileSync(npx, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const fetched = [[npx, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [npx, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]];
     assert.deepEqual(easybrandkitCommands(), fetched);
     // One on PATH runs only from the release that takes the parameters on:
@@ -189,8 +196,16 @@ test("an easybrandkit given as a command line, or as a program that is not easyb
 // The words people read name the release launch-film runs through npx, and
 // the commit of its GitHub fallback, as the code pins them: a pin raised in
 // the code alone left the README's npx commands on the release before.
+// A folder with a program named npx in it, which easybrandkitCommands takes
+// to fetch easybrandkit with, as it takes npx only by its whole path.
+const withNpx = () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "npx"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  return dir;
+};
+
 test("the README, SKILL.md and THIRD_PARTY.md name the easybrandkit release and commit that launch-film runs", async () => {
-  const [npm, github] = (await withPath(tmp(), () => easybrandkitCommands())).map((command) => command.find((arg) => arg.startsWith("--package=")).slice("--package=".length));
+  const [npm, github] = (await withPath(withNpx(), () => easybrandkitCommands())).map((command) => command.find((arg) => arg.startsWith("--package=")).slice("--package=".length));
   const version = npm.replace("easybrandkit@", "");
   const skill = path.join("skills", "launch-film", "SKILL.md");
   // Each file, and the kinds of mention it has to hold at least once.
@@ -222,7 +237,7 @@ test("the README, SKILL.md and THIRD_PARTY.md name the easybrandkit release and 
 // the system's, as with Ubuntu's npm and /usr/local, and puts a program on the
 // user's PATH. A command is an inline code span or a line of a fenced block.
 test("the README and SKILL.md give easybrandkit more time as an installed program, which the skill has the user install, and name no npx command for it but the one launch-film starts in the root folder", async () => {
-  const [npm] = (await withPath(tmp(), () => easybrandkitCommands())).map((command) => command.find((arg) => arg.startsWith("--package=")).slice("--package=".length));
+  const [npm] = (await withPath(withNpx(), () => easybrandkitCommands())).map((command) => command.find((arg) => arg.startsWith("--package=")).slice("--package=".length));
   const own = `npx -y --package=${npm} easybrandkit`;
   for (const name of ["README.md", path.join("skills", "launch-film", "SKILL.md")]) {
     const raw = fs.readFileSync(path.join(__dirname, "..", name), "utf8");
@@ -571,6 +586,9 @@ guardFor(url, { refused: refusedAddresses() }).judge(url).then((why) => {
   }
 });
 
+// What a plan says to do where it cannot fetch or start easybrandkit.
+const INSTALL_HOW = "Install easybrandkit (npm install -g easybrandkit), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.";
+
 // Run as on Windows, in a process of its own: what easybrandkitCommands
 // answers with `dir` as the whole of PATH, for each of `cases`, a path
 // given with --easybrandkit and a LAUNCH_FILM_EASYBRANDKIT, as `said`, a
@@ -615,8 +633,13 @@ test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node
     fs.writeFileSync(file, text, { mode: 0o755 });
     return file;
   };
-  assert.deepEqual(commandsOnWindows(dir), [["npx.cmd", "-y", `--package=${NPM_SPEC}`, "easybrandkit"], ["npx.cmd", "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]]);
-  put("npx.cmd");
+  // With no npx.cmd on PATH, none is started by its bare name, which
+  // Windows looks for in the folder a program starts in first: easybrandkit
+  // cannot be fetched, which is said before any work.
+  assert.deepEqual(commandsOnWindows(dir), { refused: `npx is not on your PATH, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
+  // npx.cmd alone, with no npm script beside it, by its whole path.
+  const cmd = put("npx.cmd");
+  assert.deepEqual(commandsOnWindows(dir), [[cmd, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [cmd, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]]);
   const cli = put(path.join("node_modules", "npm", "bin", "npx-cli.js"));
   const fetched = [[process.execPath, cli, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [process.execPath, cli, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]];
   assert.deepEqual(commandsOnWindows(dir), fetched);

@@ -195,3 +195,106 @@ test("a picture whose path is longer than 1023 bytes, which ffmpeg 4.4 to 8 cut,
   assert.deepEqual(longest.pop(), ["ffmpeg", String(Buffer.byteLength(nowhere))]);
   for (const [program, n] of longest) assert.ok(Number(n) <= 1023, `${program} was given a word of ${n} bytes`);
 });
+
+// d99428d started ffmpeg and ffprobe by their bare names in the folder of a
+// picture past 1023 bytes, where an empty entry of PATH, or ".", stands for
+// that folder, so a program named ffmpeg or ffprobe put beside the picture
+// ran, as the verify found with one beside a TGA. Each is now started by its
+// whole path, found once a run in PATH's absolute folders (src/program.js).
+test("ffmpeg and ffprobe are started by their whole paths, so a program of either name put beside a picture past 1023 bytes, which they start in, never runs, with . or an empty entry on PATH", { skip: noShell }, () => {
+  const base = tmp();
+  const at = path.join(base, ...Array.from({ length: 5 }, (_, i) => `${i}${"d".repeat(219)}`));
+  fs.mkdirSync(at, { recursive: true });
+  const tga = path.join(at, "shot.tga");
+  const made = path.join(base, "shot.tga");
+  const r0 = require("child_process").spawnSync(require("../src/program").findProgram("ffmpeg"), ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=32x16", "-frames:v", "1", "-update", "1", made]);
+  assert.equal(r0.status, 0, String(r0.stderr));
+  fs.renameSync(made, tga);
+  assert.ok(Buffer.byteLength(tga) > 1023);
+  const ran = path.join(base, "ran.log");
+  for (const name of ["ffmpeg", "ffprobe"]) fs.writeFileSync(path.join(at, name), `#!/bin/sh\necho ${name} >> '${ran}'\nexit 1\n`, { mode: 0o755 });
+  const real = path.dirname(require("../src/program").findProgram("ffmpeg"));
+  const read = `const f = require(${JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"))}); const px = f.readPixels(${JSON.stringify(tga)}, 8); process.stdout.write(px.width + "x" + px.height);`;
+  for (const PATH of [`.:${real}`, `:${real}`]) {
+    const r = require("child_process").spawnSync(process.execPath, ["-e", read], { encoding: "utf8", timeout: 60_000, env: { ...process.env, PATH, LAUNCH_FILM_FFMPEG: "", LAUNCH_FILM_FFPROBE: "" } });
+    assert.equal(r.status, 0, `${PATH}: ${r.stderr}`);
+    assert.equal(r.stdout, "8x4", PATH);
+  }
+  assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+});
+
+// The lead's conditions for ./<name> (N1): the name always after its ./,
+// never bare; the folder only as the cwd ffmpeg starts in, a whole path,
+// never on its command line; the same guards as for a whole path, no %
+// read as a numbered sequence and no protocol's prefix; the program started
+// by its whole path. The verify's hostile names, and one that starts with a
+// dash and one with a colon in it, each as a TGA image2 writes and reads
+// and a PNG it writes, in a folder past 1023 bytes.
+const HOSTILE_NAMES = ["-h", "--help", "%d", "concat:x|y", "file:x", "subfile,,start,0,end,0,,:x", "a\nb", "a‮b", "%%", "*", "?", "$(id)", "movie=x", "a\rb", "-x", "a:b"];
+test("a picture past 1023 bytes is handed to ffmpeg as ./ and its name, whatever its name holds, ffmpeg started in its folder by its whole path: none is read as an option, a numbered sequence or a protocol, and each is written and read as that same file", { skip: noShell }, () => {
+  const base = tmp();
+  const at = path.join(base, ...Array.from({ length: 5 }, (_, i) => `${i}${"d".repeat(219)}`));
+  fs.mkdirSync(at, { recursive: true });
+  const tools = tmp();
+  const log = path.join(tools, "calls.log");
+  const recorder = path.join(tools, "recorder.js");
+  fs.writeFileSync(recorder, `const [self, real, ...args] = process.argv.slice(2);
+require("fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify({ self, cwd: process.cwd(), args }) + "\\n");
+const r = require("child_process").spawnSync(real, args, { stdio: "inherit" });
+process.exit(r.status === null ? 1 : r.status);
+`);
+  const { findProgram } = require("../src/program");
+  const bin = path.join(tools, "bin");
+  fs.mkdirSync(bin);
+  // The recorder's own start of the real program is no start of launch-film's.
+  for (const name of ["ffmpeg", "ffprobe"]) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nNODE_OPTIONS= exec '${process.execPath}' '${recorder}' "$0" '${findProgram(name)}' "$@"\n`, { mode: 0o755 });
+  // What launch-film hands spawn as the program, noted before its files load.
+  const spawned = path.join(tools, "spawned.log");
+  const hook = path.join(tools, "hook.js");
+  fs.writeFileSync(hook, `const cp = require("child_process");
+for (const key of ["spawn", "spawnSync"]) {
+  const fn = cp[key];
+  cp[key] = function (file, ...rest) {
+    require("fs").appendFileSync(${JSON.stringify(spawned)}, JSON.stringify(file) + "\\n");
+    return fn.call(this, file, ...rest);
+  };
+}
+`);
+  const steps = `const f = require(${JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"))});
+(async () => {
+  const seen = [];
+  for (const name of ${JSON.stringify(HOSTILE_NAMES)}) {
+    const tga = require("path").join(${JSON.stringify(at)}, name + ".tga");
+    await f.mustRun(["-f", "lavfi", "-i", "color=c=red:s=32x16", "-frames:v", "1", "-update", "1", tga], "a TGA");
+    const px = f.readPixels(tga, 8);
+    await f.writePng(require("path").join(${JSON.stringify(at)}, name + ".png"), { data: px.data, width: px.width, height: px.height });
+    seen.push([px.width, px.height, [...px.data.subarray(0, 4)]]);
+  }
+  process.stdout.write(JSON.stringify(seen));
+})().catch((err) => { process.stderr.write(err.message); process.exit(1); });`;
+  const r = require("child_process").spawnSync(process.execPath, ["-e", steps], { encoding: "utf8", timeout: 300_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LAUNCH_FILM_FFMPEG: "", LAUNCH_FILM_FFPROBE: "", NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --require ${JSON.stringify(hook)}` } });
+  assert.equal(r.status, 0, r.stderr);
+  // Each read back as the red picture written, at its own name, and nothing
+  // else is there: no name read as an option, a sequence or a protocol.
+  const seen = JSON.parse(r.stdout);
+  assert.equal(seen.length, HOSTILE_NAMES.length);
+  for (const [i, [w, h, [red, green, blue, alpha]]] of seen.entries()) assert.ok(w === 8 && h === 4 && red > 240 && green < 16 && blue < 16 && alpha === 255, `${JSON.stringify(HOSTILE_NAMES[i])}: ${JSON.stringify(seen[i])}`);
+  assert.deepEqual(fs.readdirSync(at).sort(), HOSTILE_NAMES.flatMap((name) => [`${name}.tga`, `${name}.png`]).sort());
+  // Every run of ffmpeg and ffprobe was started by its whole path, in the
+  // picture's folder, with the picture as ./ and its name, and no word on its
+  // command line holds the folder.
+  // launch-film handed spawn each program by its whole path, the one found.
+  const programs = [...new Set(fs.readFileSync(spawned, "utf8").trim().split("\n").map((line) => JSON.parse(line)))].sort();
+  assert.deepEqual(programs, [path.join(bin, "ffmpeg"), path.join(bin, "ffprobe")]);
+  const calls = fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(calls.length >= HOSTILE_NAMES.length * 4, String(calls.length));
+  for (const call of calls) {
+    assert.ok(path.isAbsolute(call.self) && path.dirname(call.self) === bin, call.self);
+    assert.equal(call.cwd, at);
+    assert.ok(!call.args.some((word) => word.includes(at) || word.includes(path.dirname(at))), JSON.stringify(call.args).slice(0, 300));
+    const pictures = call.args.filter((word) => /\.(tga|png)$/.test(word));
+    assert.equal(pictures.length, 1, JSON.stringify(call.args));
+    assert.ok(pictures[0].startsWith("./") && HOSTILE_NAMES.some((name) => pictures[0] === `./${name}.tga` || pictures[0] === `./${name}.png`), pictures[0]);
+  }
+});
+

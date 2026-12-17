@@ -40,6 +40,7 @@ const confine = require("./confine");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
 const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM } = require("./out");
+const { findProgram, programPath, placesOf } = require("./program");
 
 // A wait on Chrome that ran out, said with what to do: a machine too busy for
 // Chrome is what made it this slow in the runs seen. A render of more than
@@ -60,16 +61,16 @@ function starved(what) {
 // folder, a file it may not run and a script or a program whose interpreter
 // or loader is not there, as programs.js looks. `passed`, when given, keeps
 // the first it passed over in its `file`. A folder passed the X_OK this
-// took, so a google-chrome folder first on PATH was taken for Chrome.
+// took, so a google-chrome folder first on PATH was taken for Chrome. It is
+// looked for in PATH's absolute folders only, once a run, and its whole path
+// is what starts it: never the bare name, which the system would look up in
+// the folder the program starts in first on Windows, and on Linux wherever
+// PATH holds an empty entry, "." or another relative folder (program.js).
 function onPath(name, passed = null) {
-  const { look } = require("./programs");
-  for (const dir of String(process.env.PATH || "").split(path.delimiter)) {
-    const file = path.resolve(dir || ".", name);
-    const seen = look(file);
-    if (seen.missing) continue;
-    if (!seen.skip) return file;
-    if (passed && !passed.file) passed.file = file;
-  }
+  const { look, startable } = require("./programs");
+  const found = findProgram(name, { accept: startable });
+  if (found || !passed) return found;
+  passed.file = passed.file || placesOf(name).find((file) => !look(file).missing) || null;
   return null;
 }
 
@@ -77,10 +78,12 @@ function onPath(name, passed = null) {
 // or Chromium.
 function findChrome() {
   const given = process.env.LAUNCH_FILM_CHROME || process.env.CHROME_PATH;
-  // On Windows a path without .exe is the .exe, as spawn starts it.
+  // A whole path, or a name looked up on PATH as Chrome's own names are; a
+  // relative path, which programs.js refuses in its words, finds none. On
+  // Windows a path without .exe is the .exe, as spawn starts it.
   if (given) {
-    const file = require("./programs").thereOf(given);
-    return fs.existsSync(file) ? file : null;
+    const { file } = programPath(given, { accept: require("./programs").startable });
+    return file && fs.existsSync(file) ? file : null;
   }
   const mac = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

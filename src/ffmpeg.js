@@ -41,7 +41,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { track, full, reason } = require("./out");
-const { short } = require("./programs");
+const { short, programFile } = require("./programs");
 // A file's name as a message says it: on one line, and cut when long, as a
 // film.json or brand.json can name anything (confine.js).
 const confine = require("./confine");
@@ -50,11 +50,22 @@ const confine = require("./confine");
 // started, never as this file loads: makersmcp and MakersMCP-Api load the
 // kit's script in their own process to judge a call with its build, and
 // its load reads and changes nothing there (bin/launch-film.js).
-const ffmpegPath = () => process.env.LAUNCH_FILM_FFMPEG || "ffmpeg";
-const ffprobePath = () => process.env.LAUNCH_FILM_FFPROBE || "ffprobe";
+// Each by its whole path, found once a run in PATH's absolute folders, or
+// the whole path the setting gives (programs.js programFile, program.js):
+// never by a bare name, which the system would look up again where the
+// program starts, as in a picture's folder (forFfmpeg), and run a program
+// of that name put there. One not found is an error in launch-film's words.
+const ffmpegPath = () => programFile("ffmpeg");
+const ffprobePath = () => programFile("ffprobe");
 
 function available() {
-  const r = spawnSync(ffmpegPath(), ["-hide_banner", "-version"], { encoding: "utf8", timeout: 10_000 });
+  let program;
+  try {
+    program = ffmpegPath();
+  } catch {
+    return null;
+  }
+  const r = spawnSync(program, ["-hide_banner", "-version"], { encoding: "utf8", timeout: 10_000 });
   if (r.status !== 0) return null;
   const m = /ffmpeg version (\S+)/.exec(r.stdout || "");
   return m ? m[1] : "unknown";
@@ -125,14 +136,13 @@ function forFfmpeg(args, cwd = null) {
   };
 }
 
-// spawnSync of ffmpeg or ffprobe (`program`) with `args`, as forFfmpeg
-// names its pictures, its words on stderr with each name given alone
-// written back whole.
+// spawnSync of ffmpeg or ffprobe (`program`, its whole path) with `args`,
+// as forFfmpeg names its pictures, its words on stderr with each name given
+// alone written back whole.
 function runSync(program, args, options = {}) {
   const p = forFfmpeg(args, options.cwd || null);
   try {
-    const exe = p.cwd && /[\\/]/.test(program) ? path.resolve(program) : program;
-    const r = spawnSync(exe, p.args, { ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
+    const r = spawnSync(program, p.args, { ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
     if (typeof r.stderr === "string") r.stderr = p.said(r.stderr);
     else if (Buffer.isBuffer(r.stderr)) r.stderr = Buffer.from(p.said(r.stderr.toString("utf8")));
     return r;
@@ -296,14 +306,15 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
   return new Promise((resolve) => {
     // Its pictures named as forFfmpeg names them; a copy it could not make
     // fails the command as ffmpeg's own failure would.
-    let p;
+    let p = null;
+    let program;
     try {
       p = forFfmpeg(args, cwd);
+      program = ffmpegPath();
     } catch (err) {
+      if (p) p.done();
       return resolve({ code: -1, signal: null, stderr: err.message });
     }
-    const ffmpeg = ffmpegPath();
-    const program = p.cwd && /[\\/]/.test(ffmpeg) ? path.resolve(ffmpeg) : ffmpeg;
     const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
       p.done();
@@ -585,12 +596,23 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
 }
 
 module.exports = {
-  // Read as each is asked for, as ffmpegPath and ffprobePath read them.
+  // Read as each is asked for, as ffmpegPath and ffprobePath find them; a
+  // reader that asks where none is found, as a test file does as it loads
+  // on a machine without ffmpeg before it skips, is given the setting or
+  // the bare name, which launch-film itself never starts.
   get FFMPEG() {
-    return ffmpegPath();
+    try {
+      return ffmpegPath();
+    } catch {
+      return process.env.LAUNCH_FILM_FFMPEG || "ffmpeg";
+    }
   },
   get FFPROBE() {
-    return ffprobePath();
+    try {
+      return ffprobePath();
+    } catch {
+      return process.env.LAUNCH_FILM_FFPROBE || "ffprobe";
+    }
   },
   ffmpegPath,
   ffprobePath,

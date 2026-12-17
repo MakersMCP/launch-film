@@ -176,6 +176,56 @@ test("on PATH the program named is the one the system would start, past a folder
   }
 });
 
+// Every program launch-film starts by a name is found in PATH's absolute
+// folders only, once a run, and started by its whole path (src/program.js):
+// an empty entry of PATH, "." and every other relative entry stand for the
+// folder a program starts in, which the system would look in for the bare
+// name, as Windows does first, so a program of that name put there would
+// run. A setting that names one is a whole path, a bare name in it is looked
+// up the same way, and a relative path in it is refused, as the folder a
+// program starts in would read it. 0.3.5 looked a bare name up from the
+// folder launch-film runs in, "." among PATH's entries, there first on
+// Windows, and took a relative path in a setting from that folder.
+test("a program named ffmpeg or ffprobe in the folder launch-film runs in never runs, with . or an empty entry on PATH, whether its name is ffmpeg's own or a setting's; a relative path in LAUNCH_FILM_FFMPEG, LAUNCH_FILM_FFPROBE or LAUNCH_FILM_CHROME is refused before any work", { skip }, () => {
+  const { film } = where();
+  const real = path.dirname(ffmpeg);
+  assert.equal(path.dirname(ffprobe), real, "ffmpeg and ffprobe in one folder");
+  const start = tmp();
+  const ran = path.join(tmp(), "ran.log");
+  // A program of each name there, and one under bin/, each noting it ran.
+  fs.mkdirSync(path.join(start, "bin"));
+  for (const name of ["ffmpeg", "ffprobe", "chrome", "bin/ffmpeg", "bin/ffprobe", "bin/chrome"]) {
+    fs.writeFileSync(path.join(start, name), `#!/bin/sh\necho ${name} >> '${ran}'\nexit 1\n`, { mode: 0o755 });
+  }
+  const checkFrom = (env) => {
+    const out = path.join(tmp(), "check");
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "check", film, "--out", out], { cwd: start, encoding: "utf8", timeout: 120_000, env: { ...process.env, LAUNCH_FILM_FFMPEG: "", LAUNCH_FILM_FFPROBE: "", ...env } });
+    return { ...r, made: fs.existsSync(out) };
+  };
+  for (const PATH of [`.:${real}`, `:${real}`, `bin:.:${real}`]) {
+    for (const env of [{}, { LAUNCH_FILM_FFMPEG: "ffmpeg", LAUNCH_FILM_FFPROBE: "ffprobe" }]) {
+      const r = checkFrom({ PATH, ...env });
+      assert.equal(r.status, 0, `${PATH} ${JSON.stringify(env)}: ${r.stderr}`);
+      assert.ok(r.made, PATH);
+    }
+  }
+  assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+  // A relative path in a setting, refused in launch-film's words before any
+  // work, the program there never asked anything.
+  for (const [program, value] of [["ffmpeg", "bin/ffmpeg"], ["ffmpeg", "./ffmpeg"], ["ffprobe", "bin/ffprobe"], ["ffprobe", "../" + path.basename(start) + "/ffprobe"]]) {
+    const others = program === "ffprobe" ? { LAUNCH_FILM_FFMPEG: ffmpeg } : { LAUNCH_FILM_FFPROBE: ffprobe };
+    const r = checkFrom({ ...others, [VARIABLE[program]]: value });
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stderr, `${LEAD[program]}${VARIABLE[program]} is ${value}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${SET[program]}\n`);
+    assert.ok(!r.made);
+  }
+  const chrome = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "render", path.join(where().folder, "film.json")], { cwd: start, encoding: "utf8", timeout: 120_000,
+    env: { ...process.env, LAUNCH_FILM_FFMPEG: ffmpeg, LAUNCH_FILM_FFPROBE: ffprobe, LAUNCH_FILM_CHROME: "bin/chrome", CHROME_PATH: "" } });
+  assert.equal(chrome.status, 1, chrome.stderr);
+  assert.equal(chrome.stderr, `${LEAD.chrome}LAUNCH_FILM_CHROME is bin/chrome, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${SET.chrome}\n`);
+  assert.ok(!fs.existsSync(ran), "nothing ran");
+});
+
 // Chrome is found on PATH the same way: a google-chrome folder first on PATH
 // was taken for Chrome, while the system starts the next one.
 test("on PATH the Chrome found is the one the system would start, past a folder and a file it may not run", { skip: (asUser) || noChromeHere }, () => {
@@ -395,12 +445,14 @@ test("a plan looks at Chrome only as it is about to start it to read the page, a
 // Node's spawn starts a program named without an extension on Windows as
 // that name with .com, else .exe, added (libuv's search_path), so such a
 // name given in LAUNCH_FILM_FFMPEG, or found on PATH, is looked at so too,
-// where it was refused as not there.
+// where it was refused as not there: with each extension of PATHEXT, in its
+// order, as program.js looks (test/program.test.js).
 test("on Windows a program named without .exe is looked at as spawn starts it, with .com and then .exe", () => {
-  const { named } = require("../src/programs");
-  assert.deepEqual(named("C:\\ffmpeg\\bin\\ffmpeg", "win32"), ["C:\\ffmpeg\\bin\\ffmpeg.com", "C:\\ffmpeg\\bin\\ffmpeg.exe"]);
-  assert.deepEqual(named("C:\\ffmpeg\\bin\\ffmpeg.exe", "win32"), ["C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\ffmpeg\\bin\\ffmpeg.exe.com", "C:\\ffmpeg\\bin\\ffmpeg.exe.exe"]);
-  assert.deepEqual(named("C:\\tools\\my.ffmpeg", "win32"), ["C:\\tools\\my.ffmpeg", "C:\\tools\\my.ffmpeg.com", "C:\\tools\\my.ffmpeg.exe"]);
-  assert.deepEqual(named("/usr/bin/ffmpeg", "linux"), ["/usr/bin/ffmpeg"]);
-  assert.deepEqual(named("/opt/homebrew/bin/ffmpeg", "darwin"), ["/opt/homebrew/bin/ffmpeg"]);
+  const { namesOf } = require("../src/program");
+  const win = { env: { PATHEXT: ".COM;.EXE" }, platform: "win32" };
+  assert.deepEqual(namesOf("C:\\ffmpeg\\bin\\ffmpeg", win), ["C:\\ffmpeg\\bin\\ffmpeg.com", "C:\\ffmpeg\\bin\\ffmpeg.exe"]);
+  assert.deepEqual(namesOf("C:\\ffmpeg\\bin\\ffmpeg.exe", win), ["C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\ffmpeg\\bin\\ffmpeg.exe.com", "C:\\ffmpeg\\bin\\ffmpeg.exe.exe"]);
+  assert.deepEqual(namesOf("C:\\tools\\my.ffmpeg", win), ["C:\\tools\\my.ffmpeg", "C:\\tools\\my.ffmpeg.com", "C:\\tools\\my.ffmpeg.exe"]);
+  assert.deepEqual(namesOf("/usr/bin/ffmpeg", { env: {}, platform: "linux" }), ["/usr/bin/ffmpeg"]);
+  assert.deepEqual(namesOf("/opt/homebrew/bin/ffmpeg", { env: {}, platform: "darwin" }), ["/opt/homebrew/bin/ffmpeg"]);
 });

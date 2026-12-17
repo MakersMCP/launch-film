@@ -20,6 +20,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { getSystemErrorMap } = require("util");
+const { findProgram, programPath, placesOf, isBare } = require("./program");
 
 const WINDOWS = process.platform === "win32";
 const SYSTEM = { linux: "Linux", darwin: "macOS", win32: "Windows" }[process.platform] || process.platform;
@@ -176,28 +177,17 @@ function runnable(file) {
   }
 }
 
-// The files the system tries for a program named `file`. On Windows, as
-// Node's spawn starts one there (libuv's search_path): a name with an
-// extension as it is and then with .com and .exe added to it, and one
-// without, with .com and with .exe only, so C:\ffmpeg\bin\ffmpeg is
-// C:\ffmpeg\bin\ffmpeg.exe. Elsewhere the name as it is.
-function named(file, platform = process.platform) {
-  if (platform !== "win32") return [file];
-  return [...(path.win32.extname(file) ? [file] : []), `${file}.com`, `${file}.exe`];
+// Whether the system, looking for a program on PATH, would start `file`:
+// one that is there and that look() does not pass over. Every program
+// launch-film starts by a name is found so, in PATH's absolute folders only,
+// once a run, and started by the whole path found (program.js).
+function startable(file) {
+  const seen = look(file);
+  return !seen.missing && !seen.skip;
 }
 
-// The first of named(file) that is there, else `file` itself, to be told of
-// as not there.
-const thereOf = (file) => named(file).find(exists) || file;
-
-// The first program by `name` on PATH, as the system finds it, or "".
-function onPath(name) {
-  for (const dir of String(process.env.PATH || "").split(path.delimiter)) {
-    const file = path.resolve(dir || ".", name);
-    if (runnable(file)) return file;
-  }
-  return "";
-}
+// The first program by `name` in PATH's absolute folders, or "".
+const onPath = (name) => findProgram(name, { accept: runnable }) || "";
 
 // What is wrong with a script's #! line, or "". `depth` keeps a script that
 // names itself, or a ring of them, from being followed for good.
@@ -349,39 +339,36 @@ function check(name) {
   const fix = p.fix(variable);
   let file;
   let where;
+  // A setting is a whole path, or a name looked up on PATH as the program's
+  // own is (program.js); a relative path in it is refused, as it would be
+  // read from whatever folder the program starts in.
+  const set = variable ? programPath(value, { accept: startable }) : null;
+  if (set && set.relative) return refuse(`${variable} is ${value}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${fix}`);
   if (name === "chrome") {
     const { findChrome } = require("./chrome");
+    if (variable && set.missing) return refuse(`${variable} names ${value}, which is not on your PATH. ${fix}`);
     if (variable) {
-      file = thereOf(path.resolve(value));
-      where = `${variable} points to ${file}, which`;
+      file = set.file;
+      where = isBare(value) ? `${variable} names ${value}, and ${file}, the one on your PATH,` : `${variable} points to ${file}, which`;
     } else {
       file = findChrome();
       // In makersmcp's words for it, as its playbooks read them.
       if (!file) return { problem: "Chrome was not found. Install Google Chrome or Chromium, or set LAUNCH_FILM_CHROME to its path.", detail: "not found: install Google Chrome or Chromium, or set LAUNCH_FILM_CHROME to its path" };
       where = `${file}, the Chrome it found,`;
     }
-  } else if (value.includes("/") || (WINDOWS && value.includes("\\"))) {
-    file = thereOf(path.resolve(value));
+  } else if (set && !isBare(value)) {
+    file = set.file;
     where = `${variable} points to ${file}, which`;
   } else {
-    // A bare name is looked up on PATH as the system looks it up: past a
-    // folder, a file it may not run and one whose interpreter or loader is
-    // not there, to the first that may run. On Windows the folder it runs in
-    // comes first, and each name is tried as named() gives it.
+    // A bare name is looked for in PATH's absolute folders only, never in
+    // the folder a program starts in (program.js), as the system looks: past
+    // a folder, a file it may not run and one whose interpreter or loader is
+    // not there, to the first that may run, on Windows with each extension
+    // of PATHEXT. Where none may run, the first passed over is told of.
     const bare = value || p.bare;
-    let first = null;
-    const dirs = [...(WINDOWS ? [process.cwd()] : []), ...String(process.env.PATH || "").split(path.delimiter)];
-    for (const at of dirs.flatMap((dir) => named(path.resolve(dir || ".", bare)))) {
-      const seen = look(at);
-      if (seen.missing) continue;
-      if (!seen.skip) {
-        first = { at, seen };
-        break;
-      }
-      if (!first) first = { at, seen };
-    }
-    if (!first) return refuse(variable ? `${variable} names ${bare}, which is not on your PATH. ${fix}` : `none is on your PATH. ${fix}`);
-    file = first.at;
+    const found = findProgram(bare, { accept: startable });
+    file = found || placesOf(bare).find((at) => !look(at).missing);
+    if (!file) return refuse(variable ? `${variable} names ${bare}, which is not on your PATH. ${fix}` : `none is on your PATH. ${fix}`);
     where = variable ? `${variable} names ${bare}, and ${file}, the one on your PATH,` : `${file}, the ${name} on your PATH,`;
   }
   const seen = look(file);
@@ -404,6 +391,18 @@ function check(name) {
   return { file, variable, version: ran.version };
 }
 
+// The whole path of ffmpeg or ffprobe (`name`) as launch-film starts it,
+// found as check() finds it, once a run (program.js): never its bare name,
+// which the system would look up again in the folder the program starts
+// in. One that cannot be found is an error in check()'s words.
+function programFile(name) {
+  const p = PROGRAMS[name];
+  const variable = p.variables.find((v) => process.env[v]);
+  const found = programPath(variable ? process.env[variable] : p.bare, { accept: startable });
+  if (found.file) return found.file;
+  throw new Error(check(name).problem || `launch-film needs ${name}, and none was found`);
+}
+
 // The error for a program the system could not start for want of something
 // (too many open files, processes or no memory), once a run is under way, or
 // null for any other error: said as that, not as an input it could not read.
@@ -420,4 +419,4 @@ function unstartable(names) {
   return null;
 }
 
-module.exports = { check, unstartable, short, look, named, thereOf, PROGRAMS, ASK };
+module.exports = { check, unstartable, short, look, startable, programFile, PROGRAMS, ASK };

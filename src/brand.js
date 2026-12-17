@@ -10,6 +10,7 @@ const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
+const { findProgram } = require("./program");
 const { track, tempDir, tempEnv, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readDoc, lookAt } = require("./doc");
@@ -98,7 +99,7 @@ function easybrandkitCommands(given = "") {
     const command = windows ? scriptOfInstalled(installed) : [installed];
     if (!tooOld(command)) return [command];
   }
-  const npx = windows ? scriptOfNpx() : ["npx"];
+  const npx = windows ? scriptOfNpx() : [npxOnPath("npx")];
   return [`easybrandkit@${EASYBRANDKIT.release}`, `github:MakersMCP/easybrandkit#${EASYBRANDKIT.commit}`].map((spec) => {
     const command = [...npx, "-y", `--package=${spec}`, "easybrandkit"];
     FETCHED.add(command);
@@ -240,9 +241,20 @@ function scriptOfInstalled(cmd) {
 }
 
 function scriptOfNpx() {
-  const cmd = onPath("npx.cmd");
-  const script = cmd ? path.join(path.dirname(cmd), "node_modules", "npm", "bin", "npx-cli.js") : null;
-  return script && fs.existsSync(script) ? [process.execPath, script] : ["npx.cmd"];
+  const cmd = npxOnPath("npx.cmd");
+  const script = path.join(path.dirname(cmd), "node_modules", "npm", "bin", "npx-cli.js");
+  return fs.existsSync(script) ? [process.execPath, script] : [cmd];
+}
+
+// npx (`name`, npx.cmd on Windows) by its whole path, found in PATH's
+// absolute folders only (program.js), as it starts in the root folder
+// (runOnce), where its bare name would be looked up again, in that folder
+// first on Windows, which any signed-in user can write in. With none found,
+// easybrandkit cannot be fetched, which is said before any work.
+function npxOnPath(name) {
+  const file = findProgram(name);
+  if (!file) throw new Error(`npx is not on your PATH, so easybrandkit cannot be fetched. ${HOW}`);
+  return file;
 }
 
 const HOW = "Install easybrandkit (npm install -g easybrandkit), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.";

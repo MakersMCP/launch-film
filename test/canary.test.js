@@ -10,7 +10,9 @@
 // of the runs starts, as /proc read every 50 ms can miss one that ends
 // sooner, and strace follows every run that starts a program. No process may hold the canary on its command line or in
 // its environment, but as a whole path on the command line of ffmpeg or
-// ffprobe, which take files by their paths (I3's one exception), the folder
+// ffprobe, which take files by their paths (I3's one exception), or as
+// ./name in the picture's own folder for a picture past 1023 bytes, which
+// no path here reaches, the folder
 // a run writes in among them, as makersmcp names it from a site's host on
 // makersmcp.com (D7 of the I2 design). The canary is never put in TMPDIR,
 // CHROME_PATH or the path of easybrandkit's script, which the user sets as
@@ -284,8 +286,10 @@ fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);
   assert.ok(fs.existsSync(path.join(filmDir, `movie-${canary}.mp4`)), runs.render.stderr);
   assert.ok(!fs.existsSync(path.join(dir, "once-given.json")) && !fs.existsSync(path.join(dir, "once-check.json")) && fs.existsSync(path.join(dir, "kept-render.json")));
   // No process held the canary but as a whole path on ffmpeg's or
-  // ffprobe's command line: the film, its pictures and the folders a run
-  // writes in, which ffmpeg takes by their paths.
+  // ffprobe's command line, or ./name in the picture's own folder for a
+  // picture past 1023 bytes, which no path here reaches: the film, its
+  // pictures and the folders a run writes in, which ffmpeg takes by their
+  // paths.
   const media = /^(?:ffmpeg|ffprobe)$/;
   assert.deepEqual(seen.hits.filter((hit) => !(media.test(hit.program) && hit.whole)), [], "a process held the canary");
   const started = fs.readFileSync(spawns, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
