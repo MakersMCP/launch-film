@@ -512,6 +512,77 @@ exit 3
   }
 });
 
+// Google Chrome's google-chrome is a script that starts readlink,
+// dirname, mkdir and cat by their names: started in the folder the run
+// started in, with "." or a relative entry kept on its PATH, a readlink put
+// there ran (launch-film's verify, by strace). Every Chrome launch-film
+// starts gets PATH's absolute folders alone after the stand-ins, and starts
+// in its profile, a folder of the run's own.
+test("Chrome starts in a folder of the run's own with PATH's absolute folders alone, so a program its script starts by name, put in the folder the run started in, never runs", { skip: (process.platform !== "linux" && "the stand-in Chrome is a shell script and the stand-ins are Linux's") || tooLongForChrome }, () => {
+  const dir = fs.realpathSync.native(tmp());
+  const start = path.join(dir, "start");
+  const ran = path.join(dir, "ran.log");
+  for (const at of [start, path.join(start, "rel")]) {
+    fs.mkdirSync(at);
+    for (const name of ["readlink", "dirname", "cat"]) fs.writeFileSync(path.join(at, name), `#!/bin/sh\necho ${sh(path.join(at, name))} >> ${sh(ran)}\n`, { mode: 0o755 });
+  }
+  const seen = path.join(dir, "seen");
+  // As google-chrome begins: its own path through readlink and dirname.
+  const chrome = path.join(dir, "chrome");
+  fs.writeFileSync(chrome, `#!/bin/sh
+here=$(readlink -f "$0")
+dirname "$here" > /dev/null
+cat /dev/null
+{ pwd; echo "$PATH"; } > ${sh(seen)}
+exit 3
+`, { mode: 0o755 });
+  for (const lead of [".", "", "rel"]) {
+    for (const network of [false, true]) {
+      const temp = tmp();
+      const r = spawnSync(process.execPath, ["-e", `require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).launch({ W: 320, H: 240, network: ${network} }).then(() => console.log("started"), (err) => console.log(err.message))`],
+        { cwd: start, encoding: "utf8", timeout: 60_000, env: { ...process.env, PATH: [lead, "/usr/bin", "/bin"].join(path.delimiter), LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "", TMPDIR: temp } });
+      const label = `PATH led by ${JSON.stringify(lead)}, network ${network}`;
+      assert.equal(r.stdout, "Chrome stopped (exit 3)\n", `${label}: ${r.stderr}`);
+      const [cwd, PATH] = fs.readFileSync(seen, "utf8").trim().split("\n");
+      assert.equal(path.dirname(cwd), temp, label);
+      assert.match(path.basename(cwd), /^(launch-film-chrome|lf)-\d+-[A-Za-z0-9]{6}$/, label);
+      const [first, ...rest] = PATH.split(path.delimiter);
+      assert.match(path.basename(first), /^launch-film-bin-/, label);
+      assert.deepEqual(rest, ["/usr/bin", "/bin"], label);
+      assert.deepEqual(fs.readdirSync(temp), [], `${label}: left in the temp folder`);
+    }
+  }
+  assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+});
+
+// Chrome is found in PATH's absolute folders alone (program.js), and a name
+// alone in LAUNCH_FILM_CHROME or CHROME_PATH is looked up there the same
+// way: a google-chrome in the folder the run started in, which ".", an
+// empty entry and a relative one of PATH stand for, is never the one. Up to
+// 0.3.5 PATH's entries were read from that folder, and a name alone in a
+// setting was taken as a file there, then started by that name, which the
+// system looked up again.
+test("the Chrome found on PATH, and the one a name alone in a setting names, is in PATH's absolute folders, never in the folder the run started in", { skip: process.platform !== "linux" && "macOS and Windows have places of their own for Chrome" }, () => {
+  const start = fs.realpathSync.native(tmp());
+  const real = fs.realpathSync.native(tmp());
+  fs.mkdirSync(path.join(start, "rel"));
+  for (const at of [start, path.join(start, "rel"), real]) fs.writeFileSync(path.join(at, "google-chrome"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const cases = [];
+  for (const PATH of [`.:${real}`, `:${real}`, `rel:${real}`, `${real}:.`]) {
+    cases.push([PATH, "", ""]);
+    cases.push([PATH, "google-chrome", ""]);
+    cases.push([PATH, "", "google-chrome"]);
+  }
+  const r = spawnSync(process.execPath, ["-e", `const { findChrome } = require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))});
+process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(([PATH, own, chromePath]) => {
+  Object.assign(process.env, { PATH, LAUNCH_FILM_CHROME: own, CHROME_PATH: chromePath });
+  return findChrome();
+})));`, JSON.stringify(cases)], { cwd: start, encoding: "utf8", timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const found = JSON.parse(r.stdout);
+  for (const [i, [PATH, own, chromePath]] of cases.entries()) assert.equal(found[i], path.join(real, "google-chrome"), `PATH ${PATH}, LAUNCH_FILM_CHROME ${own}, CHROME_PATH ${chromePath}`);
+});
+
 test("the path of the bus Chrome is given is written as a bus address holds it", () => {
   // Every byte but a letter, a digit and -_/.\* as %xx, so a comma, a
   // semicolon or an equals sign in a temp folder's path is not read as part

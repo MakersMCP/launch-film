@@ -20,7 +20,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { getSystemErrorMap } = require("util");
-const { findProgram, programPath, placesOf, isBare } = require("./program");
+const { findProgram, programPath, placesOf, isBare, wholePath } = require("./program");
 
 const WINDOWS = process.platform === "win32";
 const SYSTEM = { linux: "Linux", darwin: "macOS", win32: "Windows" }[process.platform] || process.platform;
@@ -290,7 +290,7 @@ const ASK = 120_000;
 // version (`said`, a pattern for its first line) when asked, else what is
 // wrong with it, or { short } when the system is short of something.
 function tryRun(file, args, said, name) {
-  const r = spawnSync(file, args, { encoding: "utf8", timeout: ASK, stdio: ["ignore", "pipe", "pipe"] });
+  const r = spawnSync(file, args, { encoding: "utf8", timeout: ASK, stdio: ["ignore", "pipe", "pipe"], env: wholePath(process.env) });
   if (r.error) {
     if (Object.hasOwn(SHORT, r.error.code)) return { short: SHORT[r.error.code] };
     // On a machine too busy for it to start in that time, as a program
@@ -326,6 +326,27 @@ const PROGRAMS = {
     fix: (v) => (v ? `Set ${v} to the Chrome program itself, or unset it and install Google Chrome or Chromium.` : "Install Google Chrome or Chromium again, or set LAUNCH_FILM_CHROME to the Chrome program itself.") },
 };
 
+const leadOf = (name) => `launch-film needs ${name === "chrome" ? "Chrome" : name}, and `;
+const relativeWords = (variable, value, fix) => `${variable} is ${value}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${fix}`;
+
+// The refusal of the first setting of the programs `names` that holds a
+// path from no folder in particular, in check()'s words, or null. Each
+// setting of a program is looked at, not only the one launch-film reads
+// first: easybrandkit reads CHROME_PATH where LAUNCH_FILM_CHROME comes
+// first for launch-film's own Chrome. Its form alone, which a run looks at
+// as it takes its parameters, before a --params-once file goes
+// (bin/launch-film.js); where it leads is looked at once they are taken.
+function relativeSetting(names) {
+  for (const name of names) {
+    const p = PROGRAMS[name];
+    for (const variable of p.variables) {
+      const value = process.env[variable];
+      if (value && !isBare(value) && !path.isAbsolute(value)) return `${leadOf(name)}${relativeWords(variable, value, p.fix(variable))}`;
+    }
+  }
+  return null;
+}
+
 // Where `name` is and what is wrong with it: { file, variable, version } when
 // it can be started, else { problem }, the sentence that names it, says what
 // is wrong and how to point to one that works, and `detail`, the same
@@ -334,7 +355,7 @@ function check(name) {
   const p = PROGRAMS[name];
   const variable = p.variables.find((v) => process.env[v]);
   const value = variable ? process.env[variable] : "";
-  const lead = `launch-film needs ${name === "chrome" ? "Chrome" : name}, and `;
+  const lead = leadOf(name);
   const refuse = (detail) => ({ problem: `${lead}${detail}`, detail });
   const fix = p.fix(variable);
   let file;
@@ -343,7 +364,7 @@ function check(name) {
   // own is (program.js); a relative path in it is refused, as it would be
   // read from whatever folder the program starts in.
   const set = variable ? programPath(value, { accept: startable }) : null;
-  if (set && set.relative) return refuse(`${variable} is ${value}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${fix}`);
+  if (set && set.relative) return refuse(relativeWords(variable, value, fix));
   if (name === "chrome") {
     const { findChrome } = require("./chrome");
     if (variable && set.missing) return refuse(`${variable} names ${value}, which is not on your PATH. ${fix}`);
@@ -419,4 +440,4 @@ function unstartable(names) {
   return null;
 }
 
-module.exports = { check, unstartable, short, look, startable, programFile, PROGRAMS, ASK };
+module.exports = { check, unstartable, relativeSetting, short, look, startable, programFile, PROGRAMS, ASK };

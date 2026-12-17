@@ -1058,7 +1058,7 @@ test("params.js says at its top what a kit gives it, (a) to (h), and is reframek
   const main = bin.slice(bin.indexOf("async function main() {"));
   assert.ok(main.indexOf('for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});') < main.indexOf("paramsForm(argv, NO_VALUES)"), "(f) the listeners come first");
   assert.ok(bin.includes("const NO_VALUES = new Set();"), "(b) no option of launch-film's takes a next word that starts with --");
-  assert.ok(main.includes("options = await takeParams(ran.form, (object) => build(readObject(object)));"), "(c) the take is readObject and build");
+  assert.ok(main.includes("options = await takeParams(ran.form, (object) => settled(build(readObject(object))));"), "(c) the take is readObject, build and the settings' form");
   assert.ok(main.indexOf("listen();") > main.indexOf("await takeParams("), "(d) the signal listeners come once the parameters are taken");
   assert.ok(bin.includes("}, failed).finally(() => endInTime());"), "(h) endInTime once main is over");
   // (g): none of the old API in the bin or src, but params.js's own words

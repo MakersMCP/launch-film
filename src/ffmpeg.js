@@ -42,6 +42,7 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { track, full, reason } = require("./out");
 const { short, programFile } = require("./programs");
+const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
 // film.json or brand.json can name anything (confine.js).
 const confine = require("./confine");
@@ -65,7 +66,7 @@ function available() {
   } catch {
     return null;
   }
-  const r = spawnSync(program, ["-hide_banner", "-version"], { encoding: "utf8", timeout: 10_000 });
+  const r = spawnSync(program, ["-hide_banner", "-version"], { encoding: "utf8", timeout: 10_000, env: wholePath(process.env) });
   if (r.status !== 0) return null;
   const m = /ffmpeg version (\S+)/.exec(r.stdout || "");
   return m ? m[1] : "unknown";
@@ -147,11 +148,12 @@ function forFfmpeg(args, cwd = null) {
 
 // spawnSync of ffmpeg or ffprobe (`program`, its whole path) with `args`,
 // as forFfmpeg names its pictures, its words on stderr with each name given
-// alone written back whole.
+// alone written back whole. Like every program launch-film starts, it gets
+// PATH's absolute folders alone (program.js wholePath).
 function runSync(program, args, options = {}) {
   const p = forFfmpeg(args, options.cwd || null);
   try {
-    const r = spawnSync(program, p.args, { ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
+    const r = spawnSync(program, p.args, { env: wholePath(process.env), ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
     if (typeof r.stderr === "string") r.stderr = p.said(r.stderr);
     else if (Buffer.isBuffer(r.stderr)) r.stderr = Buffer.from(p.said(r.stderr.toString("utf8")));
     return r;
@@ -324,7 +326,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       if (p) p.done();
       return resolve({ code: -1, signal: null, stderr: err.message });
     }
-    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], ...(p.cwd ? { cwd: p.cwd } : {}) }));
+    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: wholePath(process.env), ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
       p.done();
       resolve({ code: -1, signal: null, stderr: err.message, short: short(err, "ffmpeg") });
@@ -566,7 +568,7 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   const child = track(spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-",
     "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), ...(threads ? ["-threads", String(threads)] : []),
     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-an", "-r", String(fps), "-movflags", "+faststart", output],
-  { stdio: ["pipe", "ignore", "pipe"] }));
+  { stdio: ["pipe", "ignore", "pipe"], env: wholePath(process.env) }));
   let err = "";
   let ended = null;
   // One that cannot be started says why here, and closes as one that stopped.

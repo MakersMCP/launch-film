@@ -40,7 +40,7 @@ const confine = require("./confine");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
 const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM } = require("./out");
-const { findProgram, programPath, placesOf } = require("./program");
+const { findProgram, programPath, placesOf, wholePath } = require("./program");
 
 // A wait on Chrome that ran out, said with what to do: a machine too busy for
 // Chrome is what made it this slow in the runs seen. A render of more than
@@ -227,11 +227,16 @@ function openerFolder() {
   return dir;
 }
 
-// The environment `env` with the stand-ins first on its PATH (Linux).
+// The environment `env` for a Chrome launch-film starts, and for
+// easybrandkit, which starts one: the stand-ins first on its PATH (Linux),
+// then PATH's absolute folders alone (program.js wholePath). Google
+// Chrome's google-chrome is a script that starts readlink, dirname, mkdir
+// and cat by their names, and easybrandkit looks for Chrome and node by
+// theirs: with ".", an empty entry or another relative one kept on PATH, a
+// program of such a name in the folder it starts in ran in its place.
 function withoutOpeners(env = process.env) {
   const dir = openerFolder();
-  if (!dir) return env;
-  return { ...env, PATH: env.PATH ? `${dir}${path.delimiter}${env.PATH}` : `${dir}${path.delimiter}/usr/bin${path.delimiter}/bin` };
+  return wholePath(env, { first: dir ? [dir] : [] });
 }
 
 // On a Linux desktop Chrome hands such an address, from a frame, a redirect
@@ -555,7 +560,9 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   if (linux && env === process.env) fetched = fetching();
   let child;
   try {
-    child = track(spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env: withoutOpeners(offTheDesktop(env, profile)) }));
+    // It starts in its profile, a folder of the run's own, never the one the
+    // run started in, where a program its script starts could be put.
+    child = track(spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env: withoutOpeners(offTheDesktop(env, profile)), cwd: profile }));
   } catch (err) {
     // A Chrome the system will not start in a way Node throws for leaves no
     // proxy listening.

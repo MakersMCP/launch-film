@@ -226,6 +226,113 @@ test("a program named ffmpeg or ffprobe in the folder launch-film runs in never 
   assert.ok(!fs.existsSync(ran), "nothing ran");
 });
 
+// An ffmpeg or an ffprobe a setting names can be a script, as a wrapper
+// that finds its own folder with dirname is. Every program launch-film
+// starts gets PATH's absolute folders alone (src/program.js wholePath), so
+// such a script finds none in the folder launch-film runs in, asked its
+// version, measuring a film and encoding a clip.
+test("an ffmpeg and an ffprobe that are scripts find the programs they start by name in PATH's absolute folders alone, never in the folder launch-film runs in", { skip }, () => {
+  const { film } = where();
+  const start = tmp();
+  const ran = path.join(tmp(), "ran.log");
+  fs.mkdirSync(path.join(start, "rel"));
+  for (const at of ["dirname", "rel/dirname"]) fs.writeFileSync(path.join(start, at), `#!/bin/sh\necho ${at} >> ${sh(ran)}\nexit 1\n`, { mode: 0o755 });
+  const wrapped = tmp();
+  for (const [name, real] of [["ffmpeg", ffmpeg], ["ffprobe", ffprobe]]) {
+    fs.writeFileSync(path.join(wrapped, name), `#!/bin/sh\n[ "$(dirname "$0")" = ${sh(wrapped)} ] || { echo "found no folder of its own" >&2; exit 9; }\nexec ${sh(real)} "$@"\n`, { mode: 0o755 });
+  }
+  const picture = path.join(wrapped, "frame.jpg");
+  assert.equal(spawnSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", film, "-frames:v", "1", picture]).status, 0);
+  for (const lead of [".", "", "rel"]) {
+    const env = { ...process.env, PATH: `${lead}:/usr/bin:/bin`, LAUNCH_FILM_FFMPEG: path.join(wrapped, "ffmpeg"), LAUNCH_FILM_FFPROBE: path.join(wrapped, "ffprobe") };
+    const out = path.join(tmp(), "check");
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "check", film, "--out", out], { cwd: start, encoding: "utf8", timeout: 120_000, env });
+    assert.equal(r.status, 0, `${JSON.stringify(lead)}: ${r.stderr}`);
+    const clip = path.join(tmp(), "clip.mp4");
+    const encodes = spawnSync(process.execPath, ["-e", `const { available, encoder } = require(${JSON.stringify(path.join(root, "src", "ffmpeg.js"))});
+const frame = require("fs").readFileSync(process.argv[1]);
+(async () => {
+  const clip = encoder({ output: process.argv[2] });
+  for (let i = 0; i < 5; i++) await clip.write(frame);
+  await clip.end();
+  process.stdout.write(String(available() !== null));
+})();`, picture, clip], { cwd: start, encoding: "utf8", timeout: 120_000, env });
+    assert.deepEqual([encodes.status, encodes.stdout], [0, "true"], `${JSON.stringify(lead)}: ${encodes.stderr}`);
+    assert.ok(fs.statSync(clip).size > 0);
+  }
+  assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+});
+
+// A plan reads the site with a Chrome, easybrandkit's or its own for the
+// page's words, and easybrandkit reads CHROME_PATH from the folder it
+// starts in: launch-film's verify had a google-chrome put in the folder a
+// plan started in run through easybrandkit with CHROME_PATH=./google-chrome,
+// as a plan looked at no setting of Chrome's. A setting's form is looked at
+// as the parameters are taken, before a --params-once file goes, every
+// setting of Chrome's, as easybrandkit reads CHROME_PATH where launch-film
+// reads LAUNCH_FILM_CHROME first; so a relative path in one, a
+// LAUNCH_FILM_EASYBRANDKIT that is not a full path, or a plan that would
+// fetch easybrandkit with npx where PATH holds none, leaves the file as it
+// was, where they were refused once it was gone. With flags, the run stops
+// before any work all the same.
+test("a plan, the one-go command and stills refuse a relative CHROME_PATH or LAUNCH_FILM_CHROME before any work, and a relative setting, a LAUNCH_FILM_EASYBRANDKIT that is not a full path or a missing npx given a --params-once file leaves it as it was", { skip }, () => {
+  const { film } = where();
+  const start = tmp();
+  const ran = path.join(tmp(), "ran.log");
+  fs.mkdirSync(path.join(start, "rel"));
+  for (const name of ["google-chrome", "rel/google-chrome", "rel/ffmpeg"]) fs.writeFileSync(path.join(start, name), `#!/bin/sh\necho ${name} >> '${ran}'\nexit 1\n`, { mode: 0o755 });
+  const box = tmp();
+  const launch = (args, env) => {
+    const out = path.join(tmp(), "film");
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args, ...(args[0] === "--params-once" ? [] : ["--out", out])], { cwd: start, encoding: "utf8", timeout: 60_000,
+      env: { ...process.env, LAUNCH_FILM_CHROME: "", CHROME_PATH: "", LAUNCH_FILM_EASYBRANDKIT: "", LAUNCH_FILM_FFMPEG: ffmpeg, LAUNCH_FILM_FFPROBE: ffprobe, ...env } });
+    return { ...r, made: fs.existsSync(out) };
+  };
+  const once = (params, env) => {
+    const file = path.join(box, `params-${fs.readdirSync(box).length}.json`);
+    const text = JSON.stringify(params);
+    fs.writeFileSync(file, text);
+    const r = launch(["--params-once", file], env);
+    assert.equal(fs.readFileSync(file, "utf8"), text, `${file} was not left as it was: ${r.stderr}`);
+    return { ...r, file };
+  };
+  const relative = (variable, value) => `${LEAD.chrome}${variable} is ${value}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. Set ${variable} to the Chrome program itself, or unset it and install Google Chrome or Chromium.`;
+  const url = "http://127.0.0.1:9/";
+  for (const [variable, value] of [["CHROME_PATH", "./google-chrome"], ["CHROME_PATH", "rel/google-chrome"], ["LAUNCH_FILM_CHROME", "rel/google-chrome"]]) {
+    for (const args of [["plan", url], [url], ["stills", url], ["plan", url, "--brand", path.join(box, "no-kit")], ["plan", url, "--words", path.join(box, "no-words.json")]]) {
+      const r = launch(args, { [variable]: value });
+      assert.equal(r.stderr, `${relative(variable, value)}\n`, `${variable}=${value} ${args.join(" ")}`);
+      assert.equal(r.status, 1);
+      assert.ok(!r.made, args.join(" "));
+    }
+    // LAUNCH_FILM_CHROME, which launch-film reads first, leaves CHROME_PATH,
+    // which easybrandkit reads, to be looked at all the same.
+    if (variable === "CHROME_PATH") assert.equal(launch(["plan", url], { CHROME_PATH: value, LAUNCH_FILM_CHROME: "/usr/bin/google-chrome" }).stderr, `${relative(variable, value)}\n`);
+    for (const params of [{ command: "plan", url }, { url }, { command: "stills", source: url }]) {
+      const r = once(params, { [variable]: value });
+      assert.equal(r.stderr, `${relative(variable, value).slice(0, -1)}, and ${r.file} was left as it was.\n`, JSON.stringify(params));
+      assert.equal(r.status, 1);
+    }
+  }
+  // A plan given both a kit and the page's words starts no Chrome, and
+  // looks at no setting of its: here it goes on to the kit it is given,
+  // which is not there.
+  const both = launch(["plan", url, "--brand", path.join(box, "no-kit"), "--words", path.join(box, "no-words.json")], { CHROME_PATH: "./google-chrome" });
+  assert.equal(both.status, 1);
+  assert.doesNotMatch(both.stderr, /CHROME_PATH/);
+  // A relative ffmpeg for check, and a LAUNCH_FILM_EASYBRANDKIT that is not
+  // a full path for a plan, given a --params-once file.
+  const check = once({ command: "check", film }, { LAUNCH_FILM_FFMPEG: "rel/ffmpeg" });
+  assert.equal(check.stderr, `${LEAD.ffmpeg}LAUNCH_FILM_FFMPEG is rel/ffmpeg, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${SET.ffmpeg.slice(0, -1)}, and ${check.file} was left as it was.\n`);
+  const named = once({ command: "plan", url }, { LAUNCH_FILM_EASYBRANDKIT: "rel/easybrandkit.js" });
+  assert.match(named.stderr, new RegExp(`^launch-film: LAUNCH_FILM_EASYBRANDKIT "rel/easybrandkit\\.js" is not a full path: .*, and ${escape(named.file)} was left as it was\\n$`));
+  // No npx and no easybrandkit on PATH: a plan could not run easybrandkit.
+  const none = tmp();
+  const missing = once({ command: "plan", url }, { PATH: none });
+  assert.match(missing.stderr, new RegExp(`^launch-film: npx is not on your PATH, so easybrandkit cannot be fetched\\. Install easybrandkit \\(npm install -g easybrandkit@\\S+\\), .*, and ${escape(missing.file)} was left as it was\\.\\n$`));
+  assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+});
+
 // Chrome is found on PATH the same way: a google-chrome folder first on PATH
 // was taken for Chrome, while the system starts the next one.
 test("on PATH the Chrome found is the one the system would start, past a folder and a file it may not run", { skip: (asUser) || noChromeHere }, () => {

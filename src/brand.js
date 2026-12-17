@@ -10,7 +10,7 @@ const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
-const { findProgram } = require("./program");
+const { findProgram, wholePath, isBare } = require("./program");
 const { track, tempDir, tempEnv, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readDoc, lookAt } = require("./doc");
@@ -96,7 +96,7 @@ function easybrandkitCommands(given = "") {
   const windows = process.platform === "win32";
   const installed = onPath(windows ? "easybrandkit.cmd" : "easybrandkit");
   if (installed) {
-    const command = windows ? scriptOfInstalled(installed) : [installed];
+    const command = windows ? scriptOfInstalled(installed) : scriptBehind(installed);
     if (!tooOld(command)) return [command];
   }
   const npx = windows ? scriptOfNpx() : [npxOnPath("npx")];
@@ -132,9 +132,17 @@ function tooOld(command) {
   if (!ASKED.has(key)) ASKED.set(key, versionProblem(command));
   return ASKED.get(key);
 }
+// It is asked as it is run (runOnce): in an empty folder of the run's own,
+// with PATH's absolute folders alone.
 function versionProblem([cmd, ...pre]) {
   const { ASK } = require("./programs");
-  const r = spawnSync(cmd, [...pre, "--version"], { encoding: "utf8", timeout: ASK, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  const work = tempDir("launch-film-work-");
+  let r;
+  try {
+    r = spawnSync(cmd, [...pre, "--version"], { encoding: "utf8", timeout: ASK, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, cwd: work, env: wholePath(process.env) });
+  } finally {
+    release(work);
+  }
   const said = String(r.stdout || "").trim();
   const m = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-\S+)?$/.exec(said);
   if (r.error || r.status !== 0 || !m) {
@@ -172,7 +180,7 @@ function versionProblem([cmd, ...pre]) {
 // is refused before anything looks at it; else a value an agent fills in
 // could have launch-film run a script from a machine the agent chose. The
 // CLI asks this before any work (bin/launch-film.js, unusable).
-function namedEasybrandkit(given = "") {
+function namedEasybrandkit(given = "", { look = true } = {}) {
   const value = String(given || process.env.LAUNCH_FILM_EASYBRANDKIT || "");
   const raw = value.trim();
   const refuse = (why, said = raw) => ({
@@ -183,10 +191,19 @@ function namedEasybrandkit(given = "") {
   if (windows && /^[\\/](?:[\\/]|\?\?[\\/])/.test(raw)) return refuse("is a network or device path");
   const line = /\s/.test(raw) ? ", and a command with its arguments is not taken" : "";
   if (!given && !path.isAbsolute(raw)) return refuse(`is not a full path${line}`);
+  // What the value is alone, looked at as the parameters are taken, before
+  // a --params-once file goes (bin/launch-film.js): the rest is a look at
+  // the disk.
+  if (!look) return null;
+  // A name alone is looked for in PATH's absolute folders only, as every
+  // program launch-film starts by its name is (program.js): read from the
+  // folder the run started in, it ran a file of that name there.
+  const named = given && isBare(raw) ? findProgram(raw) : raw;
+  if (!named) return refuse(`names no program on your PATH, where a name alone is looked for${line}`);
   let file;
   let stat;
   try {
-    file = fs.realpathSync.native(raw);
+    file = fs.realpathSync.native(named);
     stat = fs.statSync(file);
   } catch (err) {
     if (err.code !== "ENOENT" && err.code !== "ENOTDIR") return refuse(`cannot be looked at (${err.code})`);
@@ -240,6 +257,22 @@ function scriptOfInstalled(cmd) {
   return [cmd];
 }
 
+// An easybrandkit installed on PATH, as npm installs it there: a link to
+// easybrandkit's script, which is run with the Node that runs launch-film,
+// as a script given by its path is (namedEasybrandkit). Started by the
+// link, its first line, #!/usr/bin/env node, had node looked up on PATH,
+// where a node in the folder it started in could stand in for it. Any other
+// program is started as it is.
+function scriptBehind(file) {
+  try {
+    const real = fs.realpathSync.native(file);
+    if (/^easybrandkit\.(?:c?js|mjs)$/i.test(path.basename(real))) return [process.execPath, real];
+  } catch {
+    // Started as it is, and refused with what to do.
+  }
+  return [file];
+}
+
 function scriptOfNpx() {
   const cmd = npxOnPath("npx.cmd");
   const script = path.join(path.dirname(cmd), "node_modules", "npm", "bin", "npx-cli.js");
@@ -257,7 +290,19 @@ function npxOnPath(name) {
   return file;
 }
 
-const HOW = "Install easybrandkit (npm install -g easybrandkit), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.";
+const HOW = `Install easybrandkit (npm install -g easybrandkit@${EASYBRANDKIT.release}), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.`;
+
+// Why a plan could not run easybrandkit, found by a look at PATH alone, or
+// null: where none is named and none is installed, npx fetches it, and with
+// no npx on PATH either, nothing could. Looked at as the parameters are
+// taken (bin/launch-film.js), before a --params-once file goes; whether an
+// installed one is new enough is asked once they are (easybrandkitCommands).
+function unfetchable(given = "") {
+  if (given || process.env.LAUNCH_FILM_EASYBRANDKIT) return null;
+  const windows = process.platform === "win32";
+  if (onPath(windows ? "easybrandkit.cmd" : "easybrandkit")) return null;
+  return findProgram(windows ? "npx.cmd" : "npx") ? null : `npx is not on your PATH, so easybrandkit cannot be fetched. ${HOW}`;
+}
 
 // Runs easybrandkit for a URL into a folder. Resolves the path of brand.json.
 // The next command is tried only when npx could not fetch easybrandkit; when
@@ -339,10 +384,17 @@ function runOnce(command, url, dir, log, namedBy = "") {
     }
     const temp = process.platform === "linux" ? tempDir("launch-film-brand-") : null;
     const project = fetched ? tempDir("launch-film-npm-") : null;
+    // An easybrandkit named or installed starts in an empty folder of the
+    // run's own, never the one the run started in: the one launch-film's
+    // verify ran read a relative CHROME_PATH from the folder it started in,
+    // and looked for Chrome there too where PATH held ".", an empty or a
+    // relative entry, so a google-chrome put there ran in Chrome's place.
+    const work = project ? null : tempDir("launch-film-work-");
     const done = () => {
       if (stopping()) return;
       if (temp) release(temp);
       if (project) release(project);
+      if (work) release(work);
     };
     // The system short of a file descriptor or a process says so, as a
     // command that cannot start ffmpeg does (programs.js).
@@ -353,7 +405,9 @@ function runOnce(command, url, dir, log, namedBy = "") {
     };
     // The Chrome easybrandkit starts takes its environment, and with it the
     // stand-ins that keep a page from starting a program and the session bus
-    // that leads nowhere, which keeps it from the desktop's (chrome.js).
+    // that leads nowhere, which keeps it from the desktop's, and a PATH of
+    // absolute folders alone, where easybrandkit looks for Chrome and npm
+    // and the script's first line for node (chrome.js withoutOpeners).
     let env;
     try {
       env = withoutOpeners(temp ? offTheDesktop(downloadsIn(temp, tempEnv(temp)), temp) : process.env);
@@ -363,7 +417,7 @@ function runOnce(command, url, dir, log, namedBy = "") {
     }
     const at = pre.indexOf("-y") + 1;
     const own = project ? [...pre.slice(0, at), `--prefix=${project}`, ...pre.slice(at)] : pre;
-    const where = project ? { cwd: root } : {};
+    const where = { cwd: project ? root : work };
     let child;
     try {
       // The address, the folder and the page that named the site go on its
@@ -611,4 +665,4 @@ function pickLook(brand) {
   return "gridline";
 }
 
-module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, tooOld, readBrand, brandText, lookAtBrand, pickLook, familyName, luminance, saturation, hue, normHex };
+module.exports = { runEasybrandkit, easybrandkitCommands, namedEasybrandkit, unfetchable, tooOld, readBrand, brandText, lookAtBrand, pickLook, familyName, luminance, saturation, hue, normHex };

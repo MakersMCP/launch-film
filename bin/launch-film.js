@@ -22,6 +22,7 @@ const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson 
 const { ArgumentError } = require("../src/errors");
 const { oneLine } = require("../src/confine");
 const { toJson } = require("../src/json");
+const { EASYBRANDKIT } = require("../src/pins");
 
 const HELP = `launch-film: a 20-40 second launch film made from a product's own site.
 
@@ -70,7 +71,7 @@ Options:
                        or a command with arguments (default:
                        LAUNCH_FILM_EASYBRANDKIT, which takes its full path, an
                        easybrandkit on PATH, else easybrandkit with npx).
-                       Install it with npm install -g easybrandkit.
+                       Install it with npm install -g easybrandkit@${EASYBRANDKIT.release}.
   --look <name>        launch, aurora, gridline, pop or journal (default: picked
                        from the brand).
   --seconds <n>        Aim for this length, 20-40 (default 30).
@@ -533,6 +534,36 @@ function programsOf(takes, address) {
   return address && isStoreUrl(address) ? ["ffmpeg", "ffprobe"] : [];
 }
 
+// The settings a command reads, by their form, and whether a plan could
+// run easybrandkit at all, looked at as the parameters are taken, before a
+// --params-once file goes (params.js takeParams), so a run refused for
+// them leaves the file as it was: a setting that names a program the
+// command may start, the Chrome easybrandkit starts for a plan among them,
+// by a path from no folder in particular (programs.js relativeSetting); a
+// LAUNCH_FILM_EASYBRANDKIT or --easybrandkit whose form is refused
+// (brand.js namedEasybrandkit); and a plan that would fetch easybrandkit
+// with npx where PATH holds none (brand.js unfetchable). Nothing is started
+// and no setting is followed: what one leads to is looked at once they are
+// taken (ready).
+function settled(options) {
+  if (!options || options.help || options.version) return options;
+  const { takes, rest, flags } = options;
+  const address = ["<url>", "plan", "stills"].includes(takes) ? normaliseUrl(rest[0]) : null;
+  const names = programsOf(takes, address);
+  const chrome = address && !(flags.brand && flags.words) && !names.includes("chrome");
+  const relative = require("../src/programs").relativeSetting(chrome ? [...names, "chrome"] : names);
+  if (relative) throw new Error(relative);
+  if (OPTIONS[takes].includes("easybrandkit")) {
+    const named = require("../src/brand").namedEasybrandkit(flags.easybrandkit, { look: false });
+    if (named && named.refused) throw new Error(named.refused);
+  }
+  if (address && !flags.brand) {
+    const none = require("../src/brand").unfetchable(flags.easybrandkit);
+    if (none) throw new Error(none);
+  }
+  return options;
+}
+
 // A run made with the parameters, as main read them: the spelling, and
 // whether a --params-once file was removed, so its last line says what
 // became of that file.
@@ -854,14 +885,15 @@ async function main() {
   try {
     // The parameters as one JSON object, read and taken before any other
     // work: a --params-once file goes once they are taken, by build's
-    // checks of every value's form, an address's among them, before a
-    // folder is looked at or a program starts, and is left as it was where
-    // they are refused (params.js takeParams).
+    // checks of every value's form, an address's among them, and the
+    // settings' (settled), before a folder is looked at or a program
+    // starts, and is left as it was where they are refused (params.js
+    // takeParams).
     ran.form = paramsForm(argv, NO_VALUES);
     if (ran.form) {
-      options = await takeParams(ran.form, (object) => build(readObject(object)));
+      options = await takeParams(ran.form, (object) => settled(build(readObject(object))));
       ran.taken = true;
-    } else options = build(readArgv(argv));
+    } else options = settled(build(readArgv(argv)));
   } catch (err) {
     // Its words say what became of a --params-once file where one was
     // there (params.js): nothing is added to them.

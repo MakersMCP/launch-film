@@ -16,6 +16,9 @@ const GITHUB_SPEC = `github:MakersMCP/easybrandkit#${EASYBRANDKIT.commit}`;
 // A script that answers --version as easybrandkit 0.5.0 does, and nothing
 // else.
 const VERSION_ONLY = 'if (process.argv.includes("--version")) { process.stdout.write("0.5.0\\n"); process.exit(0); }\n';
+// What a plan says to do where it cannot fetch or start easybrandkit: the
+// install it names is the release launch-film runs, as SKILL.md's is.
+const INSTALL_HOW = `Install easybrandkit (npm install -g easybrandkit@${EASYBRANDKIT.release}), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.`;
 
 // Runs fn with PATH set to dir alone and LAUNCH_FILM_EASYBRANDKIT unset.
 async function withPath(dir, fn) {
@@ -67,7 +70,7 @@ test("the easybrandkit to run: the one a path names, one on PATH that takes its 
     // would be looked up again; with none there, easybrandkit cannot be
     // fetched, which is said before any work, where its bare name was run
     // and failed once the plan was under way.
-    assert.throws(() => easybrandkitCommands(), { message: /^npx is not on your PATH, so easybrandkit cannot be fetched\. Install easybrandkit \(npm install -g easybrandkit\), or point LAUNCH_FILM_EASYBRANDKIT/ });
+    assert.throws(() => easybrandkitCommands(), { message: `npx is not on your PATH, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
     const npx = path.join(dir, "npx");
     fs.writeFileSync(npx, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const fetched = [[npx, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [npx, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]];
@@ -108,6 +111,7 @@ test("easybrandkit's last line, however long, is told with its start, where it s
 const HOW = "give the path of easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed";
 const FULL = HOW.replace("the path", "the full path");
 const LINE = "names no file, and a command with its arguments is not taken";
+const BARE = "names no program on your PATH, where a name alone is looked for, and a command with its arguments is not taken";
 const RELATIVE = "is not a full path, and a command with its arguments is not taken";
 const NOT_EBK = `is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (${process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit"})`;
 
@@ -134,8 +138,8 @@ test("the easybrandkit given, or named by LAUNCH_FILM_EASYBRANDKIT, is a path al
     // A path with a space in it is one path, never split.
     [script, run(script)],
     [`${tools}${path.sep}.${path.sep}easybrandkit.js`, run(script)],
-    ["my-easybrandkit --flag", LINE, RELATIVE],
-    ["node -e process.exit(0)", LINE, RELATIVE],
+    ["my-easybrandkit --flag", BARE, RELATIVE],
+    ["node -e process.exit(0)", BARE, RELATIVE],
     [`node ${script}`, LINE, RELATIVE],
     [path.join(dir, "no-such-easybrandkit.js"), "names no file"],
     [dir, "is a folder"],
@@ -287,7 +291,7 @@ test("when npx cannot fetch easybrandkit from npm, it is fetched from GitHub", {
     assert.deepEqual(asked(), [NPM_SPEC, GITHUB_SPEC]);
   });
   await withFakeNpx({ [NPM_SPEC]: NOT_ON_NPM, [GITHUB_SPEC]: NOT_ON_NPM }, async (dir) => {
-    await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), /could not be fetched \(npm error code E404\)\. Install easybrandkit \(npm install -g easybrandkit\)/);
+    await assert.rejects(runEasybrandkit("https://example.com", path.join(dir, "out")), { message: `easybrandkit could not be fetched (npm error code E404). ${INSTALL_HOW}` });
   });
 });
 
@@ -425,6 +429,13 @@ test("npm itself, as launch-film runs it, takes neither easybrandkit nor node fr
   const wrapper = path.join(box, "bin");
   fs.mkdirSync(wrapper);
   fs.writeFileSync(path.join(wrapper, "npx"), `#!/bin/sh\ncase "$*" in *--package=github:*) echo "npm error code E404" >&2; exit 1 ;; esac\nexec ${JSON.stringify(realNpx)} "$@"\n`, { mode: 0o755 });
+  // A PATH of the test's own, of the npx above and the node and sh npm
+  // runs, so an easybrandkit installed on this machine's PATH, which a plan
+  // runs before it tries npx, is not the one run.
+  const tools = path.join(box, "tools");
+  fs.mkdirSync(tools);
+  fs.symlinkSync(process.execPath, path.join(tools, "node"));
+  fs.symlinkSync(require("../src/program").findProgram("sh"), path.join(tools, "sh"));
   // npm given the package alone looks for a program named after it in the
   // node_modules/.bin of its project and of every folder above, and the
   // project is in the temp folder: the run gets the box as its temp folder
@@ -434,7 +445,7 @@ test("npm itself, as launch-film runs it, takes neither easybrandkit nor node fr
   const inBox = require("../src/out").socketFits(box);
   if (!inBox) t.diagnostic(`the run's temp folder is not in ${box}, too long for the socket of a Chrome there`);
   const settings = {
-    PATH: `${wrapper}${path.delimiter}${process.env.PATH}`,
+    PATH: `${wrapper}${path.delimiter}${tools}`,
     ...(inBox ? { TMPDIR: box } : {}),
     npm_config_registry: registry.url,
     npm_config_cache: path.join(box, "cache"),
@@ -603,8 +614,6 @@ guardFor(url, { refused: refusedAddresses() }).judge(url).then((why) => {
   }
 });
 
-// What a plan says to do where it cannot fetch or start easybrandkit.
-const INSTALL_HOW = "Install easybrandkit (npm install -g easybrandkit), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.";
 
 // Run as on Windows, in a process of its own: what easybrandkitCommands
 // answers with `dir` as the whole of PATH, for each of `cases`, a path
@@ -613,7 +622,9 @@ const INSTALL_HOW = "Install easybrandkit (npm install -g easybrandkit), or poin
 // answered, as `looked`.
 function onWindows(dir, cases) {
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
-  const env = { ...process.env, PATH: dir };
+  // os.tmpdir() reads TEMP on Windows, where an easybrandkit is asked its
+  // version in a folder of the run's own (brand.js versionProblem).
+  const env = { ...process.env, PATH: dir, TEMP: os.tmpdir() };
   const r = spawnSync(process.execPath, ["-e", `Object.defineProperty(process, "platform", { value: "win32" });
 const fs = require("fs");
 let looked = [];
@@ -790,7 +801,7 @@ require(${brand}).runEasybrandkit("https://example.com", ${JSON.stringify(out)})
   // no folder made for npm.
   for (const planted of [true, "EACCES"]) {
     const refused = fetch("win32", planted);
-    assert.deepEqual(refused.said, { refused: `npx was not started to fetch easybrandkit, as ${nodeModules} is there: any signed-in user can make it, and npm, started in ${root}, would run the programs in its .bin, node among them, ahead of the user's. Install easybrandkit (npm install -g easybrandkit), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.` }, String(planted));
+    assert.deepEqual(refused.said, { refused: `npx was not started to fetch easybrandkit, as ${nodeModules} is there: any signed-in user can make it, and npm, started in ${root}, would run the programs in its .bin, node among them, ahead of the user's. ${INSTALL_HOW}` }, String(planted));
     assert.equal(refused.call, null, `npx was started (${planted})`);
     assert.deepEqual(refused.made, [], `a folder was made for npm (${planted})`);
     assert.ok(!fs.existsSync(refused.out), String(planted));
@@ -862,7 +873,7 @@ test("a temp folder too long for Chrome's socket is not given", { skip: process.
 
 // easybrandkit starts a Chrome of its own with its own environment, so
 // the stand-ins that keep a page from starting a program (chrome.js) reach
-// that Chrome through easybrandkit's PATH, the rest of PATH as it was.
+// that Chrome through easybrandkit's PATH, then PATH's absolute folders.
 test("easybrandkit runs with the stand-ins for xdg-open and the like first on its PATH, on Linux", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
@@ -874,7 +885,7 @@ fs.writeFileSync(out + "/brand.json", "{}");`);
   await runEasybrandkit("https://example.com", path.join(dir, "out"), { command: fake });
   const [first, ...rest] = fs.readFileSync(saw, "utf8").split(path.delimiter);
   assert.match(path.basename(first), /^launch-film-bin-\d+-/);
-  assert.equal(rest.join(path.delimiter), process.env.PATH);
+  assert.deepEqual(rest, require("../src/program").folders());
   // Each stand-in is a link to itself, which the system will not run:
   // started by its name through that PATH, as the browser starts it with
   // execvp, it ends there with ELOOP and no program starts, the test's own
@@ -898,6 +909,180 @@ fs.writeFileSync(out + "/brand.json", "{}");`);
     assert.equal(env.status, 126, `${name}: ${env.stderr}`);
   }
   assert.ok(!fs.existsSync(ran), fs.existsSync(ran) ? fs.readFileSync(ran, "utf8") : "");
+});
+
+// The easybrandkit launch-film's verify ran (814707b) looked for its browser
+// so: a CHROME_PATH with a / in it read from the folder it starts in, else
+// google-chrome in each entry of PATH but an empty one, "." and a relative
+// entry read from that folder too. This stand-in looks so and starts what
+// it finds, and says where it ran, what that folder held, its PATH, the
+// browser it found and the Node it ran with. A google-chrome put in the
+// folder a plan started in ran through it, named or installed, under PATH
+// ".:" or "rel:", and a node put there ran for an installed one, whose
+// first line is #!/usr/bin/env node.
+const looksForChrome = (saw) => `${EASYBRANDKIT_START}const fs = require("fs");
+const path = require("path");
+const find = (name) => {
+  for (const dir of String(process.env.PATH || "").split(path.delimiter)) {
+    if (!dir) continue;
+    const at = path.resolve(dir, name);
+    try {
+      if (fs.statSync(at).isFile()) {
+        fs.accessSync(at, fs.constants.X_OK);
+        return at;
+      }
+    } catch {}
+  }
+  return "";
+};
+const value = process.env.CHROME_PATH;
+const chrome = value ? (value.includes("/") ? path.resolve(value) : find(value)) : find("google-chrome");
+fs.writeFileSync(${JSON.stringify(saw)}, JSON.stringify({ cwd: process.cwd(), held: fs.readdirSync(process.cwd()), PATH: process.env.PATH, chrome, node: process.execPath }));
+if (chrome) require("child_process").spawnSync(chrome, ["--version"]);
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(out + "/brand.json", "{}");
+`;
+
+test("easybrandkit, named or installed, starts with launch-film's Node in an empty folder of the run's own, with PATH's absolute folders alone, so a google-chrome or a node put in the folder the run started in, or in the temp folder, never runs", { skip: (process.platform === "win32" && "the stand-ins are shell scripts") || noChromeHere || tooLongForChrome }, async () => {
+  const box = fs.realpathSync.native(tmp());
+  const start = path.join(box, "start");
+  const ran = path.join(box, "ran.log");
+  const plant = (dir, name, what = `planted ${path.relative(start, path.join(dir, name))}`) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho ${sh(what)} >> ${sh(ran)}\n`, { mode: 0o755 });
+    return path.join(dir, name);
+  };
+  // The run's folders are in the temp folder, where "../" leads from them,
+  // and which others can write in where it is /tmp.
+  const temp = path.join(box, "t");
+  for (const dir of [start, path.join(start, "rel"), temp]) {
+    plant(dir, "google-chrome");
+    plant(dir, "node");
+  }
+  const chrome = plant(path.join(box, "browsers"), "google-chrome", "chrome");
+  const saw = path.join(box, "saw.json");
+  const kit = path.join(box, "kit", "skills", "easybrandkit", "scripts", "easybrandkit.js");
+  fs.mkdirSync(path.dirname(kit), { recursive: true });
+  fs.writeFileSync(kit, `#!/usr/bin/env node\n${looksForChrome(saw)}`, { mode: 0o755 });
+  // As npm installs it: a link on PATH to the script. And as pnpm does: a
+  // script of its own, named easybrandkit, that starts node by its name,
+  // and here notes the folder it is started in, asked its version too.
+  const bin = path.join(box, "bin");
+  fs.mkdirSync(bin);
+  fs.symlinkSync(kit, path.join(bin, "easybrandkit"));
+  const shim = path.join(box, "shim", "easybrandkit");
+  fs.mkdirSync(path.dirname(shim));
+  const folders = path.join(box, "folders.log");
+  fs.writeFileSync(shim, `#!/bin/sh\npwd >> ${sh(folders)}\nexec node ${sh(kit)} "$@"\n`, { mode: 0o755 });
+  // Another node, in a whole folder of PATH ahead of launch-film's own,
+  // which a script run by its first line would take.
+  const other = path.join(box, "other");
+  plant(other, "node", "another node");
+  const tail = [path.join(box, "browsers"), path.dirname(process.execPath), "/usr/bin", "/bin"];
+  const cases = [];
+  // ".." first, as each easybrandkit is asked its version once, under the
+  // first PATH that leads to it.
+  for (const lead of ["..", ".", "", "rel"]) {
+    cases.push([`named, under ${JSON.stringify(lead)}`, [lead, other, ...tail], kit]);
+    cases.push([`installed by npm, under ${JSON.stringify(lead)}`, [lead, bin, other, ...tail], ""]);
+    cases.push([`installed by pnpm, under ${JSON.stringify(lead)}`, [lead, path.dirname(shim), ...tail], ""]);
+  }
+  const here = process.cwd();
+  const names = ["PATH", "CHROME_PATH", "LAUNCH_FILM_EASYBRANDKIT", "TMPDIR"];
+  const saved = names.map((name) => process.env[name]);
+  try {
+    delete process.env.CHROME_PATH;
+    delete process.env.LAUNCH_FILM_EASYBRANDKIT;
+    process.env.TMPDIR = temp;
+    process.chdir(start);
+    for (const [label, entries, command] of cases) {
+      process.env.PATH = entries.join(path.delimiter);
+      fs.rmSync(saw, { force: true });
+      const out = path.join(box, "out", String(cases.findIndex((c) => c[0] === label)));
+      assert.equal(await runEasybrandkit("http://127.0.0.1:9/", out, { command }), path.join(out, "brand.json"), label);
+      const seen = JSON.parse(fs.readFileSync(saw, "utf8"));
+      assert.match(path.basename(seen.cwd), /^launch-film-work-\d+-[A-Za-z0-9]{6}$/, label);
+      assert.equal(path.dirname(seen.cwd), temp, label);
+      assert.deepEqual(seen.held, [], `${label}: the folder it started in held files`);
+      assert.ok(!fs.existsSync(seen.cwd), `${label}: the folder it started in was left`);
+      assert.deepEqual(seen.PATH.split(path.delimiter).filter((dir) => !path.isAbsolute(dir)), [], label);
+      assert.equal(seen.chrome, chrome, label);
+      assert.equal(seen.node, process.execPath, label);
+    }
+  } finally {
+    process.chdir(here);
+    for (const [i, name] of names.entries()) {
+      if (saved[i] === undefined) delete process.env[name];
+      else process.env[name] = saved[i];
+    }
+  }
+  assert.deepEqual(fs.readFileSync(ran, "utf8").trim().split("\n"), Array(cases.length).fill("chrome"));
+  // Its version once, and then a run for each PATH.
+  const started = fs.readFileSync(folders, "utf8").trim().split("\n");
+  assert.equal(started.length, 5, started.join("\n"));
+  for (const folder of started) assert.match(path.basename(folder), /^launch-film-work-\d+-[A-Za-z0-9]{6}$/);
+});
+
+// A name alone given with --easybrandkit is looked for in PATH's absolute
+// folders, as every program launch-film starts by a name is (program.js):
+// read as a file of the folder the run started in, `--easybrandkit
+// easybrandkit` ran an easybrandkit put there.
+test("--easybrandkit given a name alone runs the one of that name in PATH's absolute folders, never one in the folder the run started in", { skip: process.platform === "win32" && "the stand-ins are shell scripts" }, () => {
+  const box = fs.realpathSync.native(tmp());
+  const start = path.join(box, "start");
+  fs.mkdirSync(start);
+  const ran = path.join(box, "ran.log");
+  fs.writeFileSync(path.join(start, "easybrandkit"), `#!/bin/sh\necho planted >> ${sh(ran)}\necho 0.5.0\n`, { mode: 0o755 });
+  const kit = path.join(box, "kit", "easybrandkit.js");
+  fs.mkdirSync(path.dirname(kit));
+  fs.writeFileSync(kit, VERSION_ONLY, { mode: 0o755 });
+  const bin = path.join(box, "bin");
+  fs.mkdirSync(bin);
+  fs.symlinkSync(kit, path.join(bin, "easybrandkit"));
+  const here = process.cwd();
+  const saved = process.env.PATH;
+  try {
+    process.chdir(start);
+    for (const PATH of [`.${path.delimiter}${bin}`, `${path.delimiter}${bin}`, bin]) {
+      process.env.PATH = PATH;
+      assert.deepEqual(easybrandkitCommands("easybrandkit"), [[process.execPath, kit]], PATH);
+    }
+    process.env.PATH = ".";
+    assert.throws(() => easybrandkitCommands("easybrandkit"), { message: `--easybrandkit "easybrandkit" names no program on your PATH, where a name alone is looked for: ${HOW}` });
+    // A path with a folder in it is the option's, read from that folder.
+    assert.deepEqual(easybrandkitCommands(`.${path.sep}easybrandkit`), [[path.join(start, "easybrandkit")]]);
+  } finally {
+    process.chdir(here);
+    process.env.PATH = saved;
+  }
+  assert.equal(fs.readFileSync(ran, "utf8"), "planted\n", "only the one given by its path ran, asked its version");
+});
+
+// Every install of easybrandkit that launch-film tells the user of is the
+// release it runs, as SKILL.md's are (versions.test.js): its refusals,
+// --help and the README. The refusals and --help said
+// npm install -g easybrandkit, whichever release that gives.
+test("every install of easybrandkit that the refusals, --help and the README tell of is the release launch-film runs", () => {
+  const { HELP } = require("../bin/launch-film");
+  const { unfetchable } = require("../src/brand");
+  const empty = tmp();
+  const saved = [process.env.PATH, process.env.LAUNCH_FILM_EASYBRANDKIT];
+  let refusal;
+  try {
+    process.env.PATH = empty;
+    delete process.env.LAUNCH_FILM_EASYBRANDKIT;
+    refusal = unfetchable("");
+  } finally {
+    process.env.PATH = saved[0];
+    if (saved[1] === undefined) delete process.env.LAUNCH_FILM_EASYBRANDKIT;
+    else process.env.LAUNCH_FILM_EASYBRANDKIT = saved[1];
+  }
+  const pinned = `npm install -g easybrandkit@${EASYBRANDKIT.release}`;
+  for (const [where, text] of [["the refusal", refusal], ["--help", HELP.replace(/\s+/g, " ")], ["the README", fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf8")]]) {
+    const installs = String(text).match(/npm (?:install|i|add) (?:-g|--global) easybrandkit(?:@[\w.+-]*\w)?/g) || [];
+    assert.ok(installs.length, `${where} names no install of easybrandkit`);
+    assert.deepEqual(installs.filter((install) => install !== pinned), [], `${where} tells of another install than ${pinned}`);
+  }
 });
 
 // The Chrome of easybrandkit 0.4.0 and older saved a file a page made it
