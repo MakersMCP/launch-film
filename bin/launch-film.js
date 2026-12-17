@@ -17,7 +17,7 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, partName } = require("../src/out");
+const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, PART_NAME_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine } = require("../src/confine");
@@ -209,6 +209,19 @@ const ADDRESS_MOST = 8192;
 const WORD_MOST = 100;
 const LIST_MOST = 65536;
 const { CUTS_MOST } = require("../src/frames");
+// What build checks values with, loaded with this file, so that build
+// loads no file of its own: makersmcp and MakersMCP-Api load this file in
+// their own process, not as a program, and judge a call with readObject
+// and build before any job, so its load reads and changes nothing in that
+// process (no setting, no file, no listener) and build does no I/O. Each
+// of these files reads none as it loads (motion.js reads its timeline as
+// it makes the first page, src/ffmpeg.js the settings that name ffmpeg as
+// it starts one), where build had loaded them as a call needed them, and
+// motion.js had read its timeline as it loaded.
+const { LOOKS } = require("../src/motion");
+const { outputNamed } = require("../src/film");
+const { parseTargets, TARGETS } = require("../src/stills");
+const { parseExpect, parseSeconds, parseLufs, parseAllow } = require("../src/check");
 
 // The two readers of options, the command line's words (readArgv) and the
 // parameters' JSON object (readObject), fill one record: the command, what
@@ -400,7 +413,6 @@ function build(r) {
   // Values put right without a word (an --aspect of 4:3 planned 16:9) read
   // as if they had been used, so each is refused as one that cannot be.
   if (flags.look !== undefined) {
-    const { LOOKS } = require("../src/motion");
     if (!Object.hasOwn(LOOKS, flags.look)) throw new ArgumentError(`--look "${cut(flags.look)}": choose from ${Object.keys(LOOKS).join(", ")}`);
   }
   if (flags.aspect !== undefined && !["16:9", "9:16"].includes(flags.aspect)) throw new ArgumentError(`--aspect "${cut(flags.aspect)}": choose 16:9 or 9:16`);
@@ -413,19 +425,17 @@ function build(r) {
   // launch-film's own, one with no extension, or one of a kind that is no
   // one file of a film, as a playlist (.m3u8) is not.
   if (flags.output !== undefined) {
-    const unnamed = require("../src/film").outputNamed(path.resolve(flags.output));
+    const unnamed = outputNamed(path.resolve(flags.output));
     if (unnamed) throw new ArgumentError(unnamed);
   }
   // A list's items each one target or stretch, as a comma text gives them.
   const items = (key) => (Array.isArray(raw.get(key)) ? raw.get(key) : []);
   if (flags.for !== undefined) {
-    const { parseTargets } = require("../src/stills");
     const one = items("for").find((item) => item.includes(","));
-    if (one !== undefined) throw new ArgumentError(`--for "${cut(one)}": choose from ${Object.keys(require("../src/stills").TARGETS).join(", ")}`);
+    if (one !== undefined) throw new ArgumentError(`--for "${cut(one)}": choose from ${Object.keys(TARGETS).join(", ")}`);
     parseTargets(flags.for);
   }
   if (command === "check") {
-    const { parseExpect, parseSeconds, parseLufs, parseAllow } = require("../src/check");
     parseExpect(flags.expect);
     parseSeconds(flags.seconds);
     parseLufs(flags.lufs);
@@ -464,9 +474,11 @@ function build(r) {
     // given, or a film's folder in a folder deep enough, left no room for
     // it, and easybrandkit refused the plan once it was under way. The
     // film's folder is a whole path here, from the folder the run started
-    // in, and the part folder's name is as long in every run of this
-    // process, so the longest that folder can be, in the film's folder, is
-    // known before any folder is looked at, and is held to the bound.
+    // in, and the part folder's name is counted at the longest it can be
+    // whatever the process's number (src/out.js PART_NAME_MOST), so the
+    // longest that folder can be, in the film's folder, is known before
+    // any folder is looked at, the same in any process that judges the
+    // call, and is held to the bound.
     // The film's folder by default, launch-film-<site>, is named after the
     // site's host, whose name can be longer than a disk takes (NAME_MOST).
     if (flags.out === undefined) {
@@ -475,7 +487,7 @@ function build(r) {
     }
     if (!flags.brand) {
       const folder = folderFor(address, flags);
-      const handed = path.join(folder, partName(), "brand");
+      const handed = path.join(folder, "p".repeat(PART_NAME_MOST), "brand");
       if (bytes(handed) > PATH_MOST) {
         throw new ArgumentError(`The film's folder ${cut(folder)} is ${bytes(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${bytes(handed)}, longer than the ${PATH_MOST} easybrandkit takes: give a shorter --out`);
       }

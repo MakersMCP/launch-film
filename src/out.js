@@ -106,10 +106,18 @@ const inside = (at, folder) => {
   const rel = path.relative(folder, at);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 };
-// A part folder's name, as long in every run of this process, so the
-// longest path a run makes in its part folder is known before the run
-// begins (bin/launch-film.js build bounds the folder easybrandkit is given).
+// A part folder's name: the process's number, and 8 hex digits of chance.
 const partName = () => `.launch-film-part-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+// The longest a part folder's name can be, whatever the process's number:
+// a process's number holds at most 7 digits on Linux, whose numbers stop
+// below 4194304 (PID_MAX_LIMIT), and at most 10 on any other system, where
+// it is a number of 32 bits. build counts a part folder at that length as
+// it bounds the folder easybrandkit is handed in it (bin/launch-film.js),
+// so a call is judged the same in every process: by the run itself, and
+// by makersmcp and MakersMCP-Api, which judge it in their own, where
+// 3384922's count by the judging process's own number could take a
+// folder the run's longer number then pushed past the bound.
+const PART_NAME_MOST = ".launch-film-part-".length + (process.platform === "linux" ? 7 : 10) + 1 + 8;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const uid = () => (typeof process.getuid === "function" ? process.getuid() : null);
@@ -1375,4 +1383,4 @@ function noticed() {
 }
 
 module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain,
-  socketFolder, closeProfile, fetching, socketFits, partName, STALE, LOCK, SOCKET_ROOM };
+  socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, STALE, LOCK, SOCKET_ROOM };

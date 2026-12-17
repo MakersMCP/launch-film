@@ -15,7 +15,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { FFMPEG, input, why, stoppedSync, run, runSync, probe, writePng } = require("./ffmpeg");
+const { ffmpegPath, input, why, stoppedSync, run, runSync, probe, writePng } = require("./ffmpeg");
 const frames = require("./frames");
 const { readCues } = require("./cues");
 const draw = require("./draw");
@@ -153,7 +153,7 @@ async function scanAudio(film, { work, duration }) {
 // The sound's outline: the loudest sample in each of `columns` slices, in
 // dBFS, from a mono copy at 4 kHz.
 function envelope(film, { duration, columns }) {
-  const r = runSync(FFMPEG, ["-v", "error", ...input(film), "-vn", "-ac", "1", "-ar", "4000", "-f", "f32le", "-"], { maxBuffer: Math.ceil(duration * 4000 * 4) + 1e6, timeout: 120_000 });
+  const r = runSync(ffmpegPath(), ["-v", "error", ...input(film), "-vn", "-ac", "1", "-ar", "4000", "-f", "f32le", "-"], { maxBuffer: Math.ceil(duration * 4000 * 4) + 1e6, timeout: 120_000 });
   const stopped = stoppedSync(r, "ffmpeg", "reading the sound's outline");
   if (stopped) throw stopped;
   if (r.status !== 0 || !r.stdout) return null;

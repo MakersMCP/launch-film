@@ -16,9 +16,11 @@
 const fs = require("fs");
 const path = require("path");
 
-// The timeline every page runs on, read once.
-const TIMELINE = fs.readFileSync(path.join(__dirname, "runtime", "timeline.js"), "utf8");
-const timelineTag = () => `<script>${TIMELINE}</script>`;
+// The timeline every page runs on, read once, as the first page is made:
+// never as this file loads, which build, judging a call, has done without
+// reading any file (bin/launch-film.js).
+let TIMELINE = null;
+const timelineTag = () => `<script>${(TIMELINE ??= fs.readFileSync(path.join(__dirname, "runtime", "timeline.js"), "utf8"))}</script>`;
 // The faces a page falls back on when its own cannot be had.
 const FALLBACK = "system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 

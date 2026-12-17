@@ -24,9 +24,9 @@ const REFUSED = ["framelog", "quiet"].join("=");
 const REFUSED_PATTERN = new RegExp(["framelog", "\\s*=\\s*", "quiet"].join(""));
 
 // A stand-in for ffmpeg: a line of sh that may answer for it first (it
-// sees the arguments as "$@"), then the ffmpeg the tests run. The CLI reads
-// LAUNCH_FILM_FFMPEG once, when it starts, so the stand-in is given to a
-// CLI run of its own.
+// sees the arguments as "$@"), then the ffmpeg the tests run. launch-film
+// reads LAUNCH_FILM_FFMPEG from its own environment as it starts ffmpeg, so
+// the stand-in is given to a CLI run of its own.
 function standIn(dir, line) {
   const file = path.join(dir, "ffmpeg");
   const real = process.env.LAUNCH_FILM_FFMPEG || "ffmpeg";

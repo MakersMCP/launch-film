@@ -46,11 +46,15 @@ const { short } = require("./programs");
 // film.json or brand.json can name anything (confine.js).
 const confine = require("./confine");
 
-const FFMPEG = process.env.LAUNCH_FILM_FFMPEG || "ffmpeg";
-const FFPROBE = process.env.LAUNCH_FILM_FFPROBE || "ffprobe";
+// The ffmpeg and the ffprobe to run, read from the environment as each is
+// started, never as this file loads: makersmcp and MakersMCP-Api load the
+// kit's script in their own process to judge a call with its build, and
+// its load reads and changes nothing there (bin/launch-film.js).
+const ffmpegPath = () => process.env.LAUNCH_FILM_FFMPEG || "ffmpeg";
+const ffprobePath = () => process.env.LAUNCH_FILM_FFPROBE || "ffprobe";
 
 function available() {
-  const r = spawnSync(FFMPEG, ["-hide_banner", "-version"], { encoding: "utf8", timeout: 10_000 });
+  const r = spawnSync(ffmpegPath(), ["-hide_banner", "-version"], { encoding: "utf8", timeout: 10_000 });
   if (r.status !== 0) return null;
   const m = /ffmpeg version (\S+)/.exec(r.stdout || "");
   return m ? m[1] : "unknown";
@@ -298,7 +302,8 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
     } catch (err) {
       return resolve({ code: -1, signal: null, stderr: err.message });
     }
-    const program = p.cwd && /[\\/]/.test(FFMPEG) ? path.resolve(FFMPEG) : FFMPEG;
+    const ffmpeg = ffmpegPath();
+    const program = p.cwd && /[\\/]/.test(ffmpeg) ? path.resolve(ffmpeg) : ffmpeg;
     const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
       p.done();
@@ -354,7 +359,7 @@ function clock(text) {
 // Where the picture of a file ends by its packets: the end of the latest, in
 // the stream's own time, or 0 when its packets have no times.
 function lastPacket(file, opened = input(file)) {
-  const r = runSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
+  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -376,7 +381,7 @@ function lastPacket(file, opened = input(file)) {
 // it is (pictureInput).
 function probe(file, { picture = false } = {}) {
   const opened = picture ? pictureInput(file) : input(file);
-  const r = runSync(FFPROBE, ["-v", "error", "-show_entries",
+  const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
     "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
@@ -426,7 +431,7 @@ function probe(file, { picture = false } = {}) {
 // mono file plays on both sides. The length is the decoded one: a file's
 // header can be wrong about it (a VBR MP3 without a Xing header).
 function readSound(file, { seconds }) {
-  const r = runSync(FFMPEG, ["-v", "error", ...input(file), "-vn", "-t", seconds.toFixed(3), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"],
+  const r = runSync(ffmpegPath(), ["-v", "error", ...input(file), "-vn", "-t", seconds.toFixed(3), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"],
     { maxBuffer: Math.ceil(seconds * 48000) * 8 + (1 << 20), timeout: 120_000 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -520,7 +525,7 @@ function readPixels(file, max = 0) {
   const k = max ? Math.min(1, max / Math.max(info.width, info.height)) : 1;
   const width = Math.max(1, Math.round(info.width * k));
   const height = Math.max(1, Math.round(info.height * k));
-  const r = runSync(FFMPEG, ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
+  const r = runSync(ffmpegPath(), ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
     { timeout: 30_000, maxBuffer: width * height * 4 + 1024 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -538,7 +543,7 @@ function writePng(file, { data, width, height }) {
 // A frame encoder: JPEG frames in, an H.264 MP4 out, libx264 given `threads`
 // when it is given (film.js threadsFor).
 function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
-  const child = track(spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-",
+  const child = track(spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-",
     "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), ...(threads ? ["-threads", String(threads)] : []),
     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-an", "-r", String(fps), "-movflags", "+faststart", output],
   { stdio: ["pipe", "ignore", "pipe"] }));
@@ -579,4 +584,14 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   };
 }
 
-module.exports = { FFMPEG, FFPROBE, available, input, pictureInput, picture, whole, writePicture, why, stoppedSync, run, runSync, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+module.exports = {
+  // Read as each is asked for, as ffmpegPath and ffprobePath read them.
+  get FFMPEG() {
+    return ffmpegPath();
+  },
+  get FFPROBE() {
+    return ffprobePath();
+  },
+  ffmpegPath,
+  ffprobePath,
+  available, input, pictureInput, picture, whole, writePicture, why, stoppedSync, run, runSync, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };

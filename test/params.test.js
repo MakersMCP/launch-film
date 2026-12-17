@@ -515,8 +515,9 @@ test("brand/ in the run's part folder in the film's folder, which a plan given n
     }
     return at;
   };
-  // A part folder's name in this process, and brand/ in it.
-  const room = `/.launch-film-part-${process.pid}-12345678/brand`.length;
+  // A part folder's name at its longest, a process's number of 7 digits on
+  // Linux and 10 elsewhere (test/purity.test.js), and brand/ in it.
+  const room = `/.launch-film-part-${"9".repeat(process.platform === "linux" ? 7 : 10)}-12345678/brand`.length;
   const said = (folder, handed) => `The film's folder ${cut(folder)} is ${Buffer.byteLength(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${handed}, longer than the 4096 easybrandkit takes: give a shorter --out`;
   const at = folderOf(4096 - room);
   const past = folderOf(4097 - room);

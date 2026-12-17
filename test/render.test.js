@@ -225,8 +225,8 @@ async function soundAndPicture(dir, bus) {
 // The effects of a short journal film: its opener and its logo close.
 const JOURNAL_CUES = [{ sfx: "whoosh-short", at: 0.2, volume: 0.4 }, { sfx: "whoosh-short", at: 5.553, volume: 0.26 }, { sfx: "impact-bass-2", at: 5.833, volume: 0.42 },
   { sfx: "click", at: 6.283, volume: 0.3 }, { sfx: "key-press", at: 6.583, volume: 0.3 }];
-// addSound run in a process of its own, as ffmpeg.js reads
-// LAUNCH_FILM_FFMPEG once, with `ffmpeg` as its ffmpeg.
+// addSound run in a process of its own, with `ffmpeg` as its ffmpeg in its
+// environment, which ffmpeg.js reads LAUNCH_FILM_FFMPEG from.
 function addSoundWith(ffmpeg, { video, wav, seconds }, out) {
   const script = `require(${JSON.stringify(path.join(__dirname, "..", "src", "film.js"))}).addSound({ video: process.argv[1], wav: process.argv[2], out: process.argv[3], seconds: ${seconds}, ` +
     "tries: (n) => `${process.argv[3]}.${n}.mp4` }).then(() => {}, (e) => { console.error(e.message); process.exit(1); })";
@@ -377,9 +377,9 @@ const CUTS_PICTURES = `case "$*" in *"-update 1"*) for last; do :; done; '${(pro
   `size=$(wc -c < "$last"); head -c $((size / 2)) "$last" > "$last.cut" && mv "$last.cut" "$last"; exit 0;; esac`;
 
 test("a clip whose picture ffmpeg cuts short leaves out the blurred ground, and fails for the phone's screen and the logo", { skip: process.platform === "win32" ? "the stand-in ffmpeg is a shell script" : !available() && "ffmpeg not found" }, () => {
-  // Each clip's page is made as a render makes it, with the stand-in: the
-  // CLI reads LAUNCH_FILM_FFMPEG once, as it starts, so in a process of its
-  // own. The logo's mark cut short is the disk's fault, not the logo's: no
+  // Each clip's page is made as a render makes it, with the stand-in in
+  // the environment of a process of its own, which launch-film reads
+  // LAUNCH_FILM_FFMPEG from. The logo's mark cut short is the disk's fault, not the logo's: no
   // other logo is tried for it.
   const dir = filmFolder({ clips: [
     { kind: "screen", seconds: 2.5, image: "brand/screenshot-1.png", mode: "pan" },
