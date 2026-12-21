@@ -21,7 +21,7 @@ const PARAMS = path.join(root, "src", "params.js");
 const fixture = path.join(__dirname, "fixtures", "acme");
 const words = path.join(fixture, "words.json");
 const dir = tmp("params-");
-const { readArgv, readObject, build } = require("../bin/launch-film.js");
+const { readArgv, readObject, build, PATH_MOST } = require("../bin/launch-film.js");
 
 const first = (text) => String(text).split("\n")[0];
 const write = (name, value) => {
@@ -431,14 +431,15 @@ test("the parameters refuse with exit 1 and on one line what no command line giv
   }
 });
 
-test("every path is held to 4096 bytes, an address to 8192 before any reading of it, a word for icons to 100 characters, a list of targets or stretches to 64 KB and cuts to the 1024 KB of a file of them, from the parameters and the command line alike", () => {
+test("every path is held to 4095 bytes, an address to 8192 before any reading of it, a word for icons to 100 characters, a list of targets or stretches to 64 KB and cuts to the 1024 KB of a file of them, from the parameters and the command line alike", () => {
   for (const [object, said] of [
-    [{ url: "acme.com", out: "o".repeat(4097) }, `--out takes a path, and was given 4097 bytes, longer than any file's path: ${"o".repeat(100)}...`],
+    [{ url: "acme.com", out: "o".repeat(4096) }, `--out takes a path, and was given 4096 bytes, longer than any file's path: ${"o".repeat(100)}...`],
     [{ url: "acme.com", brand: "b".repeat(5000) }, `--brand takes a path, and was given 5000 bytes, longer than any file's path: ${"b".repeat(100)}...`],
     [{ url: "acme.com", easybrandkit: "/x/".repeat(2000) }, `--easybrandkit takes a path, and was given 6000 bytes, longer than any file's path: ${"/x/".repeat(33)}/...`],
-    [{ command: "render", film: "f".repeat(4097) }, `The film.json given is 4097 bytes, longer than any file's path: ${"f".repeat(100)}...`],
-    [{ command: "check", film: "f".repeat(4097) }, `The film given is 4097 bytes, longer than any file's path: ${"f".repeat(100)}...`],
-    [{ command: "stills", source: `${"s".repeat(4092)}.json` }, `The film.json given is 4097 bytes, longer than any file's path: ${"s".repeat(100)}...`],
+    [{ command: "check", film: "f.mp4", cues: "c".repeat(4096) }, `--cues takes a path, and was given 4096 bytes, longer than any file's path: ${"c".repeat(100)}...`],
+    [{ command: "render", film: "f".repeat(4096) }, `The film.json given is 4096 bytes, longer than any file's path: ${"f".repeat(100)}...`],
+    [{ command: "check", film: "f".repeat(4096) }, `The film given is 4096 bytes, longer than any file's path: ${"f".repeat(100)}...`],
+    [{ command: "stills", source: `${"s".repeat(4091)}.json` }, `The film.json given is 4096 bytes, longer than any file's path: ${"s".repeat(100)}...`],
     [{ url: `acme.com/${"a".repeat(8184)}` }, `The address given is 8193 bytes, longer than the 8192 launch-film reads: acme.com/${"a".repeat(91)}...`],
     [{ command: "stills", source: `acme.com/${"a".repeat(9000)}` }, `The address given is 9009 bytes, longer than the 8192 launch-film reads: acme.com/${"a".repeat(91)}...`],
     [{ command: "icons", word: "w".repeat(101) }, `launch-film icons takes a word of at most 100 characters, longer than any icon's name, and was given 101: ${"w".repeat(100)}...`],
@@ -451,11 +452,11 @@ test("every path is held to 4096 bytes, an address to 8192 before any reading of
     assert.equal(r.status, 1, r.stderr);
     assert.equal(r.stderr, `${/^launch-film /.test(said) ? "" : "launch-film: "}${said}\n`);
   }
-  // At the bounds they are taken: an --out that no easybrandkit is handed
-  // a folder in, of names no longer than a disk takes, and an address of
-  // 8192 bytes as given and in full (the next tests hold the address in
-  // full, the folder of the brand and the names).
-  assert.doesNotThrow(() => build(readObject({ command: "check", film: "f.mp4", out: "o/".repeat(2048) })));
+  // At the bounds they are taken: a relative --out, of names no longer than
+  // a disk takes, whose whole path only the run knows (paths.test.js holds
+  // whole paths), and an address of 8192 bytes as given and in full (the
+  // next tests hold the address in full and the names).
+  assert.doesNotThrow(() => build(readObject({ command: "check", film: "f.mp4", out: `${"o/".repeat((PATH_MOST - 1) / 2)}o` })));
   assert.doesNotThrow(() => build(readObject({ url: `https://acme.com/${"a".repeat(8175)}` })));
   assert.doesNotThrow(() => build(readObject({ command: "icons", word: "w".repeat(100) })));
   assert.doesNotThrow(() => build(readObject({ command: "check", film: "f.mp4", cuts: "1,".repeat(524288) })));
@@ -499,86 +500,30 @@ test("an address is held to 8192 bytes written in full too, as launch-film hands
   for (const url of [`acme.com/${"a".repeat(8175)}`, `https://acme.com/${"a".repeat(8175)}`, `127.0.0.1:9/${"ü".repeat(1362)}`]) assert.doesNotThrow(() => build(readObject({ url })), url);
 });
 
-// A plan given no kit has easybrandkit make one in brand/ in the run's
-// part folder, which is in the film's folder when that folder is there,
-// and easybrandkit 0.5.0 refuses a folder past 4096 bytes with exit 2: an
-// --out within 4096 bytes as given left no room for it, and the plan was
-// refused there once under way. It is held to 4095 bytes, the longest path
-// Linux takes, PATH_MAX counting the NUL that ends one, where easybrandkit's
-// bound goes too: a folder of 4096 bytes was taken by both kits and failed
-// in easybrandkit's raw ENAMETOOLONG. The folders here are never made.
-test("brand/ in the run's part folder in the film's folder, which a plan given no kit hands easybrandkit, is held to the 4095 bytes a path may have on Linux before any work, by --out or the folder by default, for the film in one go, a plan and stills of a site, with a --params-once file left as it was; at 4096 bytes, or given a kit, it is taken", () => {
-  const { cut } = require(PARAMS);
-  // A whole path of `bytes` bytes under the test's folder.
-  const folderOf = (bytes) => {
-    let at = path.join(dir, "deep");
-    while (Buffer.byteLength(at) < bytes) {
-      const left = bytes - Buffer.byteLength(at) - 1;
-      at = path.join(at, "d".repeat(left > 250 ? 200 : left));
-    }
-    return at;
-  };
-  // A part folder's name at its longest, a process's number of 7 digits on
-  // Linux and 10 elsewhere (test/purity.test.js), and brand/ in it.
-  const room = `/.launch-film-part-${"9".repeat(process.platform === "linux" ? 7 : 10)}-12345678/brand`.length;
-  const said = (folder, handed) => `The film's folder ${cut(folder)} is ${Buffer.byteLength(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${handed}, longer than the 4095 a path may have on Linux, as easybrandkit takes it: give a shorter --out`;
-  const at = folderOf(4095 - room);
-  const past = folderOf(4096 - room);
-  assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: at })));
-  for (const object of [{ url: "acme.com", out: past }, { command: "plan", url: "acme.com", out: past }, { command: "stills", source: "acme.com", out: past }]) {
-    assert.throws(() => build(readObject(object)), { message: said(past, 4096) }, object.command);
-  }
-  assert.throws(() => build(readArgv(["plan", "acme.com", "--out", past])), { message: said(past, 4096) });
-  assert.doesNotThrow(() => build(readObject({ url: "acme.com", out: past, brand: fixture })));
-  // The folder by default, launch-film-<site> in the folder the run starts
-  // in, from a folder deep enough, which is made for it.
-  const start = process.cwd();
-  const deep = folderOf(4096 - room - "/launch-film-acme.com".length);
-  fs.mkdirSync(deep, { recursive: true });
-  try {
-    process.chdir(deep);
-    assert.throws(() => build(readObject({ url: "acme.com" })), { message: said(path.join(deep, "launch-film-acme.com"), 4096) });
-  } finally {
-    process.chdir(start);
-    fs.rmSync(path.join(dir, "deep"), { recursive: true, force: true });
-  }
-  // Through --params-once, past the bound whatever the process's number.
-  const out = folderOf(4090);
-  const job = write("brand-folder.json", { command: "plan", url: "127.0.0.1:9/", out });
-  const before = fs.readFileSync(job);
-  const r = kit(["--params-once", job]);
-  assert.equal(r.status, 1, r.stderr);
-  const handed = /, can be (\d+), longer than/.exec(r.stderr);
-  assert.ok(handed && Number(handed[1]) > 4095, r.stderr);
-  assert.equal(r.stderr, `launch-film: ${said(out, handed[1])}, and ${asNamed(job)} was left as it was\n`);
-  assert.deepEqual(fs.readFileSync(job), before);
-  assert.ok(!fs.existsSync(path.join(dir, "deep")), "nothing is made");
-  fs.rmSync(job);
-});
-
-// The film's folder by default is launch-film-<site>, named after the
-// site's host, which a name of the network makes up to 253 characters
-// long, while ext4 and APFS take at most 255 bytes in one name of a path: a
-// host of 244 or more made a name no disk takes, and a plan, once its
-// parameters were taken and a --params-once file gone, ended in Node's own
-// words, "ENAMETOOLONG: name too long, lstat '...'". An --out or an --output
-// that holds a name past 255 bytes is refused with them before any work, as
-// one of 200 letters of two bytes each, which a render ran to its end for
-// and then failed in Node's words; a path the system takes in no folder, as
-// one past 4095 bytes, is told of in launch-film's words.
-test("the film's folder by default, launch-film-<site>, and a folder or a film that --out or --output names, holding a name of more than 255 bytes, which ext4 and APFS take in no name, are refused before any work with a --params-once file left as it was, one of 255 bytes is taken, and a path the system takes in no folder is told of in launch-film's words", (t) => {
+// A disk takes 255 characters of UTF-16 in one name at most, as NTFS does, or
+// 255 bytes, as ext4 does. The film's folder by default is
+// launch-film-<site>, named after the site's host, which a name of the
+// network makes up to 253 characters long: a host of 244 or more made a
+// name no disk takes, and a plan, once its parameters were taken and a
+// --params-once file gone, ended in Node's own words, "ENAMETOOLONG: name
+// too long, lstat '...'". A name a call gives, in the path of a file it
+// reads, a folder or a film it makes, and the name of an --output's
+// timeline, <name>.timeline.json beside the film, is held to that many
+// characters with it, whatever disk it is for; how many bytes that disk
+// takes is asked of it (paths.test.js).
+test("a name in a path a call gives, the film's folder by default, launch-film-<site>, and the timeline's beside an --output are held to 255 characters, which no disk takes more of in one name, before any work with a --params-once file left as it was, and one of 255 characters is taken however many bytes it is", () => {
   const { cut } = require(PARAMS);
   // A host of 247 characters, a name the network takes, its folder's name
-  // 259 bytes; and one of 243, its folder's name 255 bytes, taken.
+  // 259 characters; and one of 243, its folder's name 255, taken.
   const host = `${["a", "b", "c", "d"].map((c) => c.repeat(60)).join(".")}.com`;
   const at = `${["a", "b", "c"].map((c) => c.repeat(60)).join(".")}.${"d".repeat(56)}.com`;
   assert.deepEqual([host.length, at.length], [247, 243]);
-  const said = `The film's folder by default, ${cut(`launch-film-${host}`)}, would have a name of 259 bytes, longer than the 255 a disk takes in one name: give a folder with --out`;
+  const said = `The film's folder by default, ${cut(`launch-film-${host}`)}, would have a name of 259 characters, longer than the 255 a disk takes in one name: give a folder with --out`;
   for (const object of [{ url: host }, { command: "plan", url: host }, { command: "stills", source: host }]) assert.throws(() => build(readObject(object)), { message: said }, object.command);
   assert.throws(() => build(readArgv(["plan", host])), { message: said });
   assert.doesNotThrow(() => build(readObject({ command: "plan", url: host, out: "film" })));
   for (const object of [{ url: at }, { command: "plan", url: at }, { command: "stills", source: `https://${at}/pricing` }]) assert.doesNotThrow(() => build(readObject(object)), object.command);
-  assert.throws(() => build(readObject({ url: `${at.slice(0, -4)}d.com` })), { message: /would have a name of 256 bytes/ });
+  assert.throws(() => build(readObject({ url: `${at.slice(0, -4)}d.com` })), { message: /would have a name of 256 characters/ });
   // A plan given a kit and the page's words, which runs offline and
   // starts no program, so far as its folder.
   const job = write("long-host.json", { command: "plan", url: `http://${host}/`, brand: fixture, words });
@@ -588,31 +533,90 @@ test("the film's folder by default, launch-film-<site>, and a folder or a film t
   assert.equal(r.stderr, `launch-film: ${said}, and ${asNamed(job)} was left as it was\n`);
   assert.deepEqual(fs.readFileSync(job), before);
   fs.rmSync(job);
-  // --out and --output, by the bytes of a name: 256 bytes of letters of one
-  // byte, of two, as é, and of three, as €, each refused; 255 taken.
-  const wide = `${"é".repeat(127)}x`;
-  assert.equal(Buffer.byteLength(wide), 255);
-  for (const [key, object, bytes] of [["out", { command: "plan", url: "acme.com", out: "x".repeat(256) }, 256], ["out", { command: "check", film: "f.mp4", out: `checks/${"é".repeat(128)}` }, 256],
-    ["out", { command: "frames", film: "f.mp4", out: `${"é".repeat(200)}/frames` }, 400], ["output", { command: "render", film: "f.json", output: `${"€".repeat(84)}.mp4` }, 256]]) {
-    assert.throws(() => build(readObject(object)), { message: `--${key} holds a name of ${bytes} bytes, longer than the 255 a disk takes in one name: ${cut(object[key])}` }, JSON.stringify(object).slice(0, 60));
+  // Each path a call gives, by the characters of a name in it, counted as
+  // NTFS counts them: an é is one, of two bytes, and an emoji two, of four.
+  // 255 are taken, up to 510 bytes, and 256 refused.
+  const letters = (count, letter) => `${letter.repeat(Math.floor(count / letter.length))}${"x".repeat(count % letter.length)}`;
+  const flagsOf = ({ command, url, film, source, ...options }) => [...(command ? [command] : []), url || film || source, ...Object.entries(options).flatMap(([name, value]) => [`--${name}`, value])];
+  for (const letter of ["n", "é", "\u{1f3ac}"]) {
+    for (const [what, call, ending] of [
+      ["--out", (value) => ({ command: "plan", url: "acme.com", out: value })],
+      ["--out", (value) => ({ command: "check", film: "f.mp4", out: `checks/${value}/again` })],
+      ["--out", (value) => ({ command: "frames", film: "f.mp4", out: `/checks/${value}` })],
+      ["The film", (value) => ({ command: "check", film: value }), ".mp4"],
+      ["The film", (value) => ({ command: "frames", film: `films/${value}` }), ".mp4"],
+      ["The film.json", (value) => ({ command: "render", film: `${value}/film.json` })],
+      ["The film.json", (value) => ({ command: "stills", source: `/films/${value}` }), ".json"],
+      ["--brand", (value) => ({ url: "acme.com", brand: value })],
+      ["--words", (value) => ({ url: "acme.com", words: value })],
+      ["--cues", (value) => ({ command: "check", film: "f.mp4", cues: value })],
+      ["--easybrandkit", (value) => ({ url: "acme.com", easybrandkit: `./${value}` })],
+    ]) {
+      const value = (count) => `${letters(count - (ending || "").length, letter)}${ending || ""}`;
+      assert.equal(value(256).length, 256);
+      for (const read of [readObject, (object) => readArgv(flagsOf(object))]) {
+        assert.doesNotThrow(() => build(read(call(value(255)))), `${what} ${letter}`);
+        const past = call(value(256));
+        const given = Object.values(past).find((one) => one.includes(value(256)));
+        assert.throws(() => build(read(past)), { message: `${what} holds a name of 256 characters, longer than the 255 a disk takes in one name: ${cut(given)}` }, `${what} ${letter}`);
+      }
+    }
+    // The film's timeline beside it, film.timeline.json for film.mp4 and
+    // film.mov.timeline.json for film.mov.
+    for (const [ending, most] of [[".mp4", 245], [".MP4", 245], [".mov", 241], [".mkv", 241]]) {
+      for (const folder of ["", "films/", "/films/"]) {
+        const taken = `${folder}${letters(most - 4, letter)}${ending}`;
+        const past = `${folder}${letters(most - 3, letter)}${ending}`;
+        const timeline = `${letters(most - 3, letter)}${ending === ".mov" || ending === ".mkv" ? ending : ""}.timeline.json`;
+        assert.equal(timeline.length, 256);
+        const told = `--output's name takes ${most + 1} characters, and the film's timeline beside it, ${cut(timeline)}, would take 256, more than the 255 a disk takes in one name: give the film a name of at most ${most} characters`;
+        assert.doesNotThrow(() => build(readObject({ command: "render", film: "f.json", output: taken })), taken);
+        assert.doesNotThrow(() => build(readArgv(["render", "f.json", "--output", taken])), taken);
+        assert.throws(() => build(readObject({ command: "render", film: "f.json", output: past })), { message: told }, past);
+        assert.throws(() => build(readArgv(["render", "f.json", "--output", past])), { message: told }, past);
+      }
+    }
   }
-  for (const object of [{ command: "plan", url: "acme.com", out: "x".repeat(255) }, { command: "check", film: "f.mp4", out: `checks/${wide}` }, { command: "render", film: "f.json", output: `${"€".repeat(83)}x.mp4` }]) {
-    assert.doesNotThrow(() => build(readObject(object)), JSON.stringify(object).slice(0, 60));
+  // Through --params-once, its file left.
+  for (const [object, told] of [
+    [{ command: "render", film: path.join(dir, "no-film.json"), output: `${"é".repeat(242)}.mp4` }, `--output's name takes 246 characters, and the film's timeline beside it, ${"é".repeat(100)}..., would take 256, more than the 255 a disk takes in one name: give the film a name of at most 245 characters`],
+    [{ command: "check", film: path.join(dir, "no.mp4"), out: "\u{1f3ac}".repeat(128) }, `--out holds a name of 256 characters, longer than the 255 a disk takes in one name: ${cut("\u{1f3ac}".repeat(128))}`],
+  ]) {
+    const file = write("long-name.json", object);
+    const kept = fs.readFileSync(file);
+    const refused = kit(["--params-once", file]);
+    assert.equal(refused.stderr, `launch-film: ${told}, and ${asNamed(file)} was left as it was\n`);
+    assert.equal(refused.status, 1);
+    assert.deepEqual(fs.readFileSync(file), kept);
+    fs.rmSync(file);
   }
-  // A whole path past the 4095 bytes Linux takes in a folder, from a folder
-  // deep enough and an --out of names it takes, given a kit so no brand/ is
-  // handed on: told of in launch-film's words, not Node's.
-  if (process.platform !== "linux") return t.diagnostic("the bound of a path is Linux's");
-  const deepest = path.join(dir, ...Array.from({ length: 16 }, (_, i) => `${i}${"p".repeat(239)}`));
-  fs.mkdirSync(deepest, { recursive: true });
-  try {
-    const out = path.join(...Array.from({ length: 2 }, (_, i) => `o${i}${"q".repeat(200)}`));
-    const p = spawnSync(process.execPath, [CLI, "--params", "-"], { cwd: deepest, encoding: "utf8", timeout: 120_000, input: JSON.stringify({ command: "plan", url: "acme-notes.example", brand: fixture, words, out }) });
-    assert.equal(p.status, 1, p.stderr);
-    assert.match(p.stderr.split("\n")[0], /^launch-film: cannot make \/\S+: name too long \(ENAMETOOLONG\)$/);
-  } finally {
-    fs.rmSync(path.join(dir, `0${"p".repeat(239)}`), { recursive: true, force: true });
+  // The names of the folder a run starts in are not the call's, however
+  // many bytes they take: 99 letters of Japanese are one name on NTFS.
+  const project = `/mnt/films/${"日".repeat(99)}/${"本".repeat(86)}`;
+  for (const object of [{ url: "acme.com" }, { command: "check", film: "f.mp4", out: "check" }, { command: "render", film: "film.json", output: "film.mp4" }, { command: "stills", source: "film.json" }]) {
+    assert.doesNotThrow(() => build(readObject(object), () => project), JSON.stringify(object));
   }
+});
+
+// A web address given where launch-film reads a file is told to be one: it
+// was "is not a file" or "no such file", and its parts can take more than
+// any name, as a signed address's do.
+test("a web address given for a film, a film.json, a kit, words, cues or easybrandkit is refused as an address before any work, however long its parts are, with a --params-once file left as it was", () => {
+  const { cut } = require(PARAMS);
+  for (const address of ["https://acme.com/film.mp4", `HTTPS://acme.com/film.mp4?signature=${"a".repeat(300)}`, `http://acme.com/${"b".repeat(400)}/film.json`]) {
+    for (const [what, object] of [
+      ["The film", { command: "check", film: address }], ["The film", { command: "frames", film: address }], ["The film.json", { command: "render", film: address }],
+      ["--brand", { url: "acme.com", brand: address }], ["--words", { command: "plan", url: "acme.com", words: address }], ["--cues", { command: "check", film: "f.mp4", cues: address }], ["--easybrandkit", { url: "acme.com", easybrandkit: address }],
+    ]) {
+      const said = `${what} ${cut(address)} is a web address, and launch-film reads a file there: save it to a file and give the file's path`;
+      assert.throws(() => build(readObject(object)), { message: said });
+    }
+  }
+  const job = write("address.json", { command: "check", film: "https://acme.com/film.mp4" });
+  const r = kit(["--params-once", job]);
+  assert.equal(r.stderr, `launch-film: The film https://acme.com/film.mp4 is a web address, and launch-film reads a file there: save it to a file and give the file's path, and ${asNamed(job)} was left as it was\n`);
+  assert.ok(fs.existsSync(job));
+  fs.rmSync(job);
 });
 
 // The texts of 60 MB are made one at a time, and the lists of commas by
@@ -769,12 +773,12 @@ test("the hostile set of I8 in every member: none is taken for an option or a co
   fs.rmSync(path.join(dir, "hostile-1"), { recursive: true, force: true });
 });
 
-test("the bin required as a module runs nothing and sets nothing in its caller's environment: it gives its readers of options and build, as makersmcp's and MakersMCP-Api's tests read them", () => {
+test("the bin required as a module runs nothing and sets nothing in its caller's environment: it gives its readers of options, build and the bounds of the paths, as makersmcp's and MakersMCP-Api's tests read them", () => {
   const env = { ...process.env };
   delete env.UV_THREADPOOL_SIZE;
   const r = spawnSync(process.execPath, ["-e", `process.argv.push("--wat"); const b = require(${JSON.stringify(CLI)}); console.log(Object.keys(b).join(" "), process.env.UV_THREADPOOL_SIZE === undefined);`], { cwd: dir, encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, "readArgv readObject build normaliseUrl HELP true\n");
+  assert.equal(r.stdout, "readArgv readObject build normaliseUrl HELP PATH_MOST NAME_MOST FILM_ROOM SCAN_ROOM STILLS_ROOM true\n");
   assert.equal(r.stderr, "");
 });
 

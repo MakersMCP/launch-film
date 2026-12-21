@@ -206,6 +206,7 @@ function namedEasybrandkit(given = "", { look = true } = {}) {
     file = fs.realpathSync.native(named);
     stat = fs.statSync(file);
   } catch (err) {
+    if (err.code === "ENAMETOOLONG") return refuse("is a path, or holds a name, longer than the system takes");
     if (err.code !== "ENOENT" && err.code !== "ENOTDIR") return refuse(`cannot be looked at (${err.code})`);
     return refuse(`names no file${line}`);
   }

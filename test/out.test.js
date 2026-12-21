@@ -64,6 +64,26 @@ test("a run that ends well replaces its files and keeps the others", async () =>
   });
 });
 
+// A look at a whole path ends at its first folder that is not there, so a
+// name past it that the disk takes in none was found only as the run made
+// it. Each name is looked for in the nearest folder that is there, a
+// link's the one it leads to, and nothing is made.
+test("the name in a path that its disk takes in none is found past folders that are not there, through a link, and of a file that is there, and none is found where the disk takes each", { skip: process.platform !== "linux" && "the bound of a name is the disk's" }, (t) => {
+  const dir = tmp();
+  const long = "é".repeat(128);
+  try {
+    fs.lstatSync(path.join(dir, long));
+    return t.skip("the disk of the temp folder takes a name of 256 bytes");
+  } catch (err) {
+    if (err.code !== "ENAMETOOLONG") return t.skip("the disk of the temp folder takes a name of 256 bytes");
+  }
+  write(dir, { "there/film.mp4": "film" });
+  fs.symlinkSync(path.join(dir, "there"), path.join(dir, "link"));
+  for (const at of [long, `there/${long}`, `there/no/such/${long}/film.mp4`, `link/${long}`, `there/film.mp4/${long}`]) assert.equal(out.refusedName(path.join(dir, at)), long, at);
+  for (const at of ["there/film.mp4", "there", "no/such/folder/film.mp4", `no/${"é".repeat(127)}x/film.mp4`, "link/film.mp4"]) assert.equal(out.refusedName(path.join(dir, at)), null, at);
+  assert.deepEqual(snap(dir), { "link": `link to ${path.join(dir, "there")}`, "there/": "folder", "there/film.mp4": "film" });
+});
+
 // A run's last line said its folder was as it was, or was not made, before
 // its part folder was removed and whatever came of that: a check into a
 // folder of 4050 bytes left its part folder there and said so all the same.

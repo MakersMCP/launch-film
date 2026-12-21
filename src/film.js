@@ -753,4 +753,4 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
   }
 }
 
-module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };
+module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, timelineOf, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };

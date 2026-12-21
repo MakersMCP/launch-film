@@ -17,12 +17,13 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, PART_NAME_MOST } = require("../src/out");
+const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, refusedName, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine } = require("../src/confine");
 const { toJson } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
+const { isBare } = require("../src/program");
 
 const HELP = `launch-film: a 20-40 second launch film made from a product's own site.
 
@@ -190,30 +191,81 @@ const MEMBERS = new Map([["command", "command"], ...Object.keys(READS).map((name
 // path is longer than PATH_MOST bytes, the address launch-film reads is
 // ADDRESS_MOST at most, as a plan keeps a page's address (src/plan.js),
 // both as given and as launch-film hands it to easybrandkit, which holds
-// the address it is handed and the folder it writes in to the same bounds
-// (build), and a word to look for icons by WORD_MOST characters, longer
-// than any icon's name; a list of targets or stretches is LIST_MOST bytes
-// at most, and cuts given as seconds no more than a file of them holds
-// (src/frames.js).
-const PATH_MOST = 4096;
-// The most a disk takes in one name of a path: 255 bytes on ext4, the disks
-// of Linux and APFS, which count the bytes of a name, where NTFS and HFS+
-// count 255 characters of UTF-16. A folder or a film whose path holds a
-// longer name is refused before any work (build), as is the film's folder
-// by default, launch-film-<site>, which a site's name of 244 characters or
-// more, as a name of the network may have up to 253, makes too long: the run
-// went on once the parameters were taken, and ended in Node's own words,
-// "ENAMETOOLONG: name too long, lstat '...'", its --params-once file gone;
-// and a name of 200 letters of two bytes each, 404 bytes, failed so once a
-// whole render had run.
+// the address it is handed to the same bound (build), and a word to look
+// for icons by WORD_MOST characters, longer than any icon's name; a list of
+// targets or stretches is LIST_MOST bytes at most, and cuts given as
+// seconds no more than a file of them holds (src/frames.js).
+//
+// PATH_MOST is the longest path the system takes, PATH_MAX counting the NUL
+// that ends one: 4095 bytes on Linux, and 1023 on macOS, whose PATH_MAX is
+// 1024. A path a command reads, as a film, a film.json, a kit, its words or
+// cues, is held to it as given and as a whole path, as the run reads it
+// from the folder it started in. 0.4.0's first bound, 4096, took a path of
+// 4096 bytes, which --cues and --words then failed in Node's raw words, a
+// film as "is not a file" and a kit as "no brand.json at", once a
+// --params-once file was gone.
+const PATH_MOST = process.platform === "darwin" ? 1023 : 4095;
+// The most any disk takes in one name of a path: 255 characters of UTF-16
+// on NTFS, where ext4 takes 255 bytes. A name a call gives, or that
+// launch-film makes from one, as the film's folder by default,
+// launch-film-<site>, or a film's timeline (src/film.js timelineOf), is
+// refused past that many characters before any work (build), whatever disk
+// it is for: a site's name of 244 characters or more, as a name of the
+// network may have up to 253, made a folder no disk takes, and the run went
+// on once the parameters were taken and ended in Node's own words,
+// "ENAMETOOLONG: name too long, lstat '...'", its --params-once file gone.
+// How many bytes its own disk takes is that disk's to say, and asked before
+// any work too (asked). The names of the folder a run starts in are
+// neither's: they are there, and one of 99 Japanese letters on NTFS takes
+// 297 bytes.
 const NAME_MOST = 255;
-// The first name in `file`'s whole path longer than a disk takes, or null.
-const tooLong = (file) => path.resolve(file).split(path.sep).find((name) => Buffer.byteLength(name) > NAME_MOST) || null;
-// The longest path Linux takes, PATH_MAX counting the NUL that ends one:
-// brand/ in the run's part folder, which easybrandkit is handed, is held to
-// it, as easybrandkit holds the folder it is given (build). A folder of 4096
-// bytes was taken by both kits and failed in easybrandkit's raw words.
-const FOLDER_MOST = 4095;
+// Whether a path is whole as it is given, so that path.resolve asks for no
+// folder to make it whole: on Windows it reads one from the root of a drive
+// left unnamed from the drive of the folder the process runs in.
+const isWhole = (value) => path.isAbsolute(value) && (process.platform !== "win32" || path.parse(value).root.length > 1);
+// A whole folder to name the film's folder in where the one a run starts in
+// is not known, as its name alone is judged then.
+const ROOT = process.platform === "win32" ? "C:\\" : "/";
+// The room a run takes in the folder it writes its files to: the most bytes
+// a path it makes there is longer than that folder's own whole path,
+// counted from the names the code gives them, a process's number at the
+// most digits it holds (src/out.js PID_MOST) and a count at 6. Each folder a
+// command writes to is held to PATH_MOST less its room (build), so that no
+// path of a run's passes PATH_MOST: an out folder of 4050 bytes was taken,
+// and check and frames then failed in it in Node's raw words, as ffmpeg,
+// started in the part folder, had written a file there whose whole path no
+// program can open or remove, so the part folder stayed behind.
+//
+// Every run: the "/" and its part folder, which it makes in the folder when
+// that is there (src/out.js).
+const PART_ROOM = 1 + PART_NAME_MOST;
+// check and frames: the notes of ffmpeg's filters, .scan-video-<pid>.txt and
+// .scan-audio-<pid>.txt, and check's frame of a cut, .cut-<pid>-<n>.jpg
+// (src/check.js, src/frames.js), longer than an earlier file moved aside,
+// as .old/check.json or .old/clip-12-a.jpg.
+const SCAN_ROOM = PART_ROOM + 1 + Math.max(".scan-video-".length + PID_MOST + ".txt".length, ".cut-".length + PID_MOST + 1 + 6 + ".jpg".length);
+// A render: its tries of the film's sound, .launch-film-sound-<n><kind>, and
+// an earlier film of the name `name` moved aside with its timeline
+// (src/film.js), whose name is the longer.
+const renderRoom = (name) => PART_ROOM + 1 + Math.max(".launch-film-sound-".length + 6 + ".mpeg".length, ".old/".length + Buffer.byteLength(timelineOf(name)));
+// The stills: a picture of the kit's that ffmpeg reads through a copy in
+// their work folder, .work/.launch-film-read-<pid>-<n>.jpeg (src/ffmpeg.js
+// forFfmpeg), longer than any still and what it is made from
+// (.work/chrome-marquee.raw.png).
+const STILLS_ROOM = PART_ROOM + "/.work/".length + ".launch-film-read-".length + PID_MOST + 1 + 6 + ".jpeg".length;
+// What easybrandkit needs in the folder it is handed, as 0.5.0 counts it
+// (its lib/run.js OUT_ROOM): its part folder there, a file of an earlier
+// kit moved aside in it under a name as long as a disk takes. It refuses a
+// folder that leaves it less, one past its OUT_MOST, 3790 bytes on Linux,
+// but only once the plan is under way and a --params-once file gone; and
+// before it held that, a brand/ of 4051 to 4095 bytes left it no room for
+// its part folder or its files there.
+const KIT_ROOM = 305;
+// A plan, the film in one go and stills of a site: an earlier kit moved
+// aside whole, .old/brand, with what easybrandkit left in it, longer than
+// the brand/ it makes in the run's part folder and than what the render,
+// the frames and the stills make in part folders of their own there.
+const FILM_ROOM = PART_ROOM + "/.old/brand".length + KIT_ROOM;
 const ADDRESS_MOST = 8192;
 const WORD_MOST = 100;
 const LIST_MOST = 65536;
@@ -228,7 +280,7 @@ const { CUTS_MOST } = require("../src/frames");
 // it starts one), where build had loaded them as a call needed them, and
 // motion.js had read its timeline as it loaded.
 const { LOOKS } = require("../src/motion");
-const { outputNamed } = require("../src/film");
+const { outputNamed, timelineOf } = require("../src/film");
 const { parseTargets, TARGETS } = require("../src/stills");
 const { parseExpect, parseSeconds, parseLufs, parseAllow } = require("../src/check");
 
@@ -237,7 +289,9 @@ const { parseExpect, parseSeconds, parseLufs, parseAllow } = require("../src/che
 // it reads, the raw values by option name in a Map, the switches and the
 // options given, in order. build() checks that record and makes the options
 // from it, so each value meets the same checks and the same words, and none
-// goes back through a reader of words. given holds the options as they are
+// goes back through a reader of words; the run gives it the folder it
+// started in, which relative paths are read from (startedIn), and a process
+// that only judges a call gives none. given holds the options as they are
 // written, bare the options that take a value and came without one, valued
 // the switches given one with =.
 const record = (from) => ({ from, command: null, positionals: [], reads: new Map(), raw: new Map(), switches: new Set(), given: [], bare: [], valued: [], help: false, version: false });
@@ -358,7 +412,7 @@ function oneTooMany(takes, rest) {
 // parameters' object after the parameters, which a reader writes to a file.
 const example = (from, line, object) => (from === "params" ? `for example ${object}` : `e.g. ${line}`);
 
-function build(r) {
+function build(r, start = null) {
   const options = { from: r.from, help: r.help, version: r.version };
   // A command line with no word but options asks for the help, as before.
   if (r.from === "argv" && !r.positionals.length && !r.given.some((k) => !k.startsWith("--"))) options.help = true;
@@ -395,19 +449,63 @@ function build(r) {
   const raw = r.raw;
   const bytes = (value) => Buffer.byteLength(String(value));
   for (const key of PATHS) if (raw.has(key) && bytes(raw.get(key)) > PATH_MOST) throw new ArgumentError(`--${key} takes a path, and was given ${bytes(raw.get(key))} bytes, longer than any file's path: ${cut(raw.get(key))}`);
-  // The folder and the film a run makes, by --out and --output, hold no name
-  // that no disk takes (NAME_MOST).
-  for (const key of ["out", "output"]) {
-    const name = raw.has(key) ? tooLong(raw.get(key)) : null;
-    if (name) throw new ArgumentError(`--${key} holds a name of ${Buffer.byteLength(name)} bytes, longer than the ${NAME_MOST} a disk takes in one name: ${cut(raw.get(key))}`);
+  // A path as the run reads it, whole, from the folder it started in
+  // (`start`, asked for a relative path alone). Judged with no such folder,
+  // as makersmcp and MakersMCP-Api judge a call, a relative path is judged
+  // by the names it holds alone, as it is given (knows), so that build
+  // reads no folder.
+  const knows = (value) => Boolean(start) || isWhole(value);
+  const at = (value) => (isWhole(value) ? path.resolve(value) : start ? path.resolve(start(), value) : path.normalize(value));
+  // No name a call gives is longer than NAME_MOST characters, nor is the
+  // one of the film's timeline beside an --output.
+  const named = (value, what) => {
+    const name = path.normalize(value).split(path.sep).find((one) => one.length > NAME_MOST);
+    if (name) throw new ArgumentError(`${what} holds a name of ${name.length} characters, longer than the ${NAME_MOST} a disk takes in one name: ${cut(value)}`);
+  };
+  for (const key of ["out", "output"]) if (raw.has(key)) named(raw.get(key), `--${key}`);
+  if (raw.has("output")) {
+    const name = path.basename(path.normalize(raw.get("output")));
+    const beside = timelineOf(name);
+    if (beside.length > NAME_MOST) throw new ArgumentError(`--output's name takes ${name.length} characters, and the film's timeline beside it, ${cut(beside)}, would take ${beside.length}, more than the ${NAME_MOST} a disk takes in one name: give the film a name of at most ${NAME_MOST - beside.length + name.length} characters`);
   }
+  // A file a command reads, called `what`, is held to PATH_MOST as a whole
+  // path, and the folder one writes to to that less the room the paths it
+  // makes there take (PART_ROOM and what follows it). A web address given
+  // for a file is refused as that, whatever its parts take, as a signed one
+  // has a part longer than any name.
+  const readable = (value, what, give) => {
+    if (/^https?:\/\//i.test(value)) throw new ArgumentError(`${what} ${cut(value)} is a web address, and launch-film reads a file there: save it to a file and give the file's path`);
+    named(value, what);
+    if (knows(value) && bytes(at(value)) > PATH_MOST) throw new ArgumentError(`${what} ${cut(value)} is ${bytes(at(value))} bytes as a whole path, longer than the ${PATH_MOST} a path may have: give ${give} whose whole path takes at most ${PATH_MOST} bytes`);
+  };
+  const writable = (folder, room, what, who, give) => {
+    if (knows(folder) && bytes(at(folder)) + room > PATH_MOST) throw new ArgumentError(`${what} is ${bytes(at(folder))} bytes as a whole path, and ${who} makes paths up to ${room} bytes longer in it, past the ${PATH_MOST} a path may have: ${give} whose whole path takes at most ${PATH_MOST - room} bytes`);
+  };
   const reads = rest[0];
   if (reads !== undefined) {
     const address = command === "make" || command === "plan" || (command === "stills" && takes === "stills");
     if (address && bytes(reads) > ADDRESS_MOST) throw new ArgumentError(`The address given is ${bytes(reads)} bytes, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(reads)}`);
-    if (!address && command !== "icons" && bytes(reads) > PATH_MOST) throw new ArgumentError(`The ${takes === "stills <film.json>" || command === "render" ? "film.json" : "film"} given is ${bytes(reads)} bytes, longer than any file's path: ${cut(reads)}`);
+    const what = takes === "stills <film.json>" || command === "render" ? "film.json" : "film";
+    if (!address && command !== "icons" && bytes(reads) > PATH_MOST) throw new ArgumentError(`The ${what} given is ${bytes(reads)} bytes, longer than any file's path: ${cut(reads)}`);
+    if (!address && command !== "icons") readable(reads, `The ${what}`, "one");
     if (command === "icons" && reads.length > WORD_MOST) throw new ArgumentError(`launch-film icons takes a word of at most ${WORD_MOST} characters, longer than any icon's name, and was given ${reads.length}: ${cut(reads)}`);
   }
+  for (const [key, give] of [["brand", "a kit"], ["words", "a file"], ["cues", "a file"], ["easybrandkit", "one"]]) {
+    // A name alone given with --easybrandkit is looked for on PATH.
+    if (raw.has(key) && !(key === "easybrandkit" && isBare(raw.get(key)))) readable(raw.get(key), `--${key}`, give);
+  }
+  // The folder a command that reads a film or a film.json writes to: the one
+  // given, or the one it makes beside what it reads.
+  const beside = (name) => path.join(path.dirname(at(reads)), name);
+  if ((command === "check" || command === "frames") && raw.has("out")) writable(raw.get("out"), SCAN_ROOM, `--out ${cut(raw.get("out"))}`, command, "give a folder");
+  else if ((command === "check" || command === "frames") && knows(reads)) writable(beside(command), SCAN_ROOM, `The folder by default, ${cut(beside(command))},`, command, "give a folder with --out,");
+  if (command === "render" && raw.has("output") && knows(raw.get("output"))) {
+    const film = at(raw.get("output"));
+    writable(path.dirname(film), renderRoom(path.basename(film)), `The folder of --output ${cut(raw.get("output"))}`, "a render", "give a file in a folder");
+  } else if (command === "render" && !raw.has("output") && knows(reads)) {
+    writable(beside("."), renderRoom("film.mp4"), `The film's folder, ${cut(beside("."))},`, "a render", "give --output a file in a folder");
+  }
+  if (takes === "stills <film.json>" && knows(reads)) writable(beside("stills"), STILLS_ROOM, `The stills' folder, ${cut(beside("stills"))},`, "a run of stills", "move the film's folder, for a stills/ in it");
   const length = (value) => (Array.isArray(value) ? value.reduce((sum, item) => sum + bytes(item) + 1, 0) : bytes(value));
   for (const key of LISTS) if (raw.has(key) && length(raw.get(key)) > LIST_MOST) throw new ArgumentError(`--${key} is ${Math.ceil(length(raw.get(key)) / 1024)} KB, more than the ${LIST_MOST / 1024} KB it may hold`);
   if (raw.has("cuts") && length(raw.get("cuts")) > CUTS_MOST) throw new ArgumentError(`--cuts is ${Math.ceil(length(raw.get("cuts")) / 1024)} KB, more than the ${CUTS_MOST / 1024} KB a file of cuts may hold`);
@@ -434,7 +532,7 @@ function build(r) {
   // launch-film's own, one with no extension, or one of a kind that is no
   // one file of a film, as a playlist (.m3u8) is not.
   if (flags.output !== undefined) {
-    const unnamed = outputNamed(path.resolve(flags.output));
+    const unnamed = outputNamed(at(flags.output));
     if (unnamed) throw new ArgumentError(unnamed);
   }
   // A list's items each one target or stretch, as a comma text gives them.
@@ -475,33 +573,21 @@ function build(r) {
     if (bytes(address) > ADDRESS_MOST) {
       throw new ArgumentError(`The address given is ${bytes(rest[0])} bytes, and ${bytes(address)} written in full as a web address, with its scheme and percent-encoding, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(rest[0])}`);
     }
-    // A plan given no kit has easybrandkit make one in brand/ in the run's
-    // part folder (makePlan), which is made in the film's folder when that
-    // folder is there and beside it when it is not (src/out.js begin), and
-    // easybrandkit 0.5.0 holds the folder it is handed to 4096 bytes and
-    // refuses a longer one with exit 2: an --out within the bound as given,
-    // or a film's folder in a folder deep enough, left no room for it, and
-    // easybrandkit refused the plan once it was under way. It is held to
-    // FOLDER_MOST, the 4095 bytes Linux takes in a path, to which
-    // easybrandkit's own bound goes as well (the lead's decision). The
-    // film's folder is a whole path here, from the folder the run started
-    // in, and the part folder's name is counted at the longest it can be
-    // whatever the process's number (src/out.js PART_NAME_MOST), so the
-    // longest that folder can be, in the film's folder, is known before
-    // any folder is looked at, the same in any process that judges the
-    // call, and is held to the bound.
     // The film's folder by default, launch-film-<site>, is named after the
     // site's host, whose name can be longer than a disk takes (NAME_MOST).
-    if (flags.out === undefined) {
-      const name = path.basename(folderFor(address, flags));
-      if (bytes(name) > NAME_MOST) throw new ArgumentError(`The film's folder by default, ${cut(name)}, would have a name of ${bytes(name)} bytes, longer than the ${NAME_MOST} a disk takes in one name: give a folder with --out`);
+    const folder = flags.out === undefined ? folderFor(address, { start: start ? start() : ROOT }) : flags.out;
+    if (flags.out === undefined && path.basename(folder).length > NAME_MOST) {
+      throw new ArgumentError(`The film's folder by default, ${cut(path.basename(folder))}, would have a name of ${path.basename(folder).length} characters, longer than the ${NAME_MOST} a disk takes in one name: give a folder with --out`);
     }
-    if (!flags.brand) {
-      const folder = folderFor(address, flags);
-      const handed = path.join(folder, "p".repeat(PART_NAME_MOST), "brand");
-      if (bytes(handed) > FOLDER_MOST) {
-        throw new ArgumentError(`The film's folder ${cut(folder)} is ${bytes(folder)} bytes as a whole path, so the brand/ in the run's part folder there, which launch-film hands easybrandkit, can be ${bytes(handed)}, longer than the ${FOLDER_MOST} a path may have on Linux, as easybrandkit takes it: give a shorter --out`);
-      }
+    // The film's folder holds the paths a run makes in it within PATH_MOST,
+    // the kit's that easybrandkit makes in it among them (FILM_ROOM). The
+    // names in them are counted at the longest they can be, whatever the
+    // process's number (src/out.js PID_MOST), so the bound is known before
+    // any folder is looked at, the same in every process that judges the
+    // call.
+    if (flags.out !== undefined || start) {
+      const who = { make: "the film in one go", plan: "a plan", stills: "a run of stills" }[command];
+      writable(folder, FILM_ROOM, flags.out !== undefined ? `--out ${cut(flags.out)}` : `The film's folder by default, ${cut(folder)},`, who, flags.out !== undefined ? "give a folder" : "give a folder with --out,");
     }
   }
   return { ...options, command, takes, rest, flags };
@@ -562,6 +648,41 @@ function settled(options) {
     if (none) throw new Error(none);
   }
   return options;
+}
+
+// The names a run is given, and the ones it makes from them, asked of the
+// disk they are on or would be made on, once the parameters are taken and
+// before any work (src/out.js refusedName): ext4 takes 255 bytes in
+// one name and NTFS 255 characters, on Linux too, so NTFS takes a name of
+// 200 letters of two bytes each and ext4 does not. A render to an --output of
+// such a name on ext4 ran to its end, and then failed in Node's words.
+function asked({ takes, rest, flags }) {
+  const reads = { render: "film.json", "stills <film.json>": "film.json", frames: "film", check: "film" }[takes];
+  const paths = reads ? [[rest[0], `The ${reads} ${cut(rest[0])}`]] : [];
+  for (const key of ["brand", "words", "cues", "easybrandkit", "out", "output"]) {
+    if (flags[key] !== undefined && !(key === "easybrandkit" && isBare(flags[key]))) paths.push([flags[key], `--${key} ${cut(flags[key])}`]);
+  }
+  for (const [file, what] of paths) {
+    const name = refusedName(file);
+    if (name) throw new Error(`${what} holds a name of ${Buffer.byteLength(name)} bytes, longer than the disk it is for takes in one name: give a shorter one`);
+  }
+  if (flags.output === undefined) return;
+  const film = path.resolve(flags.output);
+  const beside = timelineOf(film);
+  if (refusedName(path.join(path.dirname(film), beside))) {
+    throw new Error(`--output's name takes ${Buffer.byteLength(path.basename(film))} bytes, and the film's timeline beside it, ${cut(beside)}, would take ${Buffer.byteLength(beside)}, more than the disk there takes in one name: give the film a shorter name`);
+  }
+}
+
+// The folder the run started in, which a relative path is read from, asked
+// where there is one to read (build). One the system cannot name, as a
+// folder removed under the run, refuses the run there, before any work.
+function startedIn() {
+  try {
+    return process.cwd();
+  } catch (err) {
+    throw new Error(`the folder launch-film runs in cannot be named (${err.code || err.message}), and a relative path is read from it: run it from a folder that is there, or give whole paths`);
+  }
 }
 
 // A run made with the parameters, as main read them: the spelling, and
@@ -663,10 +784,11 @@ function loopbackHint(raw) {
   return `: localhost and [::1] are refused before any work, so give ${at("127.0.0.1")}, or for a server that listens on ::1 alone a name under localhost, such as ${at("dev.localhost")}`;
 }
 
-// The film's folder: --out, else launch-film-<site> here.
+// The film's folder: --out, else launch-film-<site> here, or in `start`
+// where build names it for the run or for a process that judges the call.
 function folderFor(url, flags) {
   const host = new URL(url).hostname.replace(/^www\./, "");
-  return path.resolve(flags.out || `launch-film-${host.replace(/[^a-z0-9.-]/gi, "-")}`);
+  return path.resolve(flags.start || "", flags.out || `launch-film-${host.replace(/[^a-z0-9.-]/gi, "-")}`);
 }
 
 // What a plan is given, read before anything else, the programs it runs
@@ -713,6 +835,10 @@ function planArgs(flags, url, outputs) {
   if (flags.brand) {
     brandFile = path.resolve(flags.brand);
     if (isDir(brandFile)) brandFile = path.join(brandFile, "brand.json");
+    // Whether it is a folder is the disk's to say, so what its brand.json's
+    // path takes is judged here, not by build.
+    const long = Buffer.byteLength(brandFile);
+    if (long > PATH_MOST) throw new Error(`--brand ${cut(flags.brand)} is a folder whose brand.json takes ${long} bytes as a whole path, longer than the ${PATH_MOST} a path may have: give a kit's folder whose whole path takes at most ${PATH_MOST - "/brand.json".length} bytes`);
     if (!fs.existsSync(brandFile)) throw new Error(`no brand.json at ${brandFile}`);
     require("../src/brand").lookAtBrand(brandFile);
   }
@@ -891,9 +1017,9 @@ async function main() {
     // takeParams).
     ran.form = paramsForm(argv, NO_VALUES);
     if (ran.form) {
-      options = await takeParams(ran.form, (object) => settled(build(readObject(object))));
+      options = await takeParams(ran.form, (object) => settled(build(readObject(object), startedIn)));
       ran.taken = true;
-    } else options = settled(build(readArgv(argv)));
+    } else options = settled(build(readArgv(argv), startedIn));
   } catch (err) {
     // Its words say what became of a --params-once file where one was
     // there (params.js): nothing is added to them.
@@ -916,6 +1042,7 @@ async function main() {
     return;
   }
   const { command, takes, rest, flags } = options;
+  asked(options);
   // The easybrandkit given, or else the one LAUNCH_FILM_EASYBRANDKIT names,
   // is a path alone, of easybrandkit's script or program, and is looked at
   // by every command that takes --easybrandkit, whether or not it comes to
@@ -1079,15 +1206,16 @@ async function main() {
   });
 }
 
-// Run as a program; required, it gives its readers of options and the check
-// that builds them, as makersmcp's and MakersMCP-Api's tests read them. A
-// run that ended well says last what it found left by runs killed outright.
-// The process ends once main's last words are written, or 10 s after a
-// reader that takes none of them last took any (params.js endInTime).
+// Run as a program; required, it gives its readers of options, the check
+// that builds them and the bounds it holds their paths to, as makersmcp's
+// and MakersMCP-Api's tests read them. A run that ended well says last what
+// it found left by runs killed outright. The process ends once main's last
+// words are written, or 10 s after a reader that takes none of them last
+// took any (params.js endInTime).
 if (require.main === module) {
   main().then(() => {
     for (const note of noticed()) say(`note: ${oneLine(note)}\n`);
   }, failed).finally(() => endInTime());
 }
 
-module.exports = { readArgv, readObject, build, normaliseUrl, HELP };
+module.exports = { readArgv, readObject, build, normaliseUrl, HELP, PATH_MOST, NAME_MOST, FILM_ROOM, SCAN_ROOM, STILLS_ROOM };

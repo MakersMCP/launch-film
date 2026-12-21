@@ -100,6 +100,24 @@ const isDir = (at) => {
     return false;
   }
 };
+// The first name in the path `file` that the disk it is on, or would be
+// made on, takes in no name, or null. Each name past the nearest folder
+// that is there is looked for in that folder, as a look at the whole path
+// ends at the first folder that is not there, and none past it is looked
+// at. Nothing is made to ask.
+function refusedName(file) {
+  const names = [];
+  let at = path.resolve(file);
+  for (; !isDir(at) && path.dirname(at) !== at; at = path.dirname(at)) names.unshift(path.basename(at));
+  for (const name of names) {
+    try {
+      fs.lstatSync(path.join(at, name));
+    } catch (err) {
+      if (err.code === "ENAMETOOLONG") return name;
+    }
+  }
+  return null;
+}
 // Whether `at` is `folder` or in it. A name in it that begins with two dots,
 // as ..notes.txt, is in it: only .. itself climbs out.
 const inside = (at, folder) => {
@@ -108,16 +126,16 @@ const inside = (at, folder) => {
 };
 // A part folder's name: the process's number, and 8 hex digits of chance.
 const partName = () => `.launch-film-part-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
-// The longest a part folder's name can be, whatever the process's number:
-// a process's number holds at most 7 digits on Linux, whose numbers stop
-// below 4194304 (PID_MAX_LIMIT), and at most 10 on any other system, where
-// it is a number of 32 bits. build counts a part folder at that length as
-// it bounds the folder easybrandkit is handed in it (bin/launch-film.js),
-// so a call is judged the same in every process: by the run itself, and
-// by makersmcp and MakersMCP-Api, which judge it in their own, where
-// 3384922's count by the judging process's own number could take a
-// folder the run's longer number then pushed past the bound.
-const PART_NAME_MOST = ".launch-film-part-".length + (process.platform === "linux" ? 7 : 10) + 1 + 8;
+// The most digits a process's number holds: 7 on Linux, whose numbers stop
+// below 4194304 (PID_MAX_LIMIT), and 10 on any other system, where it is a
+// number of 32 bits. The longest a part folder's name can be, and a work
+// file's that holds a process's number, is counted with it (PART_NAME_MOST,
+// bin/launch-film.js), so a call is judged the same in every process: by
+// the run itself, and by makersmcp and MakersMCP-Api, which judge it in
+// their own, where 3384922's count by the judging process's own number
+// could take a folder the run's longer number then pushed past the bound.
+const PID_MOST = process.platform === "linux" ? 7 : 10;
+const PART_NAME_MOST = ".launch-film-part-".length + PID_MOST + 1 + 8;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const uid = () => (typeof process.getuid === "function" ? process.getuid() : null);
@@ -1389,5 +1407,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain,
-  socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, STALE, LOCK, SOCKET_ROOM };
+module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, refusedName,
+  socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };
