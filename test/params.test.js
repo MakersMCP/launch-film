@@ -543,6 +543,9 @@ test("a name in a path a call gives, the film's folder by default, launch-film-<
       ["--out", (value) => ({ command: "plan", url: "acme.com", out: value })],
       ["--out", (value) => ({ command: "check", film: "f.mp4", out: `checks/${value}/again` })],
       ["--out", (value) => ({ command: "frames", film: "f.mp4", out: `/checks/${value}` })],
+      // A folder named like an address is a folder: only a file that is read
+      // is told to be one (below).
+      ["--out", (value) => ({ command: "check", film: "f.mp4", out: `https://x/${value}` })],
       ["The film", (value) => ({ command: "check", film: value }), ".mp4"],
       ["The film", (value) => ({ command: "frames", film: `films/${value}` }), ".mp4"],
       ["The film.json", (value) => ({ command: "render", film: `${value}/film.json` })],

@@ -213,6 +213,7 @@ for (const name of ["lstatSync", "statSync"]) {
       [{ command: "plan", url: "acme.com", easybrandkit: `${base}/${long}/easybrandkit.js` }, "--easybrandkit", 256, null],
       [{ command: "check", film: "/no.mp4", out: `${base}/no-folder/${long}/again` }, "--out", 256, /\/no\.mp4 is not a file/],
       [{ command: "plan", url: "acme.com", words: "/no-words.json", out: `films/${long}` }, "--out", 256, /\/no-words\.json: no such file/],
+      [{ command: "check", film: "/no.mp4", out: `https://x/${long}` }, "--out", 256, /\/no\.mp4 is not a file/],
       [{ command: "render", film: "/no.json", output: `no-folder/${long}.mp4` }, "--output", 260, /film\.json has problems/],
     ]) {
       const given = Object.values(params).find((value) => value.includes(long));
