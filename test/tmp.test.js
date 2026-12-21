@@ -10,6 +10,9 @@ const { tmp, longFolder, shortTmp } = require("./tmp");
 
 const needsProc = process.platform !== "linux" && "/proc tells which processes the tests started";
 const HELPER = 'const helper = spawn(process.execPath, ["-e", WAITS], { stdio: "ignore" }); helper.unref(); made.helper = helper.pid;';
+// Each look at the machine's processes takes 300 ms, as it did on one with
+// many busy ones.
+const SLOW = 'const real = fs.readdirSync; fs.readdirSync = (dir, ...rest) => { if (dir === "/proc") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); return real(dir, ...rest); };';
 const LOCKED = 'made.locked = path.join(tmp(), "locked"); fs.mkdirSync(made.locked); fs.writeFileSync(path.join(made.locked, "file"), ""); fs.chmodSync(made.locked, 0o500);';
 
 // Runs a test file with one test, which makes a short folder and does what
@@ -52,8 +55,8 @@ test("a test file that leaves nothing passes, and its folders go", { skip: proce
   assert.ok(!fs.existsSync(made.short), "the short folder is gone");
 });
 
-test("a test that leaves a helper fails its file, the helper is ended, and the file's folders go all the same", { skip: needsProc }, async (t) => {
-  const { status, said, temp, made } = runFile(t, HELPER);
+test("a test that leaves a helper fails its file, the helper is ended, and the file's folders go all the same, also where each look at the processes takes long", { skip: needsProc }, async (t) => {
+  const { status, said, temp, made } = runFile(t, `${HELPER} ${SLOW}`);
   assert.equal(status, 1, said);
   assert.match(said, new RegExp(`these tests left processes running:\\s+${made.helper} `));
   const running = () => {

@@ -195,12 +195,14 @@ function shortTmp() {
 
 // One hook, as Node runs no further after hook once one has failed. The
 // processes come first, as a helper left running could write in the folders.
-// A helper killed as its test ended takes a moment to be gone. What is still
-// running then is killed, and fails the file: a test left it behind. That is
-// said last, so that the folders go all the same, each whatever becomes of
-// the others.
+// A helper killed as its test ended takes a moment to be gone: it has 5 s by
+// the clock. A wait of 250 looks at /proc took more than a minute on a machine
+// with many busy processes, the time a helper ends by itself in (WAITS), and
+// the file that left it passed. What is still running then is killed, and
+// fails the file: a test left it behind. That is said last, so that the
+// folders go all the same, each whatever becomes of the others.
 after(async () => {
-  for (let i = 0; i < 250 && stillRunning().length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  for (const began = Date.now(); stillRunning().length && Date.now() - began < 5000; ) await new Promise((resolve) => setTimeout(resolve, 20));
   const left = stillRunning().map((pid) => {
     let cmd = "";
     try {
