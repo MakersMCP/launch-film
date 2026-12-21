@@ -8,7 +8,7 @@ const { spawnSync } = require("child_process");
 const { easybrandkitCommands, namedEasybrandkit, runEasybrandkit } = require("../src/brand");
 const { EASYBRANDKIT } = require("../src/pins");
 
-const { tmp, tooLongForChrome, shortTmp, noChromeHere, sh, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, shortTmp, noChromeHere, sh, EASYBRANDKIT_START } = require("./tmp");
 
 // The releases launch-film runs through npx, from npm and from GitHub.
 const NPM_SPEC = `easybrandkit@${EASYBRANDKIT.release}`;
@@ -464,15 +464,12 @@ test("npm itself, as launch-film runs it, takes neither easybrandkit nor node fr
   fs.symlinkSync(require("../src/program").findProgram("sh"), path.join(tools, "sh"));
   // npm given the package alone looks for a program named after it in the
   // node_modules/.bin of its project and of every folder above, and the
-  // project is in the temp folder: the run gets the box as its temp folder
-  // where the socket of a Chrome started there fits (out.js socketFits).
+  // project is in the temp folder: the run gets the box as its temp folder.
   fs.mkdirSync(path.join(box, "node_modules", ".bin"), { recursive: true });
   fs.writeFileSync(path.join(box, "node_modules", ".bin", NPM_SPEC), `#!/bin/sh\necho "planted-bin $LABEL" >> ${JSON.stringify(ran)}\n`, { mode: 0o755 });
-  const inBox = require("../src/out").socketFits(box);
-  if (!inBox) t.diagnostic(`the run's temp folder is not in ${box}, too long for the socket of a Chrome there`);
   const settings = {
     PATH: `${wrapper}${path.delimiter}${tools}`,
-    ...(inBox ? { TMPDIR: box } : {}),
+    TMPDIR: box,
     npm_config_registry: registry.url,
     npm_config_cache: path.join(box, "cache"),
     npm_config_userconfig: userConfig,
@@ -917,7 +914,7 @@ fs.writeFileSync(out + "/brand.json", "{}");`);
   assert.deepEqual(fs.readdirSync(temp), [], "nothing is left in the temp folder");
 });
 
-test("a temp folder too long for Chrome's socket is not given", { skip: process.platform !== "linux" && "the temp folder is left as it is elsewhere" }, () => {
+test("a temp folder of the run's too long for Chrome's socket is not given as one of its own", { skip: process.platform !== "linux" && "the temp folder is left as it is elsewhere" }, () => {
   const { tempEnv } = require("../src/out");
   const room = 107 - "/com.google.Chrome.XXXXXX/SingletonSocket".length;
   assert.equal(tempEnv("/".padEnd(room, "x")).TMPDIR, "/".padEnd(room, "x"));
@@ -999,7 +996,7 @@ fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(out + "/brand.json", "{}");
 `;
 
-test("easybrandkit, named or installed, starts with launch-film's Node in an empty folder of the run's own, with PATH's absolute folders alone, so a google-chrome or a node put in the folder the run started in, or in the temp folder, never runs", { skip: (process.platform === "win32" && "the stand-ins are shell scripts") || noChromeHere || tooLongForChrome }, async () => {
+test("easybrandkit, named or installed, starts with launch-film's Node in an empty folder of the run's own, with PATH's absolute folders alone, so a google-chrome or a node put in the folder the run started in, or in the temp folder, never runs", { skip: (process.platform === "win32" && "the stand-ins are shell scripts") || noChromeHere }, async () => {
   const box = fs.realpathSync.native(tmp());
   const start = path.join(box, "start");
   const ran = path.join(box, "ran.log");
@@ -1205,7 +1202,7 @@ const wait = setInterval(() => {
 // the stand-ins and no display (as its Wayland display, a path there that
 // is never made), all of which the Chrome it starts takes from it. This
 // stand-in writes down what it was given.
-test("easybrandkit gets a session bus that leads nowhere, the stand-ins first on its PATH and no display, on Linux", { skip: (process.platform !== "linux" && "the session bus and the stand-ins are Linux's") || tooLongForChrome }, async () => {
+test("easybrandkit gets a session bus that leads nowhere, the stand-ins first on its PATH and no display, on Linux", { skip: (process.platform !== "linux" && "the session bus and the stand-ins are Linux's") || noChromeHere }, async () => {
   const dir = tmp();
   // A desktop's bus, a socket that is there.
   const desktop = path.join(dir, "desktop-bus");

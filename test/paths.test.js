@@ -20,7 +20,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { tmp, tooLongForChrome, preload, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, preload, EASYBRANDKIT_START, noChromeHere } = require("./tmp");
 const { build, readArgv, readObject, PATH_MOST, NAME_MOST, SCAN_ROOM, STILLS_ROOM, FILM_ROOM } = require("../bin/launch-film");
 const { available } = require("../src/ffmpeg");
 const { findChrome } = require("../src/chrome");
@@ -31,7 +31,7 @@ const fixture = path.join(__dirname, "fixtures", "acme");
 const words = path.join(fixture, "words.json");
 const linux = process.platform !== "linux" && "the bounds are Linux's";
 const noFfmpeg = !available() && "ffmpeg not found";
-const noChrome = (!findChrome() && "Chrome not found") || tooLongForChrome;
+const noChrome = (!findChrome() && "Chrome not found") || noChromeHere;
 
 const bytes = (text) => Buffer.byteLength(text);
 // A whole path of `size` bytes in `base`, its names of `letter`, a letter of
@@ -409,7 +409,7 @@ test("check and frames of a film whose path takes 4095 bytes, into a folder of e
 // it is handed, as it moves a file of an earlier kit aside, and leaves a
 // file there whose path takes as much; the second plan then moves that kit
 // aside whole.
-test("a plan whose easybrandkit takes all the room it is left, into a film's folder of exactly 3744 bytes, twice, makes its film and leaves nothing else there", { skip: linux || tooLongForChrome }, () => {
+test("a plan whose easybrandkit takes all the room it is left, into a film's folder of exactly 3744 bytes, twice, makes its film and leaves nothing else there", { skip: linux || noChromeHere }, () => {
   const base = fs.realpathSync.native(tmp());
   const saw = path.join(base, "saw.json");
   const kit = path.join(base, "easybrandkit.js");

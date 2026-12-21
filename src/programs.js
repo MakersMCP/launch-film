@@ -396,9 +396,9 @@ function check(name) {
   const seen = look(file);
   if (seen.trouble) return refuse(`${where} ${seen.trouble}. ${fix}`);
   if (name === "chrome") {
-    // The stand-ins every Chrome starts with (chrome.js), which a temp
-    // folder whose path holds a ":", or is too long for Chrome's socket,
-    // cannot hold first on Chrome's PATH.
+    // The stand-ins every Chrome starts with (chrome.js), which are not
+    // made in a temp folder whose path holds a ":", as they would not come
+    // first on Chrome's PATH, or leaves Chrome's own paths no room.
     try {
       require("./chrome").standIns();
     } catch (err) {

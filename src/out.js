@@ -996,7 +996,8 @@ function tempDir(prefix, before = null, ours = null) {
 // Whether the socket Chrome makes in a temp folder, at
 // <folder>/com.google.Chrome.XXXXXX/SingletonSocket, fits under `folder`
 // on Linux: a socket's path holds 107 bytes at most, and Chrome given a
-// longer one stops as it starts. SOCKET_ROOM is the longest such folder.
+// longer one stops as it starts, so launch-film's then has another temp
+// folder (chrome.js, tempOf). SOCKET_ROOM is the longest such folder.
 const SOCKET_PATH = "/com.google.Chrome.XXXXXX/SingletonSocket";
 const SOCKET_ROOM = 107 - SOCKET_PATH.length;
 const socketFits = (folder) => Buffer.byteLength(folder) <= SOCKET_ROOM;
@@ -1125,13 +1126,15 @@ function inTemp(folder) {
 // of its own (com.google.Chrome.XXXXXX), and removes both as it closes. One
 // stopped while it closes, or killed outright, leaves that folder behind,
 // so the folder is read from the link while Chrome is up, and goes with the
-// profile. Returns it, or null. Only a profile of this user's own is read,
-// and only a folder of this user's own is given: a profile another user
-// left in a shared temp folder can link anywhere.
+// profile. The link of a Chrome whose temp folder is ".", its profile
+// (chrome.js, tempOf), is read from there, as the system reads it. Returns
+// the folder, or null. Only a profile of this user's own is read, and only a
+// folder of this user's own is given: a profile another user left in a
+// shared temp folder can link anywhere.
 function socketFolder(profile) {
   try {
     if (!mine(profile)) return null;
-    const folder = path.dirname(fs.readlinkSync(path.join(profile, "SingletonSocket")));
+    const folder = path.dirname(path.resolve(profile, fs.readlinkSync(path.join(profile, "SingletonSocket"))));
     if (/^\.?(com\.google\.Chrome|org\.chromium\.Chromium)\.\w+$/.test(path.basename(folder)) && inTemp(folder) && mine(folder)) return folder;
   } catch {
     // No such link.

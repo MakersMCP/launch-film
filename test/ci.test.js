@@ -2,19 +2,18 @@
 // What the tests need where CI runs them (.github/workflows/test.yml).
 // GitHub's runners set CI, and its ubuntu-latest runner comes with Google
 // Chrome. Where launch-film finds no Chrome, or can start none from the
-// tests' temp folders (tmp.js noChromeHere and tooLongForChrome), each test
-// that starts Chrome is skipped with its reason, and a run that skipped
-// them all passed as well. On CI such a run fails instead, unless its job
-// runs without Chrome on purpose and says why in
-// LAUNCH_FILM_TESTS_WITHOUT_CHROME, as test.yml's ffmpeg-4-4 job does.
-// Elsewhere it is skipped, as those tests are.
+// tests' temp folders (tmp.js noChromeHere), each test that starts Chrome is
+// skipped with its reason, and a run that skipped them all passed as well.
+// On CI such a run fails instead, unless its job runs without Chrome on
+// purpose and says why in LAUNCH_FILM_TESTS_WITHOUT_CHROME, as test.yml's
+// ffmpeg-4-4 job does. Elsewhere it is skipped, as those tests are.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { findChrome } = require("../src/chrome");
-const { shortTmp, noChromeHere, tooLongForChrome } = require("./tmp");
+const { shortTmp, noChromeHere } = require("./tmp");
 
 // CI set to anything but "", "0" or "false".
 const onCi = (env) => !["", "0", "false"].includes(String(env.CI || "").trim().toLowerCase());
@@ -26,8 +25,7 @@ const elsewhere = !onCi(process.env) ? "not on CI" : without ? `the job runs wit
 test("on CI the tests that start Chrome find one and can start it from the tests' temp folders, unless the job says it runs without Chrome", { skip: elsewhere }, () => {
   const skipped = "so each test that starts Chrome would be skipped and the run would pass";
   assert.ok(findChrome(), `no Chrome was found, ${skipped}: give the job a Chrome, or say why it runs without one in LAUNCH_FILM_TESTS_WITHOUT_CHROME`);
-  const here = noChromeHere || tooLongForChrome;
-  assert.equal(here, false, `${here}, ${skipped}`);
+  assert.equal(noChromeHere, false, `${noChromeHere}, ${skipped}`);
 });
 
 // The test above, run on its own in a test runner of its own, with the

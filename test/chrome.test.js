@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require("child_process");
 const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath, pipeReader, MESSAGE_MOST } = require("../src/chrome");
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, longFolder, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -290,7 +290,7 @@ function muteChrome() {
 // A Chrome that did not answer launch's first call was left running: its
 // pipes kept doctor, and a plan that went on with the page's HTML, from
 // ending until that Chrome did, for good with a Chrome that hangs.
-test("a Chrome that never answers is ended with its profile, so doctor and a plan that reads the page's HTML instead end", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || tooLongForChrome, timeout: 120_000 }, async () => {
+test("a Chrome that never answers is ended with its profile, so doctor and a plan that reads the page's HTML instead end", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || noChromeHere, timeout: 120_000 }, async () => {
   const { chrome, stub } = muteChrome();
   const kit = path.join(tmp(), "kit");
   fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
@@ -338,7 +338,7 @@ test("a Chrome that never answers is ended with its profile, so doctor and a pla
 // A Chrome that answers launch's first call and not its refusal of downloads
 // would open pages that may save a file: it is ended with its profile before
 // any page opens, as one that answers nothing is.
-test("a Chrome that does not take the refusal of downloads is ended before any page opens", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || tooLongForChrome, timeout: 60_000 }, async () => {
+test("a Chrome that does not take the refusal of downloads is ended before any page opens", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || noChromeHere, timeout: 60_000 }, async () => {
   const dir = tmp();
   const chrome = path.join(dir, "chrome");
   fs.writeFileSync(chrome, `#!${process.execPath}
@@ -409,7 +409,7 @@ test("a message of 32 MB from Chrome's pipe takes the thread less than 2 s to re
 // by itself, in words that say so, and the Chrome is ended with its
 // profile. One that tells such a message of its own before it answers is
 // started: the message is passed over and the answers after it are read.
-test("an answer of Chrome's larger than launch-film takes fails its call, and a message as large that answers none is passed over", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || tooLongForChrome, timeout: 120_000 }, async () => {
+test("an answer of Chrome's larger than launch-film takes fails its call, and a message as large that answers none is passed over", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || noChromeHere, timeout: 120_000 }, async () => {
   const dir = tmp();
   const chrome = path.join(dir, "chrome");
   fs.writeFileSync(chrome, `#!${process.execPath}
@@ -466,7 +466,7 @@ setTimeout(() => process.exit(0), 100000);
 // was given, and what a Wayland program it started would find, and ends.
 const WAYLAND_CLIENT = 'import ctypes; w = ctypes.CDLL("libwayland-client.so.0"); w.wl_display_connect.restype = ctypes.c_void_p; print("connected" if w.wl_display_connect(None) else "none")';
 const waylandClient = spawnSync("python3", ["-c", "import ctypes; ctypes.CDLL('libwayland-client.so.0')"]).status === 0;
-test("every Chrome launch-film starts on Linux gets a session bus that leads nowhere and no display", { skip: (process.platform !== "linux" && "the session bus and the stand-ins are Linux's") || tooLongForChrome }, async () => {
+test("every Chrome launch-film starts on Linux gets a session bus that leads nowhere and no display", { skip: (process.platform !== "linux" && "the session bus and the stand-ins are Linux's") || noChromeHere }, async () => {
   const dir = tmp();
   // A desktop's bus and its Wayland display, sockets that are there.
   const desktop = path.join(dir, "desktop-bus");
@@ -518,7 +518,7 @@ exit 3
 // there ran (launch-film's verify, by strace). Every Chrome launch-film
 // starts gets PATH's absolute folders alone after the stand-ins, and starts
 // in its profile, a folder of the run's own.
-test("Chrome starts in a folder of the run's own with PATH's absolute folders alone, so a program its script starts by name, put in the folder the run started in, never runs", { skip: (process.platform !== "linux" && "the stand-in Chrome is a shell script and the stand-ins are Linux's") || tooLongForChrome }, () => {
+test("Chrome starts in a folder of the run's own with PATH's absolute folders alone, so a program its script starts by name, put in the folder the run started in, never runs", { skip: (process.platform !== "linux" && "the stand-in Chrome is a shell script and the stand-ins are Linux's") || noChromeHere }, () => {
   const dir = fs.realpathSync.native(tmp());
   const start = path.join(dir, "start");
   const ran = path.join(dir, "ran.log");
@@ -560,57 +560,66 @@ exit 3
 // so are the stand-ins, links to their own whole paths: with a relative
 // one 0.4.0's first form of them led nowhere, so a render, stills and a
 // plan were refused, "trying xdg-open there gave no such file or
-// directory", where 0.3.5 worked.
-test("a temp folder named from the folder the run starts in, as TMPDIR=./t, is a whole path for the run's Chrome and for the easybrandkit it starts, and holds nothing of theirs once the run has ended", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome }, () => {
-  const dir = fs.realpathSync.native(tmp());
-  fs.mkdirSync(path.join(dir, "t"));
-  const seen = path.join(dir, "seen");
-  const chrome = path.join(dir, "chrome");
-  fs.writeFileSync(chrome, `#!/bin/sh
+// directory", where 0.3.5 worked. Chrome alone is handed "." where the whole
+// path takes more than 66 bytes, as from many a project's folder, too long
+// for the socket it makes there: that is its profile, which it starts in
+// (chrome.js tempOf). 0.3.5's started in the folder the run did and read the
+// relative one, and 0.4.0's next form refused the whole one.
+test("a temp folder named from the folder the run starts in, as TMPDIR=./t, is a whole path for the run's Chrome and for the easybrandkit it starts, one too long for Chrome's socket is Chrome's own profile, and it holds nothing of theirs once the run has ended", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, () => {
+  for (const bytes of [64, 65, 130]) {
+    const dir = longFolder(shortTmp(), bytes);
+    fs.mkdirSync(path.join(dir, "t"));
+    const seen = path.join(dir, "seen");
+    const chrome = path.join(dir, "chrome");
+    fs.writeFileSync(chrome, `#!/bin/sh
 for one in "$@"; do case "$one" in --user-data-dir=*) profile="\${one#--user-data-dir=}" ;; esac; done
-{ echo "$TMPDIR"; echo "$profile"; [ -d "$TMPDIR" ] && [ -d "$profile" ] && echo there; } >> ${sh(seen)}
+{ echo "$TMPDIR"; echo "$profile"; [ -d "$TMPDIR" ] && [ "$(pwd)" = "$profile" ] && echo there; } >> ${sh(seen)}
 exit 3
 `, { mode: 0o755 });
-  const kit = path.join(dir, "easybrandkit.js");
-  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+    const kit = path.join(dir, "easybrandkit.js");
+    fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
 fs.appendFileSync(${JSON.stringify(seen)}, [process.env.TMPDIR, out, fs.existsSync(process.env.TMPDIR) ? "there" : "nowhere", ""].join("\\n"));
 process.exit(1);
 `);
-  fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ look: "launch", music: false, sfx: false, clips: [{ kind: "scene", seconds: 2, scene: { type: "headline", title: "A title" } }] }));
-  const env = { ...process.env, TMPDIR: "./t", LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "", LAUNCH_FILM_EASYBRANDKIT: "" };
-  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
-  for (const [args, said] of [[["render", "film.json"], /Chrome stopped \(exit 3\)/], [["plan", "http://127.0.0.1:9/", "--out", "film", "--easybrandkit", kit], /easybrandkit failed \(exit 1\)/]]) {
-    fs.rmSync(seen, { force: true });
-    const r = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
-    assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, said);
-    const [temp, folder, is] = fs.readFileSync(seen, "utf8").split("\n");
-    assert.ok(temp === path.join(dir, "t") || path.dirname(temp) === path.join(dir, "t"), temp);
-    assert.ok(path.isAbsolute(folder) && folder.startsWith(dir), folder);
-    assert.equal(is, "there", args[0]);
-    assert.deepEqual(fs.readdirSync(path.join(dir, "t")), [], args[0]);
+    fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ look: "launch", music: false, sfx: false, clips: [{ kind: "scene", seconds: 2, scene: { type: "headline", title: "A title" } }] }));
+    const env = { ...process.env, TMPDIR: "./t", LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "", LAUNCH_FILM_EASYBRANDKIT: "" };
+    const cli = path.join(__dirname, "..", "bin", "launch-film.js");
+    for (const [args, said] of [[["render", "film.json"], /Chrome stopped \(exit 3\)/], [["plan", "http://127.0.0.1:9/", "--out", "film", "--easybrandkit", kit], /easybrandkit failed \(exit 1\)/]]) {
+      const label = `${args[0]}, ${bytes} bytes`;
+      fs.rmSync(seen, { force: true });
+      const r = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr, said, label);
+      const [temp, folder, is] = fs.readFileSync(seen, "utf8").split("\n");
+      assert.equal(temp, args[0] === "render" && bytes > 64 ? "." : path.join(dir, "t"), label);
+      assert.ok(path.isAbsolute(folder) && folder.startsWith(dir), folder);
+      assert.equal(is, "there", label);
+      assert.deepEqual(fs.readdirSync(path.join(dir, "t")), [], label);
+    }
   }
 });
 
-test("a plan and stills run under a temp folder given from the folder they start in, as TMPDIR=./tmp", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || tooLongForChrome, timeout: 240_000 }, () => {
-  const dir = fs.realpathSync.native(tmp());
-  fs.mkdirSync(path.join(dir, "tmp"));
+test("a plan and stills run under a temp folder given from the folder they start in, as TMPDIR=./tmp, in a folder of 130 bytes too, and under a whole one of 200 bytes", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || noChromeHere, timeout: 240_000 }, () => {
   const acme = path.join(__dirname, "fixtures", "acme");
-  const kit = path.join(dir, "easybrandkit.js");
-  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
+  for (const [dir, TMPDIR] of [[fs.realpathSync.native(tmp()), "./tmp"], [longFolder(fs.realpathSync.native(tmp()), 130), "./tmp"], [fs.realpathSync.native(tmp()), longFolder(tmp(), 200)]]) {
+    const temp = path.resolve(dir, TMPDIR);
+    fs.mkdirSync(temp, { recursive: true });
+    const kit = path.join(dir, "easybrandkit.js");
+    fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
 const made = fs.mkdtempSync(process.env.TMPDIR + "/kit-");
 fs.cpSync(${JSON.stringify(acme)}, out, { recursive: true });
 fs.rmdirSync(made);
 `);
-  const env = { ...process.env, TMPDIR: "./tmp", LAUNCH_FILM_EASYBRANDKIT: "" };
-  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
-  const plan = spawnSync(process.execPath, [cli, "plan", "http://127.0.0.1:9/", "--out", "film", "--words", path.join(acme, "words.json"), "--easybrandkit", "./easybrandkit.js"], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
-  assert.equal(plan.status, 0, plan.stderr);
-  const stills = spawnSync(process.execPath, [cli, "stills", "film/film.json", "--for", "og"], { cwd: dir, encoding: "utf8", timeout: 170_000, env });
-  assert.equal(stills.status, 0, stills.stderr);
-  assert.ok(fs.statSync(path.join(dir, "film", "stills", "og.png")).size > 0);
-  assert.deepEqual(fs.readdirSync(path.join(dir, "tmp")), []);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ["easybrandkit.js", "film", "tmp"]);
+    const env = { ...process.env, TMPDIR, LAUNCH_FILM_EASYBRANDKIT: "" };
+    const plan = spawnSync(process.execPath, [cli, "plan", "http://127.0.0.1:9/", "--out", "film", "--words", path.join(acme, "words.json"), "--easybrandkit", "./easybrandkit.js"], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
+    assert.equal(plan.status, 0, plan.stderr);
+    const stills = spawnSync(process.execPath, [cli, "stills", "film/film.json", "--for", "og"], { cwd: dir, encoding: "utf8", timeout: 170_000, env });
+    assert.equal(stills.status, 0, stills.stderr);
+    assert.ok(fs.statSync(path.join(dir, "film", "stills", "og.png")).size > 0);
+    assert.deepEqual(fs.readdirSync(temp), [], TMPDIR);
+    assert.deepEqual(fs.readdirSync(dir).filter((name) => name !== "tmp").sort(), ["easybrandkit.js", "film"]);
+  }
 });
 
 // Chrome is found in PATH's absolute folders alone (program.js), and a name
@@ -651,7 +660,7 @@ test("the path of the bus Chrome is given is written as a bus address holds it",
 
 // Chrome prints a line for each call to the bus it was kept from, at every
 // start: what is told of a Chrome that stops is what it said past them.
-test("Chrome's lines about the bus it was kept from are passed over when it stops", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || tooLongForChrome }, () => {
+test("Chrome's lines about the bus it was kept from are passed over when it stops", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || noChromeHere }, () => {
   const dir = tmp();
   const chrome = path.join(dir, "chrome");
   const bus = "[3576670:3576879:1111/085053.785861:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Failed to connect to socket /tmp/p/no-bus: No such file or directory";
@@ -718,18 +727,17 @@ test("no Chrome starts where the temp folder's path holds a colon, and a render 
   assert.deepEqual(fs.readdirSync(temp), []);
 });
 
-// Chrome makes a socket in a folder of its own in the temp folder, and a
-// socket's path holds 107 bytes at most: from a temp folder of 67 bytes or
-// more, every Chrome stopped with SIGABRT as it started, said nothing of why
-// and left that folder behind. A letter outside ASCII takes two bytes or
-// more, so a path of fewer than 67 characters can be too long.
-test("no Chrome starts where the temp folder's path is too long for Chrome's socket, and a render and doctor say so before any work", { skip: process.platform !== "linux" && "the stand-ins are Linux's" }, () => {
-  const base = shortTmp();
-  const temp = path.join(base, "x".repeat(66 - base.length));
-  fs.mkdirSync(temp);
-  assert.equal(temp.length, 67);
-  const said = `launch-film cannot start Chrome from the temp folder ${temp}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
-    "a socket's path may have: set TMPDIR to a folder whose path takes at most 66 bytes (this one takes 67, and a letter outside ASCII takes two or more)";
+// What Chrome makes in a temp folder has to stay within the 4095 bytes a path
+// may have (chrome.js, TEMP_MOST): under one of 4009 bytes a file fetched
+// there could not be removed again, and the profile stayed, and under one of
+// 4024 Google Chrome 155 stopped with SIGTRAP as it started. Up to 0.3.5 a
+// temp folder of more than 66 bytes was refused, as too long for the socket
+// Chrome makes there. A letter outside ASCII takes two bytes or more, so a
+// path of fewer characters can be too long.
+test("no Chrome starts where the temp folder's path leaves Chrome's own no room, past 3748 bytes, and a render and doctor say so before any work", { skip: process.platform !== "linux" && "the stand-ins are Linux's" }, () => {
+  const temp = longFolder(shortTmp(), 3749);
+  const said = `launch-film cannot start Chrome from the temp folder ${temp.slice(0, 150)}...${temp.slice(-140)}, as the paths Chrome makes there could be longer than the 4095 bytes a path may have: ` +
+    "set TMPDIR to a folder whose path takes at most 3748 bytes (this one takes 3749, and a letter outside ASCII takes two or more)";
   const chrome = path.join(tmp(), "chrome");
   fs.writeFileSync(chrome, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   const cli = (TMPDIR, ...args) => spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR, LAUNCH_FILM_CHROME: chrome } });
@@ -743,32 +751,28 @@ test("no Chrome starts where the temp folder's path is too long for Chrome's soc
   assert.equal(doctor.status, 1, doctor.stdout + doctor.stderr);
   assert.match(doctor.stdout, new RegExp(`^chrome  ${escape(said)}$`, "m"));
   assert.deepEqual(fs.readdirSync(temp), []);
-  // A character less, and the stand-ins that every Chrome starts with are
-  // made there.
-  const fits = path.join(base, "x".repeat(65 - base.length));
-  fs.mkdirSync(fits);
+  // A byte less, and the stand-ins that every Chrome starts with are made
+  // there.
+  const fits = longFolder(shortTmp(), 3748);
   const r = spawnSync(process.execPath, ["-e", `console.log(require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).standIns())`], { encoding: "utf8", env: { ...process.env, TMPDIR: fits } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, new RegExp(`^${escape(fits)}/launch-film-bin-\\d+-\\w+\n$`));
   assert.deepEqual(fs.readdirSync(fits), []);
-  // 66 characters, some of them letters outside ASCII, are more than 66
-  // bytes, and the message says so.
-  const letters = path.join(base, "\u00e9".repeat(65 - base.length));
-  fs.mkdirSync(letters);
-  assert.equal(letters.length, 66);
-  const bytes = Buffer.byteLength(letters);
-  const refused = cli(letters, "render", path.join(dir, "film.json"));
+  // 3748 characters, one of them a letter outside ASCII, are 3749 bytes.
+  const letter = path.join(longFolder(shortTmp(), 3744), "ab\u00e9");
+  fs.mkdirSync(letter);
+  assert.deepEqual([letter.length, Buffer.byteLength(letter)], [3748, 3749]);
+  const refused = cli(letter, "render", path.join(dir, "film.json"));
   assert.equal(refused.status, 1, refused.stderr);
-  assert.equal(refused.stderr, `launch-film cannot start Chrome from the temp folder ${letters}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
-    `a socket's path may have: set TMPDIR to a folder whose path takes at most 66 bytes (this one takes ${bytes}, and a letter outside ASCII takes two or more)\n`);
-  assert.deepEqual(fs.readdirSync(letters), []);
+  assert.match(refused.stderr, /: set TMPDIR to a folder whose path takes at most 3748 bytes \(this one takes 3749, and a letter outside ASCII takes two or more\)\n$/);
+  assert.deepEqual(fs.readdirSync(letter), []);
 });
 
 // Each stand-in is a link to itself, which the system will not run, and
 // each is tried by its path before any Chrome starts: one that the system
 // ran, where it should refuse to, would keep no page from starting a program
 // of the machine's, so no Chrome starts then.
-test("no Chrome starts where the system would run a stand-in for xdg-open and the like, and a render says so before any work", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome }, () => {
+test("no Chrome starts where the system would run a stand-in for xdg-open and the like, and a render says so before any work", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, () => {
   const stub = path.join(tmp(), "runs.js");
   fs.writeFileSync(stub, `const cp = require("child_process");
 const real = cp.spawnSync;
@@ -794,7 +798,7 @@ cp.spawnSync = (file, args, opts = {}) => {
 // system meets a link to itself before it looks at the mount. The scripts
 // they were could not run there, and the system went on to the real
 // xdg-open past them, so no Chrome started from such a folder.
-test("the stand-ins stop the search for xdg-open and the like on a temp folder mounted noexec too, and Chrome starts from it", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome || (spawnSync("unshare", ["-rm", "true"]).status !== 0 && "unshare -rm cannot make a mount namespace here") }, () => {
+test("the stand-ins stop the search for xdg-open and the like on a temp folder mounted noexec too, and Chrome starts from it", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere || (spawnSync("unshare", ["-rm", "true"]).status !== 0 && "unshare -rm cannot make a mount namespace here") }, () => {
   const mount = tmp();
   // A Chrome of the test's own, so the one this machine may not have is not
   // needed: it notes it was started, and fails.
@@ -832,7 +836,7 @@ console.log(${JSON.stringify(OPENERS)}.map((name) => spawnSync("env", [name, "ma
 // Reports), whatever profile it is given, --disable-breakpad or not, and a
 // Chrome that crashed left a report there with its memory and its command
 // line, which nothing removed.
-test("a Chrome of launch-film's that crashes leaves its crash report in its profile, which goes with it, and nothing in the user's own config folder, in the browser that renders and in the one that reads a site", { skip: (process.platform !== "linux" && "CHROME_CONFIG_HOME is Linux's") || (!findChrome() && "Chrome not found") || tooLongForChrome, timeout: 120_000 }, async (t) => {
+test("a Chrome of launch-film's that crashes leaves its crash report in its profile, which goes with it, and nothing in the user's own config folder, in the browser that renders and in the one that reads a site", { skip: (process.platform !== "linux" && "CHROME_CONFIG_HOME is Linux's") || (!findChrome() && "Chrome not found") || noChromeHere, timeout: 120_000 }, async (t) => {
   const home = tmp();
   // A program standing in for Chrome that keeps the profile it is given.
   const kept = path.join(tmp(), "profiles");

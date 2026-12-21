@@ -28,7 +28,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { tmp, preload, noChromeHere, tooLongForChrome } = require("./tmp");
+const { tmp, preload, noChromeHere } = require("./tmp");
 const { findChrome } = require("../src/chrome");
 const { available, FFMPEG } = require("../src/ffmpeg");
 
@@ -135,7 +135,7 @@ function run(argv, { input, env, cwd, command = null }) {
   });
 }
 
-const skip = (process.platform !== "linux" && "reads /proc") || (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || noChromeHere || tooLongForChrome;
+const skip = (process.platform !== "linux" && "reads /proc") || (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || noChromeHere;
 
 test("the canary of I9: a plan, a render, frames, a check, stills and icons given through --params -, --params-once and --params, as SKILL.md runs one and with easybrandkit as a plan starts it, put a canary in every value from outside on no command line and in no environment but whole paths on ffmpeg's and ffprobe's, and the stand-ins start no program for the page's mailto: and its own scheme", { skip, timeout: 900_000 }, async (t) => {
   const canary = `zqL${process.pid}k${Date.now().toString(36)}`;

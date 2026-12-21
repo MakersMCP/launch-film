@@ -10,7 +10,7 @@ const { spawn } = require("child_process");
 const { findChrome, chromeArgs, opened, OPENERS, UPDATER_HOST } = require("../src/chrome");
 const { runEasybrandkit } = require("../src/brand");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp, sh, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, longFolder, shortTmp, sh, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { noBus, privateBus } = require("./bus");
 
 const PAGE = `<!doctype html><html lang="en-US"><head>
@@ -225,7 +225,7 @@ test("a page that goes to a mailto: address as it loads, or opens one in a windo
 // A page can make Chrome save a file of its choosing, of any size, into the
 // Downloads folder of the user it runs as: a site a plan read left one there,
 // where nothing removed it.
-test("a page that makes Chrome save a file saves none, by readWords or by a plan", { skip: (!findChrome() && "Chrome not found") || tooLongForChrome, timeout: 180_000 }, async () => {
+test("a page that makes Chrome save a file saves none, by readWords or by a plan", { skip: (!findChrome() && "Chrome not found") || noChromeHere, timeout: 180_000 }, async () => {
   let asked = 0;
   const server = http.createServer((req, res) => {
     if (req.url === "/file.bin") {
@@ -316,10 +316,11 @@ for (let i = 0; i < 10; i++) window.open(${JSON.stringify(long)} + i);
 // into folders it makes in its TMPDIR, and the one that reads this page for
 // a plan was often asked to close before that was done. Under a TMPDIR of
 // 33 bytes, with a pid of seven digits, the profile it is given as its
-// TMPDIR takes a shorter name to leave room for Chrome's socket, and under
-// one of 66 Chrome is given TMPDIR itself (chrome.js, launch): a plan leaves
-// either as it found it.
-test("a plan that reads a page in Chrome leaves a TMPDIR of 33 or 66 bytes as it found it", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the temp folder is left as it is elsewhere"), timeout: 180_000 }, async () => {
+// TMPDIR takes a shorter name to leave room for Chrome's socket, under one
+// of 66 Chrome is given TMPDIR itself, and under a longer one its profile
+// again, as the folder it starts in (chrome.js, launch): a plan leaves each
+// as it found it.
+test("a plan that reads a page in Chrome leaves a TMPDIR of 33, 66 or 200 bytes as it found it", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the temp folder is left as it is elsewhere"), timeout: 180_000 }, async () => {
   const rec = recorders();
   const saved = process.env.PATH;
   process.env.PATH = `${rec.dir}${path.delimiter}${saved}`;
@@ -337,10 +338,8 @@ for (let i = 0; i < 10; i++) window.open(${JSON.stringify(long)} + i);
     fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
     const brandFile = path.join(kit, "brand.json");
     fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: `http://127.0.0.1:${server.address().port}/` }));
-    for (const bytes of [33, 66]) {
-      const base = shortTmp();
-      const temp = path.join(base, "x".repeat(bytes - base.length - 1));
-      fs.mkdirSync(temp);
+    for (const bytes of [33, 66, 200]) {
+      const temp = longFolder(shortTmp(), bytes);
       const out = tmp();
       const plan = await new Promise((resolve) => {
         const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://127.0.0.1:${server.address().port}/`, "--brand", kit, "--out", out], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TMPDIR: temp } });

@@ -7,16 +7,15 @@
 // running.
 //
 // Many tests give the program they run a folder of tmp() as its temp
-// folder, and the Chrome it starts makes its socket in a folder there,
-// whose whole path a socket's 107 bytes must hold (out.js, socketFits), as
-// they do where TMPDIR's path takes at most 32 bytes. Under a longer one
-// launch-film refuses to start Chrome from such a folder, as it should, and
-// the tests that need it to are skipped with its reason (tooLongForChrome).
+// folder, and the Chrome it starts makes its socket in a folder there while
+// a socket's 107 bytes hold its path (out.js, socketFits), as they do where
+// TMPDIR's path takes at most 32 bytes, and else in its profile (chrome.js,
+// tempOf). A test that needs it in the temp folder gives a short one,
+// shortTmp().
 const { after } = require("node:test");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { socketFits, SOCKET_ROOM } = require("../src/out");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "launch-film-tests-"));
 
@@ -100,30 +99,16 @@ const preload = (file) => `--require "${String(file).replace(/["\\]/g, "\\$&")}"
 // A new folder for a test.
 const tmp = (prefix = "t-") => fs.mkdtempSync(path.join(root, prefix));
 
-// Why launch-film cannot start Chrome from a folder of tmp() as its temp
-// folder, in its own words, or false where it can. On Linux it starts no
-// Chrome from a temp folder too long for the socket Chrome makes in a
-// folder there (chrome.js), and every folder of tmp() is as long as this
-// one. A test that has a program start Chrome from one is skipped for it.
-const sample = path.join(root, "t-XXXXXX");
-const below = Buffer.byteLength(sample) - Buffer.byteLength(os.tmpdir());
-const tooLongForChrome = process.platform === "linux" && !socketFits(sample) &&
-  `launch-film cannot start Chrome from the tests' temp folders in ${root}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
-  `a socket's path may have: run the tests with a TMPDIR whose path takes at most ${SOCKET_ROOM - below} bytes (this one takes ${Buffer.byteLength(os.tmpdir())}, and a letter outside ASCII takes two or more)`;
-
 // Why launch-film starts no Chrome from the temp folder the tests run in,
-// in its own words, or false where it does: on Linux it starts none from a
-// temp folder whose path holds a ":", which PATH would read as the end of
-// its stand-ins' folder, or is too long for the socket Chrome makes there
-// (chrome.js). A test that has launch-film start Chrome from that folder, in
-// its own process or in a command it runs, is skipped for it, as one that
-// starts it from a folder of tmp() is for tooLongForChrome.
+// nor from a folder of tmp(), in its own words, or false where it does: on
+// Linux it starts none from a temp folder whose path holds a ":", which PATH
+// would read as the end of its stand-ins' folder (chrome.js). A test that
+// has launch-film start Chrome, in its own process or in a command it runs,
+// is skipped for it.
 const here = os.tmpdir();
-const noChromeHere = process.platform === "linux" && (here.includes(path.delimiter)
-  ? `launch-film cannot put its stand-ins for xdg-open, which keep a page from starting a program of the machine's, first on Chrome's PATH from the temp folder ${here}, ` +
-    `as PATH reads the "${path.delimiter}" in its path as the end of a folder: run the tests with a TMPDIR whose path has no "${path.delimiter}"`
-  : !socketFits(here) && `launch-film cannot start Chrome from the temp folder ${here}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
-    `a socket's path may have: run the tests with a TMPDIR whose path takes at most ${SOCKET_ROOM} bytes (this one takes ${Buffer.byteLength(here)}, and a letter outside ASCII takes two or more)`);
+const noChromeHere = process.platform === "linux" && here.includes(path.delimiter) &&
+  `launch-film cannot put its stand-ins for xdg-open, which keep a page from starting a program of the machine's, first on Chrome's PATH from the temp folder ${here}, ` +
+  `as PATH reads the "${path.delimiter}" in its path as the end of a folder: run the tests with a TMPDIR whose path has no "${path.delimiter}"`;
 
 // A pid a test may signal: a whole number above 0. Given 0 or a negative
 // number, process.kill signals a whole process group, the one the tests run
@@ -183,6 +168,19 @@ async function pidIn(file) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error(`no pid came in ${file} within 20 s`);
+}
+
+// A new folder below `dir` whose whole path takes `bytes` bytes, each name
+// in it one any disk takes.
+function longFolder(dir, bytes) {
+  let at = dir;
+  while (Buffer.byteLength(at) < bytes) {
+    const left = bytes - Buffer.byteLength(at) - 1;
+    at = path.join(at, "x".repeat(left > 250 ? 200 : left));
+  }
+  if (Buffer.byteLength(at) !== bytes) throw new Error(`${dir} leaves no room for a path of ${bytes} bytes`);
+  fs.mkdirSync(at, { recursive: true });
+  return at;
 }
 
 // A new folder whose path is short enough to hold a temp folder of a run's
@@ -290,4 +288,4 @@ function noisePicture(dir, name, W, H, { alpha = false } = {}) {
 // of its script, as process.argv held the address and the folder before.
 const EASYBRANDKIT_START = 'if (process.argv.includes("--version")) { process.stdout.write("0.5.0\\n"); process.exit(0); } const params = JSON.parse(require("fs").readFileSync(0, "utf8")); const out = params.out;\n';
 
-module.exports = { tmp, root, tooLongForChrome, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };
+module.exports = { tmp, root, longFolder, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };

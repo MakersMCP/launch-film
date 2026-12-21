@@ -39,7 +39,7 @@ const { UNRESOLVED } = require("./address");
 const confine = require("./confine");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
-const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM } = require("./out");
+const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM, PID_MOST } = require("./out");
 const { findProgram, programPath, placesOf, wholePath } = require("./program");
 
 // A wait on Chrome that ran out, said with what to do: a machine too busy for
@@ -181,6 +181,18 @@ function selfLink(file) {
     return false;
   }
 }
+// The longest path the system takes, and the longest temp folder it leaves
+// room for Chrome's paths in. Under one longer than SOCKET_ROOM Chrome's own
+// temp folder is its profile, named "." (tempOf), so what it makes there can
+// have a whole path longer than the system takes, and could then not be
+// removed by it: the profile stayed behind. The longest is a file its
+// component updater fetches, named as in the address it comes from, up to
+// the 255 bytes of a name, in a folder of its own (out.js, fetching): 347
+// bytes past the temp folder's own path. That is room as well for the folder
+// Chrome's crash handler makes in its config folder, which is the profile
+// too (offTheDesktop): with none, Chrome stopped with SIGTRAP as it started.
+const PATH_MOST = 4095;
+const TEMP_MOST = PATH_MOST - "/launch-film-chrome-".length - PID_MOST - 1 - 6 - "/.org.chromium.Chromium.chrome_chrome_url_fetcher_.XXXXXX/".length - 255;
 function openerFolder() {
   if (process.platform !== "linux") return null;
   if (openers && OPENERS.every((name) => selfLink(path.join(openers, name)))) return openers;
@@ -191,14 +203,15 @@ function openerFolder() {
     throw new Error(`launch-film cannot put its stand-ins for xdg-open, which keep a page from starting a program of the machine's, first on Chrome's PATH from the temp folder ${os.tmpdir()}, ` +
       `as PATH reads the "${path.delimiter}" in its path as the end of a folder: set TMPDIR to a folder whose path has no "${path.delimiter}"`);
   }
-  // Chrome makes a socket in a folder of its own in the temp folder: where
-  // that socket's path would pass what a socket may have, every Chrome
-  // stopped with SIGABRT as it started, which said nothing of why, and left
-  // that folder behind. A socket's path is counted in bytes, and a letter
-  // outside ASCII takes two or more, so the message counts in bytes too.
-  if (!socketFits(os.tmpdir())) {
-    throw new Error(`launch-film cannot start Chrome from the temp folder ${os.tmpdir()}, as the socket Chrome makes in a folder there would have a path longer than the 107 bytes ` +
-      `a socket's path may have: set TMPDIR to a folder whose path takes at most ${SOCKET_ROOM} bytes (this one takes ${Buffer.byteLength(os.tmpdir())}, and a letter outside ASCII takes two or more)`);
+  // A temp folder that leaves Chrome's paths no room is told of before any
+  // work, as is one with a ":". A path is counted in bytes, and a letter
+  // outside ASCII takes two or more, so the message counts in bytes too. Up
+  // to 0.3.5 one of more than 66 bytes was refused here, for the socket
+  // Chrome makes in it, which has other places (tempOf).
+  const size = Buffer.byteLength(os.tmpdir());
+  if (size > TEMP_MOST) {
+    throw new Error(`launch-film cannot start Chrome from the temp folder ${confine.saidPath(os.tmpdir())}, as the paths Chrome makes there could be longer than the ${PATH_MOST} bytes a path may have: ` +
+      `set TMPDIR to a folder whose path takes at most ${TEMP_MOST} bytes (this one takes ${size}, and a letter outside ASCII takes two or more)`);
   }
   const dir = tempDir("launch-film-bin-");
   const said = (err) => `${(getSystemErrorMap().get(err.errno) || [])[1] || err.code}, ${err.code}`;
@@ -488,6 +501,20 @@ function pipeReader(take, tooLarge, most = MESSAGE_MOST) {
   };
 }
 
+// The environment with the temp folder of a Chrome that starts in its
+// `profile`: the profile for one with network access, where Chrome's socket
+// fits there (out.js, tempEnv), else the system's temp folder, where it fits
+// in that. Under a longer one Chrome stopped as it started, so there its
+// temp folder on Linux is ".", the profile it starts in, which leaves the
+// socket room however long its path is, and what it makes there goes with
+// the profile. Up to 0.3.5 Chrome started in the folder the run was started
+// from and read a TMPDIR of tmp as a folder there, which left its socket
+// room too, and one given whole that takes more than 66 bytes was refused.
+function tempOf(profile, network) {
+  const env = network ? tempEnv(profile) : process.env;
+  return env === process.env && process.platform === "linux" && !socketFits(os.tmpdir()) ? { ...env, TMPDIR: "." } : env;
+}
+
 // A browser with its own temp profile, answering protocol calls by promise.
 // One with the network on (network) reads a site: guard is the run's rule
 // for the addresses it opens (web.js), which its proxy holds its requests
@@ -509,9 +536,9 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   // profile takes a shorter one where that leaves room for Chromium's socket
   // as well, in a folder whose name is four bytes longer
   // (org.chromium.Chromium.XXXXXX). Where it leaves none, as past 44 bytes
-  // with a pid of seven digits, Chrome is given TMPDIR itself, and the
-  // folders of that kind that came there while it ran go once it has ended
-  // (closeProfile).
+  // with a pid of seven digits, Chrome is given TMPDIR itself (tempOf), and
+  // the folders of that kind that came there while it ran go once it has
+  // ended (closeProfile).
   const named = (prefix) => path.join(os.tmpdir(), `${prefix}${process.pid}-XXXXXX`);
   const linux = network && process.platform === "linux";
   const short = linux && !socketFits(named("launch-film-chrome-")) && Buffer.byteLength(named("lf-")) + 4 <= SOCKET_ROOM;
@@ -556,7 +583,7 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     }
   }
   const args = chromeArgs({ W, H, network, profile, proxy: proxy && proxy.port });
-  const env = network ? tempEnv(profile) : process.env;
+  const env = tempOf(profile, network);
   if (linux && env === process.env) fetched = fetching();
   let child;
   try {

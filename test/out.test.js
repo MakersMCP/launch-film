@@ -10,7 +10,7 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const out = require("../src/out");
 
-const { tmp, tooLongForChrome, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn } = require("./tmp");
+const { tmp, longFolder, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, noChromeHere } = require("./tmp");
 const noSignals = process.platform === "win32" && "POSIX signals";
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -1716,10 +1716,10 @@ out.within(dir, async (run) => fs.writeFileSync(run.out("film.mp4"), "new film")
   assert.deepEqual(snap(base), { "film/": "folder", "film/film.mp4": "new film" });
 });
 
-test("a stop removes the socket folder Chrome links from its profile", { skip: noSignals || tooLongForChrome }, async () => {
+test("a stop removes the socket folder Chrome links from its profile", { skip: noSignals || noChromeHere }, async () => {
   // A stand-in Chrome that makes its socket folder in the temp folder, as
   // Chrome does, and lets SIGTERM go, so the stop has to kill it.
-  const temp = tmp();
+  const temp = shortTmp();
   const bin = tmp();
   const fake = path.join(bin, "chrome");
   fs.writeFileSync(fake, `#!/bin/sh
@@ -1784,6 +1784,7 @@ if (process.env.STAND_IN === "fetching") {
   fs.writeFileSync(process.env.STAND_IN_SAW, process.env.TMPDIR);
   const fetched = fs.mkdtempSync(path.join(process.env.TMPDIR, "com.google.Chrome.chrome_chrome_url_fetcher_."));
   fs.writeFileSync(path.join(fetched, "decoded_xz"), "half a component");
+  fs.writeFileSync(path.join(fetched, "x".repeat(255)), "half of another");
   fs.mkdtempSync(path.join(process.env.TMPDIR, "com.google.Chrome.chrome_chrome_Unpacker_BeginUnzipping."));
 }
 // A page it is sent to goes through the proxy it is given, as Chrome's
@@ -1823,8 +1824,8 @@ launch({ W: 100, H: 100 }).then(() => {
 ${WAITS}
 `;
 
-test("a failed run ends the Chrome helpers that still write in its profile before the profile goes", { skip: (process.platform !== "linux" && "/proc tells which processes use a profile") || tooLongForChrome }, async () => {
-  const temp = tmp();
+test("a failed run ends the Chrome helpers that still write in its profile before the profile goes", { skip: (process.platform !== "linux" && "/proc tells which processes use a profile") || noChromeHere }, async () => {
+  const temp = shortTmp();
   const pidFile = path.join(tmp(), "helper.pid");
   const env = { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: standInChrome(tmp()), STAND_IN: "helper", STAND_IN_PID: pidFile };
   const r = spawnSync(process.execPath, ["-e", STARTS_CHROME, "fails"], { encoding: "utf8", timeout: 20_000, env });
@@ -1841,10 +1842,10 @@ test("a failed run ends the Chrome helpers that still write in its profile befor
   }
 });
 
-test("a stop as Chrome starts to close removes the socket folder Chrome made", { skip: noSignals || tooLongForChrome }, async () => {
+test("a stop as Chrome starts to close removes the socket folder Chrome made", { skip: noSignals || noChromeHere }, async () => {
   // Ctrl-C reaches Chrome too, as it closes after a clip: it unlinks its
   // socket from the profile, and is killed before it removes the folder.
-  const temp = tmp();
+  const temp = shortTmp();
   const env = { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: standInChrome(tmp()), STAND_IN: "closing" };
   const child = spawn(process.execPath, ["-e", STARTS_CHROME, "waits"], { stdio: ["ignore", "pipe", "ignore"], env });
   const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal)));
@@ -1881,12 +1882,13 @@ ${WAITS}
 // profile it is given as its TMPDIR. Where TMPDIR leaves no room for that
 // under the profile's usual name, launch-film-chrome-<pid>-XXXXXX, the
 // profile takes a shorter one, lf-<pid>-XXXXXX, while that leaves room for
-// Chromium's socket, whose folder's name is four bytes longer, and past
-// that Chrome is given TMPDIR itself. Either way TMPDIR is left as it was
-// found, whether Chrome quits once a page is read or a stop ends it: a
-// folder of that kind that was there before Chrome started stays. The edges
-// of the shorter name move with the digits of the pid of the process that
-// starts Chrome, which works them out.
+// Chromium's socket, whose folder's name is four bytes longer, past that
+// Chrome is given TMPDIR itself, and past the 66 bytes that leave the
+// socket room there ".", the profile it starts in. Each way TMPDIR is left
+// as it was found, whether Chrome quits once a page is read or a stop ends
+// it: a folder of that kind that was there before Chrome started stays. The
+// edges of the shorter name move with the digits of the pid of the process
+// that starts Chrome, which works them out.
 test("a Chrome with network access leaves any TMPDIR it can start from as it found it, however long its path", { skip: process.platform !== "linux" && "the temp folder is left as it is elsewhere" }, async () => {
   const file = standInChrome(tmp());
   const script = `
@@ -1895,8 +1897,9 @@ const path = require("path");
 const [base, length, how] = process.argv.slice(1);
 const digits = String(process.pid).length;
 const bytes = { last: 51 - digits, past: 52 - digits }[length] || Number(length);
-const temp = path.join(base, "x".repeat(bytes - base.length - 1));
-fs.mkdirSync(temp);
+let temp = base;
+while (temp.length < bytes) temp = path.join(temp, "x".repeat(bytes - temp.length > 250 ? 200 : bytes - temp.length - 1));
+fs.mkdirSync(temp, { recursive: true });
 fs.mkdirSync(path.join(temp, "com.google.Chrome.chrome_chrome_url_fetcher_.Before"));
 process.env.TMPDIR = temp;
 const out = require(${JSON.stringify(path.join(__dirname, "..", "src", "out.js"))});
@@ -1911,7 +1914,7 @@ launch({ W: 100, H: 100, network: true }).then((browser) => {
 ${WAITS}
 `;
   for (const how of ["close", "stop"]) {
-    for (const length of ["33", "last", "past", "66"]) {
+    for (const length of ["33", "last", "past", "66", "67", "3748"]) {
       const saw = path.join(tmp(), "saw");
       const child = spawn(process.execPath, ["-e", script, shortTmp(), length, how], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LAUNCH_FILM_CHROME: file, STAND_IN: "fetching", STAND_IN_SAW: saw } });
       let said = "";
@@ -1928,9 +1931,28 @@ ${WAITS}
       if (profile) {
         assert.equal(path.dirname(given), temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
         assert.ok(path.basename(given).startsWith(profile), `${how}, ${bytes} bytes: Chrome's TMPDIR was ${given}`);
-      } else assert.equal(given, temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
+      } else assert.equal(given, bytes > 66 ? "." : temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
     }
   }
+});
+
+// A Chrome whose temp folder is ".", its profile, links its socket by a
+// path from there (chrome.js, tempOf). Read from the folder the run started
+// in, the link named a folder of another program's there.
+test("the socket folder a Chrome links from its profile by a path from it is read there, and a folder of that name where the run started stays", { skip: process.platform === "win32" && "links" }, () => {
+  const temp = shortTmp();
+  const name = "com.google.Chrome.AbCdEf";
+  const profile = path.join(temp, "launch-film-chrome-1-AbCdEf");
+  write(temp, { [`${name}/keep.txt`]: "another program's", [`launch-film-chrome-1-AbCdEf/${name}/SingletonSocket`]: "" });
+  fs.symlinkSync(`./${name}/SingletonSocket`, path.join(profile, "SingletonSocket"));
+  const script = `
+const out = require(${JSON.stringify(path.join(__dirname, "..", "src", "out.js"))});
+out.closeProfile(process.argv[1]);
+require("fs").rmSync(process.argv[1], { recursive: true, force: true });
+`;
+  const r = spawnSync(process.execPath, ["-e", script, profile], { cwd: temp, encoding: "utf8", timeout: 20_000, env: { ...process.env, TMPDIR: temp } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(snap(temp), { [`${name}/`]: "folder", [`${name}/keep.txt`]: "another program's" });
 });
 
 // lf- is a name other programs may give their folders too. Of the folders
