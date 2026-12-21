@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { available, mustRun, probe } = require("../src/ffmpeg");
+const { available, mustRun, probe, readPixels } = require("../src/ffmpeg");
 const { checkFilm, parseExpect, parseSeconds, parseAllow, judgeStretches } = require("../src/check");
 const { readCues } = require("../src/cues");
 const { detectCuts, givenCuts, readTimeline, saveFrames } = require("../src/frames");
@@ -283,7 +283,7 @@ test("a film is checked by measuring it", { skip }, async () => {
   assert.ok(Math.abs(black.from - 2) < 0.05 && Math.abs(black.to - 3) < 0.05, JSON.stringify(black));
   const report = fs.readFileSync(path.join(r.dir, "CHECK.md"), "utf8");
   assert.match(report, /^# film\.mp4: FAIL \(loudness\)/);
-  assert.ok(report.includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on the beat, yellow near it, red off it, white not judged), the beats and bars and the hits along the bottom, and the target loudness dashed.\n"), report);
+  assert.ok(report.includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on the beat, yellow near it, red off it, white not judged, a soft change grey and dashed), the beats and bars and the hits along the bottom, and the target loudness dashed.\n"), report);
   // The help says what --cues is for, a track with no steady beat's too.
   assert.match(require("../bin/launch-film.js").HELP, /--cues <file> +The music's cues\.json, to check the cuts on the beat,\n +or on the hits and seams of a track with no steady\n +beat\.\n/);
   assert.ok(!/[\u2013\u2014]/.test(report), "CHECK.md has no dashes");
@@ -305,11 +305,48 @@ test("cuts off the beat fail, and stretches given as meant pass", { skip }, asyn
   const meant = await checkFilm(file, { allow: "2-3,4-6,6-9", out: path.join(dir, "meant") });
   // No cues and no loudness asked for: the cuts in white, and nothing along
   // the bottom.
-  assert.ok(fs.readFileSync(path.join(meant.dir, "CHECK.md"), "utf8").includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (white, a soft change grey).\n"));
+  assert.ok(fs.readFileSync(path.join(meant.dir, "CHECK.md"), "utf8").includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (white, a soft change grey and dashed).\n"));
   assert.equal(status(meant, "black"), "pass");
   assert.equal(status(meant, "still picture"), "pass");
   assert.equal(status(meant, "silence"), "pass");
   assert.equal(meant.pass, true);
+});
+
+// CHECK.md says how wave.png draws the cuts: a hard one a white line, and a
+// soft change, found in the picture where two shots blend, a grey and dashed
+// one. It said "a soft change grey" alone.
+test("CHECK.md's words of a cut and of a soft change are how wave.png draws them: a white line, and a grey and dashed one", { skip }, async () => {
+  const dir = tmp();
+  const file = path.join(dir, "blend.mp4");
+  // Red, which blends into blue over 0.4 s at 2 s, and is cut to green at 4.
+  const made = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=30:d=2.4", "-f", "lavfi", "-i", "color=blue:s=320x180:r=30:d=2", "-f", "lavfi", "-i", "color=lime:s=320x180:r=30:d=2",
+    "-filter_complex", "[0][1]xfade=transition=fade:duration=0.4:offset=2[a];[a][2]concat=n=2[v]", "-map", "[v]", "-pix_fmt", "yuv420p", file], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(made.status, 0, made.stderr);
+  const r = await checkFilm(file, { out: path.join(dir, "check") });
+  const drawn = r.cuts.slice(1).map((c) => c.hard);
+  assert.deepEqual([...drawn].sort(), [false, true], JSON.stringify(r.cuts));
+  assert.ok(fs.readFileSync(path.join(r.dir, "CHECK.md"), "utf8").includes("with the cuts as lines (white, a soft change grey and dashed)."));
+  const { data, width, height } = readPixels(path.join(r.dir, "wave.png"));
+  // The column with the most pixels of a colour, each run of them.
+  const line = (hex) => {
+    const rgb = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+    let best = [];
+    for (let x = 0; x < width; x++) {
+      const runs = [];
+      for (let y = 0; y < height; y++) {
+        const at = 4 * (y * width + x);
+        if (!rgb.every((v, i) => Math.abs(data[at + i] - v) < 6)) continue;
+        if (runs.length && runs.at(-1).to === y - 1) runs.at(-1).to = y;
+        else runs.push({ from: y, to: y });
+      }
+      const count = (list) => list.reduce((sum, run) => sum + run.to - run.from + 1, 0);
+      if (count(runs) > count(best)) best = runs;
+    }
+    return best;
+  };
+  const [soft, hard] = [line("#9CA3AF"), line("#E5E7EB")];
+  assert.ok(soft.length > 10 && soft.every((run) => run.to - run.from < 12), `a soft change is dashed: ${JSON.stringify(soft).slice(0, 200)}`);
+  assert.ok(hard.some((run) => run.to - run.from > 100), `a cut is one line: ${JSON.stringify(hard).slice(0, 200)}`);
 });
 
 // musicfit 0.3.0's cues.json for a track with no steady beat, as it wrote
@@ -337,7 +374,7 @@ test("the cues of a track with no steady beat, musicfit's with empty beats and b
   // wave.png as it is drawn: the cuts' colours of a track with no steady
   // beat, and the hits and the seams along the bottom, no beat, no bar and
   // no target loudness, none being asked for.
-  assert.ok(report.includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on a hit or a seam, yellow near one, white not judged), the hits and the seams along the bottom.\n"), report);
+  assert.ok(report.includes("\n- wave.png: the sound's outline and loudness over time, with the cuts as lines (green on a hit or a seam, yellow near one, white not judged, a soft change grey and dashed), the hits and the seams along the bottom.\n"), report);
   assert.ok(!/[–—]/.test(report), "CHECK.md has no dashes");
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(picture.dir, "check.json"), "utf8")).cues, { fps: 30, beats: 0, bars: 0, hits: [6], seams: [5], bpm: null, seconds: 12 });
   // Cuts given on the seam and 2 frames past the hit: on one, near the other.

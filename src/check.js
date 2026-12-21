@@ -409,7 +409,8 @@ function report(r, { film, source }) {
   // beats and bars, the hits and the seams, each only where there are some;
   // the target loudness where one was asked for.
   const lane = r.cues ? [r.cues.beats ? "the beats and bars" : "", r.cues.hits.length ? "the hits" : "", r.cues.seams.length ? "the seams" : ""].filter(Boolean) : [];
-  const colours = !r.cues ? "white, a soft change grey" : r.cues.beats ? "green on the beat, yellow near it, red off it, white not judged" : "green on a hit or a seam, yellow near one, white not judged";
+  // A soft change, which no cue judges, is grey and dashed in each.
+  const colours = `${!r.cues ? "white" : r.cues.beats ? "green on the beat, yellow near it, red off it, white not judged" : "green on a hit or a seam, yellow near one, white not judged"}, a soft change grey and dashed`;
   const target = r.checks.some((c) => c.name === "loudness" && c.expected);
   lines.push("", "## Pictures", "", "- sheet.png: a frame from each shot, once its entrance has played, with the cut's number and time.",
     `- wave.png: the sound's outline and loudness over time, with the cuts as lines (${colours})${lane.length ? `, ${listed(lane)} along the bottom` : ""}${target ? ", and the target loudness dashed" : ""}.`, "");
