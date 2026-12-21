@@ -552,11 +552,11 @@ test("a plan looks at Chrome only as it is about to start it to read the page, a
 // Node's spawn starts a program named without an extension on Windows as
 // that name with .com, else .exe, added (libuv's search_path), so such a
 // name given in LAUNCH_FILM_FFMPEG, or found on PATH, is looked at so too,
-// where it was refused as not there: with each extension of PATHEXT, in its
-// order, as program.js looks (test/program.test.js).
+// where it was refused as not there: with .com and .exe after it, whatever
+// PATHEXT holds, as program.js looks (test/program.test.js).
 test("on Windows a program named without .exe is looked at as spawn starts it, with .com and then .exe", () => {
   const { namesOf } = require("../src/program");
-  const win = { env: { PATHEXT: ".COM;.EXE" }, platform: "win32" };
+  const win = { env: { PATHEXT: ".CMD" }, platform: "win32" };
   assert.deepEqual(namesOf("C:\\ffmpeg\\bin\\ffmpeg", win), ["C:\\ffmpeg\\bin\\ffmpeg.com", "C:\\ffmpeg\\bin\\ffmpeg.exe"]);
   assert.deepEqual(namesOf("C:\\ffmpeg\\bin\\ffmpeg.exe", win), ["C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\ffmpeg\\bin\\ffmpeg.exe.com", "C:\\ffmpeg\\bin\\ffmpeg.exe.exe"]);
   assert.deepEqual(namesOf("C:\\tools\\my.ffmpeg", win), ["C:\\tools\\my.ffmpeg", "C:\\tools\\my.ffmpeg.com", "C:\\tools\\my.ffmpeg.exe"]);

@@ -384,8 +384,8 @@ function check(name) {
     // A bare name is looked for in PATH's absolute folders only, never in
     // the folder a program starts in (program.js), as the system looks: past
     // a folder, a file it may not run and one whose interpreter or loader is
-    // not there, to the first that may run, on Windows with each extension
-    // of PATHEXT. Where none may run, the first passed over is told of.
+    // not there, to the first that may run, on Windows with .com and .exe
+    // after the name. Where none may run, the first passed over is told of.
     const bare = value || p.bare;
     const found = findProgram(bare, { accept: startable });
     file = found || placesOf(bare).find((at) => !look(at).missing);
