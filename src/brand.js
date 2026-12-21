@@ -466,40 +466,37 @@ function runOnce(command, url, dir, log, namedBy = "") {
 }
 
 // The last lines a program wrote, as it writes them in pieces: the last
-// LINES_KEPT, each held to LINE_MOST characters, one longer cut in the
-// middle, its start and its end kept, as a program says first what went
-// wrong and then names what it was. Only the last 3000 characters of what
-// easybrandkit said were kept, so a last line past them, as one with an
-// address of thousands of characters in it, came without its start, which
-// held the reason.
+// LINES_KEPT, each told in LINE_MOST characters at most. A word longer than
+// WORD_MOST, as a path or an address, keeps its start and its end, so the
+// words around it stay whole: launch-film's verify found easybrandkit's
+// line of a folder it could not make cut in its middle, where its reason,
+// "(ENAMETOOLONG)", stood between two paths of 4000 bytes. A line that is
+// still longer keeps its start and its end; of a line that comes longer
+// than LINE_HELD, only its start and its end are held as it comes.
 const LINE_MOST = 3000;
 const LINES_KEPT = 8;
+const WORD_MOST = 200;
+const LINE_HELD = 65536;
+const toldLine = (line) => {
+  const short = line.replace(new RegExp(`\\S{${WORD_MOST + 1},}`, "g"), (word) => `${word.slice(0, WORD_MOST / 2 - 2)}...${word.slice(2 - WORD_MOST / 2)}`);
+  return short.length > LINE_MOST ? `${short.slice(0, LINE_MOST / 2)}...${short.slice(-LINE_MOST / 2)}` : short;
+};
 function lastLines() {
   const lines = [];
-  let head = "";
-  let tail = "";
-  let cut = false;
-  const line = () => (cut ? `${head}...${tail}` : head + tail);
+  let line = "";
   return {
     add(text) {
       for (const [i, piece] of String(text).split("\n").entries()) {
         if (i > 0) {
-          lines.push(line());
+          lines.push(toldLine(line));
           if (lines.length > LINES_KEPT) lines.shift();
-          head = "";
-          tail = "";
-          cut = false;
+          line = "";
         }
-        const room = LINE_MOST / 2 - head.length;
-        head += piece.slice(0, Math.max(0, room));
-        tail += piece.slice(Math.max(0, room));
-        if (tail.length > LINE_MOST / 2) {
-          tail = tail.slice(-LINE_MOST / 2);
-          cut = true;
-        }
+        line += piece;
+        if (line.length > LINE_HELD) line = `${line.slice(0, LINE_HELD / 2)}${line.slice(-LINE_HELD / 2)}`;
       }
     },
-    text: () => [...lines, line()].join("\n"),
+    text: () => [...lines, toldLine(line)].join("\n"),
   };
 }
 

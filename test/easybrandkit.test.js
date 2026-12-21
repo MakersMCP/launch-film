@@ -88,16 +88,42 @@ test("the easybrandkit to run: the one a path names, one on PATH that takes its 
 // What easybrandkit said last is told with the failure: launch-film kept
 // only the last 3000 characters it wrote, so a last line past them, as one
 // naming an address of thousands of characters, came without its start,
-// where easybrandkit says what went wrong. A long line keeps its start and
-// its end, cut in the middle.
-test("easybrandkit's last line, however long, is told with its start, where it says what went wrong, and its end", async () => {
+// where easybrandkit says what went wrong; and then cut a long line in its
+// middle, where easybrandkit's reason stood between two paths of thousands
+// of bytes (launch-film's verify). A long word, as a path or an address,
+// keeps its start and its end, and the words around it stay whole.
+test("easybrandkit's last line, however long, is told whole but for the middle of a long path or address, so what it says went wrong stays", async () => {
   const dir = fs.realpathSync.native(tmp());
   const script = path.join(dir, "easybrandkit.js");
   const long = `https://acme.example/${"a".repeat(8000)}`;
-  fs.writeFileSync(script, `${VERSION_ONLY}process.stderr.write("easybrandkit: Could not open " + ${JSON.stringify(long)} + ": net::ERR_FAILED\\n"); process.exit(1);\n`);
+  const folder = `/home/me/${"f".repeat(4040)}`;
+  const lines = [
+    `easybrandkit: Could not open ${long}: net::ERR_FAILED`,
+    `The kit could not be made in ${folder}: ${folder}/.easybrandkit-part-1234567-0a1b2c3d: name too long (ENAMETOOLONG). ${folder} was not made.`,
+  ];
+  for (const line of lines) {
+    fs.writeFileSync(script, `${VERSION_ONLY}process.stderr.write(${JSON.stringify(`${line}\n`)}); process.exit(1);\n`);
+    await assert.rejects(runEasybrandkit("https://acme.example", path.join(dir, "kit"), { command: script }), (err) => {
+      const told = err.message.replace(/^easybrandkit failed \(exit 1\): /, "");
+      assert.ok(told !== err.message, err.message);
+      // Each long word as its start and its end, the rest as written.
+      const words = line.split(" ");
+      const said = told.split(" ");
+      assert.equal(said.length, words.length);
+      for (const [i, word] of words.entries()) {
+        if (word.length <= 200) assert.equal(said[i], word);
+        else assert.equal(said[i], `${word.slice(0, 98)}...${word.slice(-98)}`);
+      }
+      assert.match(told, /\(ENAMETOOLONG\)|net::ERR_FAILED$/);
+      return true;
+    });
+  }
+  // A line of many words that is still too long keeps its start and end.
+  const many = Array.from({ length: 2000 }, (_, i) => `word${i}`).join(" ");
+  fs.writeFileSync(script, `${VERSION_ONLY}process.stderr.write(${JSON.stringify(`${many}\n`)}); process.exit(1);\n`);
   await assert.rejects(runEasybrandkit("https://acme.example", path.join(dir, "kit"), { command: script }), (err) => {
-    assert.match(err.message, /^easybrandkit failed \(exit 1\): easybrandkit: Could not open https:\/\/acme\.example\/a+\.\.\.a+: net::ERR_FAILED$/);
-    assert.ok(err.message.length < 3200, String(err.message.length));
+    assert.ok(err.message.length < 3100, String(err.message.length));
+    assert.match(err.message, /: word0 word1 .*\.\.\..* word1999$/);
     return true;
   });
 });
