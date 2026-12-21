@@ -1314,7 +1314,7 @@ test("an option a command does not take, or a value it cannot use, is refused by
     [["check", "film.mp4", "--expect", "0x1080"], '--expect "0x1080": the size and the frame rate must be above 0, as in 1920x1080@30'],
     // An easybrandkit is given by a path alone, whether or not the command
     // comes to run it.
-    [[...plan, "--easybrandkit", "node -e process.exit(0)"], `--easybrandkit "node -e process.exit(0)" names no file, and a command with its arguments is not taken: ${EASYBRANDKIT}`],
+    [[...plan, "--easybrandkit", "node -e process.exit(0)"], `--easybrandkit "node -e process.exit(0)" names no program in your PATH's absolute folders, where a name alone is looked for, and a command with its arguments is not taken: ${EASYBRANDKIT}`],
     [[url, "--out", out, "--easybrandkit", dir], `--easybrandkit "${dir}" is a folder: ${EASYBRANDKIT}`],
     [["stills", film, "--easybrandkit", path.join(dir, "easybrandkit.js")], `--easybrandkit "${path.join(dir, "easybrandkit.js")}" names no file: ${EASYBRANDKIT}`],
     // A program that is not easybrandkit's is not run, as npx would fetch

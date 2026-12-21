@@ -199,11 +199,12 @@ function scriptTrouble({ program, rest }, depth) {
   if (looked.missing) return `is a script whose #! line names ${program}, which is not there`;
   if (looked.folder) return `is a script whose #! line names ${program}, a folder`;
   if (looked.trouble && !looked.script) return `is a script whose #! line names ${program}, which may not be run`;
-  // env looks the program it starts up on PATH.
+  // env looks the program it starts up on PATH, which holds its absolute
+  // folders alone for it (program.js wholePath).
   if (path.basename(program) === "env") {
     const words = rest.replace(/^-S\s*/, "").split(/[ \t]+/).filter((w) => w && !w.startsWith("-") && !w.includes("="));
     const wanted = words[0];
-    if (wanted && !wanted.includes("/") && !onPath(wanted)) return `is a script whose #! line has env start ${wanted}, which is not on your PATH`;
+    if (wanted && !wanted.includes("/") && !onPath(wanted)) return `is a script whose #! line has env start ${wanted}, which is not in your PATH's absolute folders`;
     if (wanted && wanted.includes("/") && !runnable(wanted)) return `is a script whose #! line has env start ${wanted}, which ${exists(wanted) ? "may not be run" : "is not there"}`;
   }
   return "";
@@ -367,7 +368,7 @@ function check(name) {
   if (set && set.relative) return refuse(relativeWords(variable, value, fix));
   if (name === "chrome") {
     const { findChrome } = require("./chrome");
-    if (variable && set.missing) return refuse(`${variable} names ${value}, which is not on your PATH. ${fix}`);
+    if (variable && set.missing) return refuse(`${variable} names ${value}, which is not in your PATH's absolute folders. ${fix}`);
     if (variable) {
       file = set.file;
       where = isBare(value) ? `${variable} names ${value}, and ${file}, the one on your PATH,` : `${variable} points to ${file}, which`;
@@ -389,7 +390,7 @@ function check(name) {
     const bare = value || p.bare;
     const found = findProgram(bare, { accept: startable });
     file = found || placesOf(bare).find((at) => !look(at).missing);
-    if (!file) return refuse(variable ? `${variable} names ${bare}, which is not on your PATH. ${fix}` : `none is on your PATH. ${fix}`);
+    if (!file) return refuse(variable ? `${variable} names ${bare}, which is not in your PATH's absolute folders. ${fix}` : `none is in your PATH's absolute folders. ${fix}`);
     where = variable ? `${variable} names ${bare}, and ${file}, the one on your PATH,` : `${file}, the ${name} on your PATH,`;
   }
   const seen = look(file);

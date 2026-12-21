@@ -134,9 +134,9 @@ for (const name of ["spawnSync", "spawn"]) {
 test("an ffmpeg or ffprobe named by a name that is not on PATH, and none on PATH at all, are refused", { skip }, () => {
   const empty = tmp();
   for (const program of ["ffmpeg", "ffprobe"]) {
-    refused(run(program, { [VARIABLE[program]]: "launch-film-no-such-program" }), `${LEAD[program]}${VARIABLE[program]} names launch-film-no-such-program, which is not on your PATH. ${SET[program]}`, program);
+    refused(run(program, { [VARIABLE[program]]: "launch-film-no-such-program" }), `${LEAD[program]}${VARIABLE[program]} names launch-film-no-such-program, which is not in your PATH's absolute folders. ${SET[program]}`, program);
     refused(run(program, { PATH: empty, LAUNCH_FILM_FFMPEG: "", LAUNCH_FILM_FFPROBE: "", ...(program === "ffprobe" ? { LAUNCH_FILM_FFMPEG: ffmpeg } : {}) }),
-      `${LEAD[program]}none is on your PATH. ${INSTALL_ONE[program]}`, `${program} with nothing on PATH`);
+      `${LEAD[program]}none is in your PATH's absolute folders. ${INSTALL_ONE[program]}`, `${program} with nothing on PATH`);
   }
   // Chrome, found nowhere, in the words makersmcp reads.
   const r = run("chrome", { PATH: empty, LAUNCH_FILM_FFMPEG: ffmpeg, LAUNCH_FILM_FFPROBE: ffprobe, LAUNCH_FILM_CHROME: "", CHROME_PATH: "" });
@@ -224,6 +224,36 @@ test("a program named ffmpeg or ffprobe in the folder launch-film runs in never 
   assert.equal(chrome.status, 1, chrome.stderr);
   assert.equal(chrome.stderr, `${LEAD.chrome}LAUNCH_FILM_CHROME is bin/chrome, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${SET.chrome}\n`);
   assert.ok(!fs.existsSync(ran), "nothing ran");
+});
+
+// A shell finds a program through a relative folder of PATH too, and one
+// that only such a folder holds was told as "not on your PATH", which is
+// untrue to a user whose shell starts it by that name.
+test("a program that only a relative folder of PATH holds, which a shell finds there, is told as in none of PATH's absolute folders, and never runs", { skip }, () => {
+  const { film, folder } = where();
+  const start = tmp();
+  const ran = path.join(tmp(), "ran.log");
+  fs.mkdirSync(path.join(start, "tools"));
+  for (const name of ["ffmpeg", "ffprobe", "npx", "easybrandkit", "my-program"]) fs.writeFileSync(path.join(start, "tools", name), `#!/bin/sh\necho ${name} >> '${ran}'\n`, { mode: 0o755 });
+  const PATH = `tools:${tmp()}`;
+  assert.equal(spawnSync("/bin/sh", ["-c", "command -v my-program ffmpeg npx"], { cwd: start, encoding: "utf8", env: { PATH } }).stdout.split("\n")[0], "tools/my-program");
+  const both = { LAUNCH_FILM_FFMPEG: ffmpeg, LAUNCH_FILM_FFPROBE: ffprobe };
+  const how = "nstall easybrandkit (npm install -g easybrandkit@";
+  for (const [args, env, said] of [
+    [["check", film], { LAUNCH_FILM_FFMPEG: "my-program" }, `${LEAD.ffmpeg}LAUNCH_FILM_FFMPEG names my-program, which is not in your PATH's absolute folders. ${SET.ffmpeg}`],
+    [["check", film], {}, `${LEAD.ffmpeg}none is in your PATH's absolute folders. ${INSTALL_ONE.ffmpeg}`],
+    [["check", film], { LAUNCH_FILM_FFMPEG: ffmpeg, LAUNCH_FILM_FFPROBE: "my-program" }, `${LEAD.ffprobe}LAUNCH_FILM_FFPROBE names my-program, which is not in your PATH's absolute folders. ${SET.ffprobe}`],
+    [["render", path.join(folder, "film.json")], { ...both, LAUNCH_FILM_CHROME: "my-program" }, `${LEAD.chrome}LAUNCH_FILM_CHROME names my-program, which is not in your PATH's absolute folders. ${SET.chrome}`],
+    [["plan", "acme.example"], { ...both, LAUNCH_FILM_CHROME: ffmpeg }, `launch-film: npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched. I${how}`],
+    [["plan", "acme.example", "--easybrandkit", "easybrandkit"], both, `launch-film: --easybrandkit "easybrandkit" names no program in your PATH's absolute folders, where a name alone is looked for`],
+  ]) {
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { cwd: start, encoding: "utf8", timeout: 60_000,
+      env: { ...process.env, LAUNCH_FILM_FFMPEG: "", LAUNCH_FILM_FFPROBE: "", LAUNCH_FILM_CHROME: "", CHROME_PATH: "", LAUNCH_FILM_EASYBRANDKIT: "", PATH, ...env } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(r.stderr.slice(0, said.length), said, args.join(" "));
+  }
+  assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+  assert.deepEqual(fs.readdirSync(start), ["tools"]);
 });
 
 // An ffmpeg or an ffprobe a setting names can be a script, as a wrapper
@@ -329,7 +359,7 @@ test("a plan, the one-go command and stills refuse a relative CHROME_PATH or LAU
   // No npx and no easybrandkit on PATH: a plan could not run easybrandkit.
   const none = tmp();
   const missing = once({ command: "plan", url }, { PATH: none });
-  assert.match(missing.stderr, new RegExp(`^launch-film: npx is not on your PATH, so easybrandkit cannot be fetched\\. Install easybrandkit \\(npm install -g easybrandkit@\\S+\\), .*, and ${escape(missing.file)} was left as it was\\.\\n$`));
+  assert.match(missing.stderr, new RegExp(`^launch-film: npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched\\. Install easybrandkit \\(npm install -g easybrandkit@\\S+\\), .*, and ${escape(missing.file)} was left as it was\\.\\n$`));
   assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
 });
 

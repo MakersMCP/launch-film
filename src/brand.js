@@ -204,7 +204,7 @@ function namedEasybrandkit(given = "", { look = true } = {}) {
   // whole name.
   const cmd = windows && !path.win32.extname(raw) ? `${raw}.cmd` : "";
   const named = given && isBare(raw) ? findProgram(raw) || (cmd && findProgram(cmd)) : raw;
-  if (!named) return refuse(`names no program on your PATH, where a name alone is looked for${line}`);
+  if (!named) return refuse(`names no program in your PATH's absolute folders, where a name alone is looked for${line}`);
   let file;
   let stat;
   try {
@@ -292,7 +292,7 @@ function scriptOfNpx() {
 // easybrandkit cannot be fetched, which is said before any work.
 function npxOnPath(name) {
   const file = findProgram(name);
-  if (!file) throw new Error(`npx is not on your PATH, so easybrandkit cannot be fetched. ${HOW}`);
+  if (!file) throw new Error(`npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched. ${HOW}`);
   return file;
 }
 
@@ -307,7 +307,7 @@ function unfetchable(given = "") {
   if (given || process.env.LAUNCH_FILM_EASYBRANDKIT) return null;
   const windows = process.platform === "win32";
   if (onPath(windows ? "easybrandkit.cmd" : "easybrandkit")) return null;
-  return findProgram(windows ? "npx.cmd" : "npx") ? null : `npx is not on your PATH, so easybrandkit cannot be fetched. ${HOW}`;
+  return findProgram(windows ? "npx.cmd" : "npx") ? null : `npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched. ${HOW}`;
 }
 
 // Runs easybrandkit for a URL into a folder. Resolves the path of brand.json.

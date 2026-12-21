@@ -70,7 +70,7 @@ test("the easybrandkit to run: the one a path names, one on PATH that takes its 
     // would be looked up again; with none there, easybrandkit cannot be
     // fetched, which is said before any work, where its bare name was run
     // and failed once the plan was under way.
-    assert.throws(() => easybrandkitCommands(), { message: `npx is not on your PATH, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
+    assert.throws(() => easybrandkitCommands(), { message: `npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
     const npx = path.join(dir, "npx");
     fs.writeFileSync(npx, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const fetched = [[npx, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [npx, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]];
@@ -137,7 +137,7 @@ test("easybrandkit's last line, however long, is told whole but for the middle o
 const HOW = "give the path of easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed";
 const FULL = HOW.replace("the path", "the full path");
 const LINE = "names no file, and a command with its arguments is not taken";
-const BARE = "names no program on your PATH, where a name alone is looked for, and a command with its arguments is not taken";
+const BARE = "names no program in your PATH's absolute folders, where a name alone is looked for, and a command with its arguments is not taken";
 const RELATIVE = "is not a full path, and a command with its arguments is not taken";
 const NOT_EBK = `is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (${process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit"})`;
 
@@ -690,7 +690,7 @@ test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node
   // With no npx.cmd on PATH, none is started by its bare name, which
   // Windows looks for in the folder a program starts in first: easybrandkit
   // cannot be fetched, which is said before any work.
-  assert.deepEqual(commandsOnWindows(dir), { refused: `npx is not on your PATH, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
+  assert.deepEqual(commandsOnWindows(dir), { refused: `npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
   // npx.cmd alone, with no npm script beside it, by its whole path.
   const cmd = put("npx.cmd");
   assert.deepEqual(commandsOnWindows(dir), [[cmd, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [cmd, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]]);
@@ -1104,7 +1104,7 @@ test("--easybrandkit given a name alone runs the one of that name in PATH's abso
       assert.deepEqual(easybrandkitCommands("easybrandkit"), [[process.execPath, kit]], PATH);
     }
     process.env.PATH = ".";
-    assert.throws(() => easybrandkitCommands("easybrandkit"), { message: `--easybrandkit "easybrandkit" names no program on your PATH, where a name alone is looked for: ${HOW}` });
+    assert.throws(() => easybrandkitCommands("easybrandkit"), { message: `--easybrandkit "easybrandkit" names no program in your PATH's absolute folders, where a name alone is looked for: ${HOW}` });
     // A path with a folder in it is the option's, read from that folder.
     assert.deepEqual(easybrandkitCommands(`.${path.sep}easybrandkit`), [[path.join(start, "easybrandkit")]]);
   } finally {

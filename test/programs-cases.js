@@ -71,7 +71,7 @@ function makeCases(dir) {
   add("a script whose #! program is not there", put("badinterp", "#!/nonexistent/sh\nexit 0\n"), "which is a script whose #! line names /nonexistent/sh, which is not there");
   add("a script whose #! program is a folder", put("dirinterp", "#!/usr\nexit 0\n"), "which is a script whose #! line names /usr, a folder");
   add("a script whose #! program may not be run", put("nointerp", "#!/etc/passwd\nexit 0\n"), "which is a script whose #! line names /etc/passwd, which may not be run");
-  add("a script whose env program is not on PATH", put("envmiss", "#!/usr/bin/env launch-film-no-such-program\n"), "which is a script whose #! line has env start launch-film-no-such-program, which is not on your PATH");
+  add("a script whose env program is not on PATH", put("envmiss", "#!/usr/bin/env launch-film-no-such-program\n"), "which is a script whose #! line has env start launch-film-no-such-program, which is not in your PATH's absolute folders");
   add("a Windows program", put("pe", Buffer.concat([Buffer.from("4d5a90000300000004000000ffff0000b800000000000000400000000000000000", "hex"), Buffer.alloc(4096)])),
     `which is a Windows program, which does not run on ${{ linux: "Linux", darwin: "macOS" }[process.platform] || process.platform}`);
   add("a macOS program", put("macho", Buffer.concat([Buffer.from("cffaedfe07000001030000000200000010000000", "hex"), Buffer.alloc(4096)])), "which is a macOS program, which does not run on Linux");
