@@ -132,3 +132,38 @@ test("a family noted as missing is asked for again a day later", async () => {
     web.get = saved[1];
   }
 });
+
+// The cache is the run's to keep faces in, not a folder it needs: one that
+// cannot be made, as one whose path is past what Linux takes or one under a
+// file, or that can and holds no file, as one so long that a file's path in
+// it is past that, leaves the run its faces, fetched for it alone, where a
+// render and stills drew the system's sans in their place.
+test("a cache folder that cannot be made, or in which no file can, leaves the run its faces, fetched for it alone, and says nothing raw", async () => {
+  const dir = tmp();
+  const file = path.join(dir, "a-file");
+  fs.writeFileSync(file, "");
+  let deep = dir;
+  while (Buffer.byteLength(deep) < 4100) deep = path.join(deep, "c".repeat(200));
+  // Its fonts/ takes 4090 bytes as a whole path.
+  let full = dir;
+  while (Buffer.byteLength(full) < 4090 - "/fonts".length) {
+    const left = 4090 - "/fonts".length - Buffer.byteLength(full) - 1;
+    full = path.join(full, "f".repeat(left > 250 ? 200 : left));
+  }
+  const saved = [process.env.LAUNCH_FILM_CACHE, web.get];
+  try {
+    for (const cache of [deep, path.join(file, "cache"), ...(process.platform === "linux" ? [full] : [])]) {
+      process.env.LAUNCH_FILM_CACHE = cache;
+      assert.equal(cacheDir(), cache === full ? path.join(full, "fonts") : null, cache.slice(0, 80));
+      web.get = async (url) => answer(url);
+      assert.match(await loadFont("Acme Sans", [400]), /src: url\(data:font\/woff2;base64,AQID\)/);
+      // A family Google does not have, whose note cannot be kept either.
+      web.get = async () => ({ ok: false, status: 400, url: "", headers: {}, body: Buffer.from("") });
+      assert.equal(await loadFont("No Such Family", [400]), "");
+    }
+  } finally {
+    if (saved[0] === undefined) delete process.env.LAUNCH_FILM_CACHE;
+    else process.env.LAUNCH_FILM_CACHE = saved[0];
+    web.get = saved[1];
+  }
+});

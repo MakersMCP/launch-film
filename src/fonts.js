@@ -25,11 +25,20 @@ const web = require("./web");
 
 const MISSING_FOR = 24 * 60 * 60 * 1000;
 
+// The folder the faces are kept in, or null where it cannot be made, as
+// one whose path is longer than the system takes, or one in a folder this
+// user may not write in: the faces are then fetched for the run alone, as
+// they are where no file can be made in it. A cache that could not be made
+// counted as a face that could not be had, and the system's sans stood in.
 function cacheDir() {
   const base = process.env.LAUNCH_FILM_CACHE || path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "launch-film");
   const dir = path.join(base, "fonts");
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  } catch {
+    return null;
+  }
 }
 
 // A browser's user agent: Google Fonts answers it with WOFF2 faces.
@@ -49,7 +58,7 @@ async function loadFont(family, weights = [400, 700]) {
   if (!/^[A-Za-z0-9 ]{2,60}$/.test(name)) return "";
   const dir = cacheDir();
   const stem = name.replace(/ /g, "_");
-  const file = path.join(dir, `${stem}-${weights.join("_")}.css`);
+  const file = dir && path.join(dir, `${stem}-${weights.join("_")}.css`);
   try {
     const cached = fs.readFileSync(file, "utf8");
     // A file cut short (by an older release killed mid-write) is fetched again.
@@ -59,7 +68,7 @@ async function loadFont(family, weights = [400, 700]) {
   }
   // Google tells names apart by case, as the file names of a Mac or of
   // Windows do not: the note carries a digest of the name as it is asked.
-  const missing = path.join(dir, `${stem}.${crypto.createHash("sha256").update(name).digest("hex").slice(0, 12)}.missing`);
+  const missing = dir && path.join(dir, `${stem}.${crypto.createHash("sha256").update(name).digest("hex").slice(0, 12)}.missing`);
   try {
     if (Date.now() - fs.statSync(missing).mtimeMs < MISSING_FOR) return "";
   } catch {
@@ -73,8 +82,15 @@ async function loadFont(family, weights = [400, 700]) {
     try {
       css = web.textOf(await get(`${base}&display=block`));
     } catch (err) {
-      // 400 is Google's answer for a family it does not have.
-      if (/HTTP 400/.test(err.message)) fs.writeFileSync(missing, "");
+      // 400 is Google's answer for a family it does not have, noted where
+      // the note can be kept.
+      if (/HTTP 400/.test(err.message) && missing) {
+        try {
+          fs.writeFileSync(missing, "");
+        } catch {
+          // Asked again next time.
+        }
+      }
       return "";
     }
   }
@@ -87,14 +103,19 @@ async function loadFont(family, weights = [400, 700]) {
     const data = (await get(url)).toString("base64");
     out += block.slice(block.indexOf("@font-face")).replace(url, `data:font/woff2;base64,${data}`) + "\n";
   }
-  if (out) {
+  if (out && file) {
     const part = `${file}.${process.pid}.${Math.random().toString(16).slice(2, 10)}.part`;
     try {
       fs.writeFileSync(part, out);
       fs.renameSync(part, file);
     } catch {
-      // Kept for this run only.
-      fs.rmSync(part, { force: true });
+      // Kept for this run only. What was written of it goes, where there
+      // is any: a path longer than the system takes is refused here too.
+      try {
+        fs.rmSync(part, { force: true });
+      } catch {
+        // Nothing was written.
+      }
     }
   }
   return out;
