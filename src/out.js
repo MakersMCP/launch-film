@@ -100,23 +100,35 @@ const isDir = (at) => {
     return false;
   }
 };
-// The first name in the path `file` that the disk it is on, or would be
-// made on, takes in no name, or null. Each name past the nearest folder
-// that is there is looked for in that folder, as a look at the whole path
-// ends at the first folder that is not there, and none past it is looked
-// at. Nothing is made to ask.
-function refusedName(file) {
-  const names = [];
-  let at = path.resolve(file);
-  for (; !isDir(at) && path.dirname(at) !== at; at = path.dirname(at)) names.unshift(path.basename(at));
-  for (const name of names) {
+// Why the system or the disk takes nothing at the path `file`, or null:
+// { size }, its whole path's bytes, where that path, with `room` more for
+// what a run makes in a folder, is longer than the system takes, as macOS
+// takes none of 1024 bytes; or { name }, the first name in it that the disk
+// it is on, or would be made on, takes in no name, as ext4 takes none of 256
+// bytes. lstat answers ENAMETOOLONG for both and makes nothing, so a path as
+// long, but in names of one letter, is asked for first: a long path was told
+// as a name in it that its disk takes. Each name past the nearest folder
+// that is there is then looked for in that folder, as a look at the whole
+// path ends at the first folder that is not there, and none past it is
+// looked at.
+function pastDisk(file, room = 0) {
+  const past = (at) => {
     try {
-      fs.lstatSync(path.join(at, name));
+      fs.lstatSync(at);
+      return false;
     } catch (err) {
-      if (err.code === "ENAMETOOLONG") return name;
+      return err.code === "ENAMETOOLONG";
     }
-  }
-  return null;
+  };
+  const whole = path.resolve(file);
+  const names = [];
+  let at = whole;
+  for (; !isDir(at) && path.dirname(at) !== at; at = path.dirname(at)) names.unshift(path.basename(at));
+  const size = Buffer.byteLength(whole);
+  const rest = size + room - Buffer.byteLength(at);
+  if (past(`${at}${`${path.sep}a`.repeat(rest >> 1)}${"a".repeat(rest % 2)}`)) return { size };
+  const name = names.find((one) => past(path.join(at, one)));
+  return name === undefined ? null : { name };
 }
 // Whether `at` is `folder` or in it. A name in it that begins with two dots,
 // as ..notes.txt, is in it: only .. itself climbs out.
@@ -1407,5 +1419,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, refusedName,
+module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk,
   socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };

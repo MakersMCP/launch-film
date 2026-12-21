@@ -79,8 +79,17 @@ test("the name in a path that its disk takes in none is found past folders that 
   }
   write(dir, { "there/film.mp4": "film" });
   fs.symlinkSync(path.join(dir, "there"), path.join(dir, "link"));
-  for (const at of [long, `there/${long}`, `there/no/such/${long}/film.mp4`, `link/${long}`, `there/film.mp4/${long}`]) assert.equal(out.refusedName(path.join(dir, at)), long, at);
-  for (const at of ["there/film.mp4", "there", "no/such/folder/film.mp4", `no/${"é".repeat(127)}x/film.mp4`, "link/film.mp4"]) assert.equal(out.refusedName(path.join(dir, at)), null, at);
+  for (const at of [long, `there/${long}`, `there/no/such/${long}/film.mp4`, `link/${long}`, `there/film.mp4/${long}`]) assert.deepEqual(out.pastDisk(path.join(dir, at)), { name: long }, at);
+  for (const at of ["there/film.mp4", "there", "no/such/folder/film.mp4", `no/${"é".repeat(127)}x/film.mp4`, "link/film.mp4"]) assert.equal(out.pastDisk(path.join(dir, at)), null, at);
+  // A whole path of 4096 bytes, with the room a run takes in it, is longer
+  // than Linux takes, whatever its names: one of 4095 is not, and a name too
+  // long for its disk is told as that where the path is not too long.
+  const size = (at) => Buffer.byteLength(path.join(dir, at));
+  const room = 4095 - size("there/new");
+  assert.equal(out.pastDisk(path.join(dir, "there/new"), room), null);
+  assert.deepEqual(out.pastDisk(path.join(dir, "there/new"), room + 1), { size: size("there/new") });
+  assert.deepEqual(out.pastDisk(path.join(dir, `there/${long}`), 4095 - size(`there/${long}`)), { name: long });
+  assert.deepEqual(out.pastDisk(path.join(dir, `there/${long}`), 4096 - size(`there/${long}`)), { size: size(`there/${long}`) });
   assert.deepEqual(snap(dir), { "link": `link to ${path.join(dir, "there")}`, "there/": "folder", "there/film.mp4": "film" });
 });
 

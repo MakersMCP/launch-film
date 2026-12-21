@@ -17,7 +17,7 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, refusedName, PART_NAME_MOST, PID_MOST } = require("../src/out");
+const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine } = require("../src/confine");
@@ -478,7 +478,10 @@ function build(r, start = null) {
     named(value, what);
     if (knows(value) && bytes(at(value)) > PATH_MOST) throw new ArgumentError(`${what} ${cut(value)} is ${bytes(at(value))} bytes as a whole path, longer than the ${PATH_MOST} a path may have: give ${give} whose whole path takes at most ${PATH_MOST} bytes`);
   };
+  // Each is noted as well, for the run to ask the disk for (asked).
+  const writes = [];
   const writable = (folder, room, what, who, give) => {
+    if (knows(folder)) writes.push({ folder: at(folder), room, what, who, give });
     if (knows(folder) && bytes(at(folder)) + room > PATH_MOST) throw new ArgumentError(`${what} is ${bytes(at(folder))} bytes as a whole path, and ${who} makes paths up to ${room} bytes longer in it, past the ${PATH_MOST} a path may have: ${give} whose whole path takes at most ${PATH_MOST - room} bytes`);
   };
   const reads = rest[0];
@@ -590,7 +593,7 @@ function build(r, start = null) {
       writable(folder, FILM_ROOM, flags.out !== undefined ? `--out ${cut(flags.out)}` : `The film's folder by default, ${cut(folder)},`, who, flags.out !== undefined ? "give a folder" : "give a folder with --out,");
     }
   }
-  return { ...options, command, takes, rest, flags };
+  return { ...options, command, takes, rest, flags, writes };
 }
 
 // Why `given` is no address of the site, for `command`'s refusal: a plan
@@ -650,27 +653,35 @@ function settled(options) {
   return options;
 }
 
-// The names a run is given, and the ones it makes from them, asked of the
-// disk they are on or would be made on, once the parameters are taken and
-// before any work (src/out.js refusedName): ext4 takes 255 bytes in
-// one name and NTFS 255 characters, on Linux too, so NTFS takes a name of
-// 200 letters of two bytes each and ext4 does not. A render to an --output of
-// such a name on ext4 ran to its end, and then failed in Node's words.
-function asked({ takes, rest, flags }) {
+// The paths a run is given, and the folders it writes to with the room it
+// takes there, as build judged them, asked of the system and of the disk each
+// is on or would be made on, once the parameters are taken and before any
+// work (src/out.js pastDisk): ext4 takes 255 bytes in one name and NTFS 255
+// characters, on Linux too, so NTFS takes a name of 200 letters of two bytes
+// each and ext4 does not. A render to an --output of such a name on ext4 ran
+// to its end, and then failed in Node's words. A whole path within the bound
+// build holds it to can still be too long for macOS, which counts it with the
+// links on it followed, as /tmp is a link to /private/tmp there.
+function asked({ takes, rest, flags, writes }) {
+  const bytes = (text) => Buffer.byteLength(text);
+  const refuse = (past, what, long) => {
+    if (past && past.size) throw new Error(`${what} is ${past.size} bytes as a whole path, ${long} whose whole path is shorter`);
+    if (past) throw new Error(`${what} holds a name of ${bytes(past.name)} bytes, longer than the disk it is for takes in one name: give a shorter one`);
+  };
   const reads = { render: "film.json", "stills <film.json>": "film.json", frames: "film", check: "film" }[takes];
-  const paths = reads ? [[rest[0], `The ${reads} ${cut(rest[0])}`]] : [];
-  for (const key of ["brand", "words", "cues", "easybrandkit", "out", "output"]) {
-    if (flags[key] !== undefined && !(key === "easybrandkit" && isBare(flags[key]))) paths.push([flags[key], `--${key} ${cut(flags[key])}`]);
+  const files = reads ? [[rest[0], `The ${reads} ${cut(rest[0])}`]] : [];
+  for (const key of ["brand", "words", "cues", "easybrandkit"]) {
+    if (flags[key] !== undefined && !(key === "easybrandkit" && isBare(flags[key]))) files.push([flags[key], `--${key} ${cut(flags[key])}`]);
   }
-  for (const [file, what] of paths) {
-    const name = refusedName(file);
-    if (name) throw new Error(`${what} holds a name of ${Buffer.byteLength(name)} bytes, longer than the disk it is for takes in one name: give a shorter one`);
-  }
+  for (const [file, what] of files) refuse(pastDisk(file), what, "longer than the system takes: give one");
+  for (const { folder, room, what, who, give } of writes) refuse(pastDisk(folder, room), what, `and ${who} makes paths up to ${room} bytes longer in it, longer than the system takes: ${give}`);
   if (flags.output === undefined) return;
+  // The film's own name and its timeline's, in the folder asked for above.
   const film = path.resolve(flags.output);
   const beside = timelineOf(film);
-  if (refusedName(path.join(path.dirname(film), beside))) {
-    throw new Error(`--output's name takes ${Buffer.byteLength(path.basename(film))} bytes, and the film's timeline beside it, ${cut(beside)}, would take ${Buffer.byteLength(beside)}, more than the disk there takes in one name: give the film a shorter name`);
+  refuse(pastDisk(film), `--output ${cut(flags.output)}`, "longer than the system takes: give one");
+  if (pastDisk(path.join(path.dirname(film), beside))) {
+    throw new Error(`--output's name takes ${bytes(path.basename(film))} bytes, and the film's timeline beside it, ${cut(beside)}, would take ${bytes(beside)}, more than the disk there takes in one name: give the film a shorter name`);
   }
 }
 

@@ -245,6 +245,81 @@ for (const name of ["lstatSync", "statSync"]) {
   assert.deepEqual(fs.readdirSync(base), [], "nothing was made to ask");
 });
 
+// macOS takes no path of 1024 bytes, however short its names, and counts it
+// with the links on it followed, as /tmp is a link to /private/tmp there, so
+// a path within the bound build holds it to can be too long for it. Its
+// answer is the one it gives for a name too long for a disk, so such a path
+// was told as a name in it that its disk takes. The whole path is asked for
+// first, with the room of a folder a run writes to and in names of one
+// letter. The system's answer is made here by a file loaded first, for each
+// path of 1024 bytes or more.
+test("a path longer than the system takes as a whole one, with what a run makes in a folder, as macOS takes none of 1024 bytes, is told as that and never as a name in it, before any work", { skip: linux }, () => {
+  const base = fs.realpathSync.native(tmp());
+  const mac = path.join(tmp(), "mac.js");
+  fs.writeFileSync(mac, `const fs = require("fs");
+for (const name of ["lstatSync", "statSync", "mkdirSync"]) {
+  const real = fs[name];
+  fs[name] = (file, ...rest) => {
+    if (Buffer.byteLength(String(file)) > 1023) throw Object.assign(new Error(\`ENAMETOOLONG: name too long, \${name.replace("Sync", "")} '\${file}'\`), { code: "ENAMETOOLONG", syscall: name.replace("Sync", "") });
+    return real(file, ...rest);
+  };
+}
+`);
+  // Each run that goes on ends at the ffmpeg, the words a plan is given or
+  // the film.json of its stills that is not there, before any work.
+  const env = { ...process.env, LAUNCH_FILM_FFMPEG: "/no-folder/ffmpeg", LAUNCH_FILM_EASYBRANDKIT: "", LAUNCH_FILM_CHROME: "", CHROME_PATH: "", NODE_OPTIONS: preload(mac) };
+  const goesOn = /LAUNCH_FILM_FFMPEG points to \/no-folder\/ffmpeg, which is not there|\/no-words\.json: no such file| is not a file\n$/;
+  // A path of `size` bytes, its last name of 199, in a folder that is there.
+  const at = (size, ending = "") => {
+    const folder = deep(base, size - 200);
+    fs.mkdirSync(folder, { recursive: true });
+    return path.join(folder, `${"n".repeat(199 - ending.length)}${ending}`);
+  };
+  const inside = (size, name) => {
+    const folder = deep(base, size - 1 - name.length);
+    fs.mkdirSync(folder, { recursive: true });
+    return folder;
+  };
+  // A folder by default is asked for at its bound alone, as the film beside
+  // it is told of first where it is past the system's own.
+  const RENDER_ROOM = PATH_MOST - RENDER;
+  for (const [argv, what, room, who, give, atBound] of [
+    [(size) => ["check", "/no.mp4", "--out", at(size)], (args) => `--out ${cut(args[3])}`, SCAN_ROOM, "check", "give a folder"],
+    [(size) => ["frames", "/no.mp4", "--out", at(size)], (args) => `--out ${cut(args[3])}`, SCAN_ROOM, "frames", "give a folder"],
+    [(size) => ["check", path.join(inside(size, "check"), "no.mp4")], (args) => `The folder by default, ${cut(path.join(path.dirname(args[1]), "check"))},`, SCAN_ROOM, "check", "give a folder with --out,", true],
+    [(size) => ["plan", "acme.com", "--words", "/no-words.json", "--out", at(size)], (args) => `--out ${cut(args[5])}`, FILM_ROOM, "a plan", "give a folder"],
+    [(size) => ["render", "/no.json", "--output", path.join(at(size), "film.mp4")], (args) => `The folder of --output ${cut(args[3])}`, RENDER_ROOM, "a render", "give a file in a folder"],
+    [(size) => ["stills", path.join(inside(size, "stills"), "no.json")], (args) => `The stills' folder, ${cut(path.join(path.dirname(args[1]), "stills"))},`, STILLS_ROOM, "a run of stills", "move the film's folder, for a stills/ in it", true],
+  ]) {
+    for (const size of atBound ? [1024 - room] : [1031, 1024 - room]) {
+      const args = argv(size);
+      const r = run(args, { env });
+      assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${what(args)} is ${size} bytes as a whole path, and ${who} makes paths up to ${room} bytes longer in it, longer than the system takes: ${give} whose whole path is shorter\n`], `${args[0]} at ${size}`);
+    }
+    const taken = run(argv(1023 - room), { env });
+    assert.equal(taken.status, 1);
+    assert.match(taken.stderr, goesOn, `${argv(1023 - room)[0]} at ${1023 - room}`);
+  }
+  const out = path.join(base, "o");
+  for (const [argv, what] of [
+    [(size) => ["check", at(size, ".mp4"), "--out", out], (args) => `The film ${cut(args[1])}`],
+    [(size) => ["render", at(size, ".json"), "--output", path.join(out, "film.mp4")], (args) => `The film.json ${cut(args[1])}`],
+    [(size) => ["check", "/no.mp4", "--out", out, "--cues", at(size)], (args) => `--cues ${cut(args[5])}`],
+    [(size) => ["plan", "acme.com", "--out", out, "--brand", at(size), "--words", "/no-words.json"], (args) => `--brand ${cut(args[5])}`],
+    [(size) => ["plan", "acme.com", "--out", out, "--words", at(size)], (args) => `--words ${cut(args[5])}`],
+  ]) {
+    for (const size of [1031, 1024]) {
+      const args = argv(size);
+      const r = run(args, { env });
+      assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${what(args)} is ${size} bytes as a whole path, longer than the system takes: give one whose whole path is shorter\n`], `${args[0]} at ${size}`);
+    }
+    const taken = run(argv(1000), { env });
+    assert.equal(taken.status, 1);
+    assert.doesNotMatch(taken.stderr, /longer than|ENAMETOOLONG/, argv(1000)[0]);
+  }
+  assert.ok(!fs.existsSync(out), "nothing was made to ask");
+});
+
 test("a relative path given from a folder that is gone is refused in launch-film's words, a --params-once file left as it was, and whole paths need no folder", { skip: linux || noFfmpeg }, () => {
   const jobs = fs.realpathSync.native(tmp());
   const job = path.join(jobs, "job.json");
