@@ -16,7 +16,7 @@ const { pictureInput, picture, whole, writePicture, run, mustRun, pictureSize, r
 const { prepareLogo, prepareIcon } = require("./logo");
 const { readBrand } = require("./brand");
 const audio = require("./audio");
-const { within, heldBackIn, tempDir, release, save, reason } = require("./out");
+const { within, heldBackIn, tempDir, release, save, reason, linkEnd } = require("./out");
 const confine = require("./confine");
 const { toJson } = require("./json");
 const { readDoc, largerThan } = require("./doc");
@@ -215,27 +215,6 @@ function musicfitRun({ from, name = "", of = "the track it was made from", folde
   const object = { track: from ? fromHere(from) : stand, length: +seconds.toFixed(3), hit: +hit.toFixed(3), fps: FPS, out: fromHere(folder) };
   const text = `{${Object.entries(object).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")}}`;
   return `write ${text} into a new file and run npx -y musicfit@${MUSICFIT.release} --params-once with that file from the folder this run was started in${from ? "" : `, ${stand} being the path of ${shown || of}`}`;
-}
-
-// Where a link that leads nowhere ends: the first path along it that is not
-// there, after as many links as lead there. null when `file` is no link.
-function linkEnd(file) {
-  let at = file;
-  for (let hops = 0; hops < 40; hops++) {
-    let s;
-    try {
-      s = fs.lstatSync(at);
-    } catch {
-      return hops ? at : null;
-    }
-    if (!s.isSymbolicLink()) return null;
-    try {
-      at = path.resolve(path.dirname(at), fs.readlinkSync(at));
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 // The track an earlier fit of musicfit's was made from, when `track` is such

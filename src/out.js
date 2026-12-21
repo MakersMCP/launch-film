@@ -47,7 +47,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
-const { oneLine } = require("./confine");
+const { oneLine, saidPath } = require("./confine");
 const { writeAll } = require("./params");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
@@ -130,6 +130,56 @@ function pastDisk(file, room = 0) {
   const name = names.find((one) => past(path.join(at, one)));
   return name === undefined ? null : { name };
 }
+// Where a link that leads nowhere ends: the first path along it that is not
+// there, after as many links as lead there. null when `file` is no link.
+function linkEnd(file) {
+  let at = file;
+  for (let hops = 0; hops < 40; hops++) {
+    let s;
+    try {
+      s = fs.lstatSync(at);
+    } catch {
+      return hops ? at : null;
+    }
+    if (!s.isSymbolicLink()) return null;
+    try {
+      at = path.resolve(path.dirname(at), fs.readlinkSync(at));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// What to say of a link that leads to no folder on the way to the folder
+// `target`, the folder itself among them, or null where there is none. It is
+// the nearest name there is, as a look past such a link ends at it. One was
+// told as "a file, not a folder", and a folder below it in the system's
+// words for where the link leads, as "name too long" of one that leads to a
+// name longer than its disk takes, as if the folder given had it.
+function lostLink(target) {
+  const there = (at) => {
+    try {
+      return lstat(at);
+    } catch {
+      return undefined;
+    }
+  };
+  let at = target;
+  while (!there(at) && path.dirname(at) !== at) at = path.dirname(at);
+  const s = there(at);
+  if (!s || !s.isSymbolicLink()) return null;
+  try {
+    fs.statSync(at);
+    return null;
+  } catch (err) {
+    if (err.code === "ELOOP") return `${shown(at)} is a link that never reaches a folder, through too many links one after another`;
+    const end = linkEnd(at);
+    if (end && ["ENOENT", "ENOTDIR", "ENAMETOOLONG"].includes(err.code)) return `${shown(at)} is a link to ${saidPath(end)}, a folder that is not there${err.code === "ENOENT" ? "" : `: ${reason(err)}`}`;
+    return `${shown(at)} is a link to ${saidPath(path.resolve(path.dirname(at), fs.readlinkSync(at)))}, which cannot be looked at: ${reason(err)}`;
+  }
+}
+
 // Whether `at` is `folder` or in it. A name in it that begins with two dots,
 // as ..notes.txt, is in it: only .. itself climbs out.
 const inside = (at, folder) => {
@@ -302,6 +352,8 @@ function hook() {
 function begin(dir) {
   if (stopping) throw stoppedError();
   const target = path.resolve(dir);
+  const lost = lostLink(target);
+  if (lost) throw new Error(lost);
   // A folder the system cannot look at, as one with a name longer than its
   // disk takes (ENAMETOOLONG) or a path longer than it takes, is told of in
   // launch-film's words, not in Node's ("ENAMETOOLONG: name too long, lstat
@@ -1419,5 +1471,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk,
+module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };

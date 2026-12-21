@@ -734,6 +734,60 @@ test("a folder asked for inside a file is refused as the file it is", () => {
   assert.deepEqual(snap(dir), { afile: "the user's" });
 });
 
+// A link that leads to no folder was told as "a file, not a folder", and a
+// folder below it in the system's words for where the link leads: "cannot
+// make .../link/check: name too long (ENAMETOOLONG)", as if the folder given
+// had the long name.
+test("a link that leads to a folder that is not there is told as that, as the folder asked for and on the way to it, with where it leads, and nothing is made", () => {
+  const dir = tmp();
+  write(dir, { afile: "the user's", "folder/film.mp4": "film" });
+  const long = "日".repeat(99);
+  // What the disk says of a name of 297 bytes: ext4 takes none, and NTFS
+  // answers that it is not there.
+  let why = "";
+  try {
+    fs.lstatSync(path.join(dir, long));
+  } catch (err) {
+    if (err.code === "ENAMETOOLONG") why = ": name too long (ENAMETOOLONG)";
+  }
+  const gone = path.join(dir, "gone");
+  for (const [name, to, said] of [
+    ["to-gone", gone, `a link to ${gone}, a folder that is not there`],
+    ["beside", "gone", `a link to ${gone}, a folder that is not there`],
+    ["chain", "to-gone", `a link to ${gone}, a folder that is not there`],
+    ["to-long", long, `a link to ${path.join(dir, long)}, a folder that is not there${why}`],
+    ["in-file", "afile/sub", `a link to ${path.join(dir, "afile", "sub")}, a folder that is not there: not a directory (ENOTDIR)`],
+    ["round", "round", "a link that never reaches a folder, through too many links one after another"],
+  ]) {
+    const link = path.join(dir, name);
+    fs.symlinkSync(to, link);
+    const before = snap(dir);
+    for (const at of [link, path.join(link, "check"), path.join(link, "films", "check")]) assert.throws(() => out.begin(at), { message: `${link} is ${said}` }, at);
+    assert.deepEqual(snap(dir), before);
+  }
+  // One to a file is the file, and one to a folder is the folder.
+  fs.symlinkSync("afile", path.join(dir, "to-file"));
+  fs.symlinkSync("folder", path.join(dir, "to-folder"));
+  for (const at of ["to-file", "to-file/check"]) assert.throws(() => out.begin(path.join(dir, at)), { message: `${path.join(dir, "to-file")} is a file, not a folder` }, at);
+  for (const at of ["to-folder", "to-folder/check"]) out.begin(path.join(dir, at)).discard();
+  assert.deepEqual(fs.readdirSync(path.join(dir, "folder")), ["film.mp4"]);
+});
+
+test("a link to a folder the user may not look at is told by the system's reason, and never as a file", { skip: (process.platform === "win32" || process.getuid() === 0) && "a folder its user may not read" }, () => {
+  const dir = tmp();
+  const locked = path.join(dir, "locked");
+  fs.mkdirSync(path.join(locked, "films"), { recursive: true });
+  const link = path.join(dir, "link");
+  fs.symlinkSync(path.join(locked, "films"), link);
+  fs.chmodSync(locked, 0o000);
+  try {
+    for (const at of [link, path.join(link, "check")]) assert.throws(() => out.begin(at), { message: `${link} is a link to ${path.join(locked, "films")}, which cannot be looked at: permission denied (EACCES)` }, at);
+  } finally {
+    fs.chmodSync(locked, 0o755);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(locked, "films")), []);
+});
+
 test("a write that fails names the file it was writing, as the new one, and a quoted path in a part folder is the new one too", async () => {
   assert.equal(out.reason(new Error("ENOSPC: no space left on device, write")), "no space left on device (ENOSPC)");
   assert.equal(out.reason(new Error("EACCES: permission denied, mkdir '/a/b'")), "permission denied (EACCES)");
