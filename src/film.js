@@ -190,9 +190,9 @@ function musicOf(value, dir, problems) {
 
 // A path as a run started in the folder this one was started in reads it:
 // after ./, or ../ where it leads out of that folder, or whole where it is
-// on another drive.
+// on another drive or that folder is gone.
 function fromHere(file) {
-  const rel = path.relative(process.cwd(), file);
+  const rel = confine.fromStart(file);
   if (!rel) return ".";
   return path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`) ? rel : `.${path.sep}${rel}`;
 }

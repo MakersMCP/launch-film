@@ -169,6 +169,20 @@ const said = (name, room = 100) => {
 // characters, so that a folder's own long path is said whole.
 const saidPath = (file) => said(file, 300);
 
+// A file's path from the folder the run was started in, as a person there
+// reads it, or whole where that folder is gone and no path leads from it.
+// Asked for its name then, Node threw "uv_cwd", which ended a run that had
+// done its work, with every path it was given whole.
+function fromStart(file) {
+  let start;
+  try {
+    start = process.cwd();
+  } catch {
+    return path.resolve(file);
+  }
+  return path.relative(start, file);
+}
+
 // A name from outside, as a film's file name, a timeline's labels or a
 // font's name, for a Markdown report (CHECK.md, STILLS.md): as it is when it
 // is plain, letters, digits, _, . and - but not first; else on one line,
@@ -185,4 +199,4 @@ const md = (name) => {
   return PLAIN.test(text) ? text : text.replace(HIDDEN, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
 };
 
-module.exports = { confined, outside, listOf, filmListed, said, saidPath, oneLine, md, CONTROL };
+module.exports = { confined, outside, listOf, filmListed, said, saidPath, fromStart, oneLine, md, CONTROL };

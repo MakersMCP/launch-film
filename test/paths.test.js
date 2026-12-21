@@ -321,14 +321,16 @@ for (const name of ["lstatSync", "statSync", "mkdirSync"]) {
   assert.ok(!fs.existsSync(out), "nothing was made to ask");
 });
 
+// launch-film run with `argv` from a folder that is removed as it starts.
+function gone(...argv) {
+  const from = path.join(fs.realpathSync.native(tmp()), "gone");
+  fs.mkdirSync(from);
+  return spawnSync("/bin/sh", ["-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", from, process.execPath, CLI, ...argv], { encoding: "utf8", timeout: 120_000 });
+}
+
 test("a relative path given from a folder that is gone is refused in launch-film's words, a --params-once file left as it was, and whole paths need no folder", { skip: linux || noFfmpeg }, () => {
   const jobs = fs.realpathSync.native(tmp());
   const job = path.join(jobs, "job.json");
-  const from = path.join(jobs, "gone");
-  const gone = (...argv) => {
-    fs.mkdirSync(from);
-    return spawnSync("/bin/sh", ["-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", from, process.execPath, CLI, ...argv], { encoding: "utf8", timeout: 60_000 });
-  };
   const said = "launch-film: the folder launch-film runs in cannot be named (ENOENT), and a relative path is read from it: run it from a folder that is there, or give whole paths";
   const flags = gone("check", "film.mp4", "--out", "/no-folder/o");
   assert.deepEqual([flags.status, flags.stderr], [1, `${said}\n`]);
@@ -341,6 +343,36 @@ test("a relative path given from a folder that is gone is refused in launch-film
   assert.deepEqual([plan.status, plan.stderr], [1, `${said}\n`]);
   for (const argv of [["check", "/no.mp4"], ["check", "/no.mp4", "--out", "/no-folder/o"]]) assert.equal(gone(...argv).stderr, "launch-film: /no.mp4 is not a file\n");
   assert.equal(gone("--version").status, 0);
+});
+
+// A path a run prints, and one in the parameters it gives for musicfit, is
+// told from the folder the run was started in: where that one is gone, Node
+// threw "ENOENT: no such file or directory, uv_cwd" as it was asked for it,
+// and a check, stills and a plan ended so with their work done.
+test("a run given every path whole does its work from a folder that is gone, and tells what it made by its whole path", { skip: linux || noFfmpeg }, () => {
+  const base = fs.realpathSync.native(tmp());
+  const film = path.join(base, "film.mp4");
+  const made = spawnSync(process.env.LAUNCH_FILM_FFMPEG || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=1", "-f", "lavfi", "-i", "sine=f=440:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", film], { encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const job = path.join(base, "job.json");
+  const once = path.join(base, "once");
+  fs.writeFileSync(job, JSON.stringify({ command: "check", film, out: once }));
+  const plan = path.join(base, "plan");
+  const kit = ["--brand", fixture, "--words", words];
+  for (const [argv, told] of [[["check", film], path.join(base, "check", "CHECK.md")], [["--params-once", job], path.join(once, "CHECK.md")], [["plan", "https://acme-notes.example", ...kit, "--out", plan], path.join(plan, "film.json")],
+    ...(noChrome ? [] : [[["stills", path.join(plan, "film.json"), "--for", "og"], path.join(plan, "stills", "STILLS.md")]])]) {
+    const r = gone(...argv);
+    assert.equal(r.status, 0, `${argv[0]}: ${r.stderr}`);
+    assert.ok(`${r.stdout}${r.stderr}`.includes(told), `${argv[0]}: ${r.stdout}${r.stderr}`);
+    assert.ok(fs.existsSync(told), told);
+  }
+  assert.ok(!fs.existsSync(job));
+  const track = path.join(base, "short.wav");
+  assert.equal(spawnSync(process.env.LAUNCH_FILM_FFMPEG || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", track]).status, 0);
+  fs.writeFileSync(path.join(plan, "film.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(plan, "film.json"), "utf8")), music: track }));
+  const short = gone("render", path.join(plan, "film.json"));
+  assert.equal(short.status, 1, short.stderr);
+  assert.ok(short.stderr.includes(`"track": ${JSON.stringify(track)}`) && short.stderr.includes(`"out": ${JSON.stringify(path.join(plan, "music"))}`), short.stderr);
 });
 
 test("a kit's folder whose brand.json would pass the longest path is told of so, not as one with no brand.json, and one whose brand.json takes 4095 bytes is planned with", { skip: linux }, () => {

@@ -20,7 +20,7 @@ const path = require("path");
 const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
-const { oneLine } = require("../src/confine");
+const { oneLine, fromStart } = require("../src/confine");
 const { toJson } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
@@ -757,7 +757,7 @@ function failed(err) {
 }
 // A path as it is once the run that makes it has ended, from here, on one
 // line (confine.js).
-const where = (file) => oneLine(path.relative(process.cwd(), shown(file)) || shown(file));
+const where = (file) => oneLine(fromStart(shown(file)) || shown(file));
 const isDir = (file) => {
   try {
     return fs.statSync(file).isDirectory();
