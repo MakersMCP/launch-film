@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require("child_process");
 const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath, pipeReader, MESSAGE_MOST } = require("../src/chrome");
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere } = require("./tmp");
+const { tmp, tooLongForChrome, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -553,6 +553,64 @@ exit 3
     }
   }
   assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
+});
+
+// TMPDIR can name a folder from the one a run starts in, as ./t. Every
+// program launch-film starts in a folder of its own is handed it whole, and
+// so are the stand-ins, links to their own whole paths: with a relative
+// one 0.4.0's first form of them led nowhere, so a render, stills and a
+// plan were refused, "trying xdg-open there gave no such file or
+// directory", where 0.3.5 worked.
+test("a temp folder named from the folder the run starts in, as TMPDIR=./t, is a whole path for the run's Chrome and for the easybrandkit it starts, and holds nothing of theirs once the run has ended", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || tooLongForChrome }, () => {
+  const dir = fs.realpathSync.native(tmp());
+  fs.mkdirSync(path.join(dir, "t"));
+  const seen = path.join(dir, "seen");
+  const chrome = path.join(dir, "chrome");
+  fs.writeFileSync(chrome, `#!/bin/sh
+for one in "$@"; do case "$one" in --user-data-dir=*) profile="\${one#--user-data-dir=}" ;; esac; done
+{ echo "$TMPDIR"; echo "$profile"; [ -d "$TMPDIR" ] && [ -d "$profile" ] && echo there; } >> ${sh(seen)}
+exit 3
+`, { mode: 0o755 });
+  const kit = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+fs.appendFileSync(${JSON.stringify(seen)}, [process.env.TMPDIR, out, fs.existsSync(process.env.TMPDIR) ? "there" : "nowhere", ""].join("\\n"));
+process.exit(1);
+`);
+  fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ look: "launch", music: false, sfx: false, clips: [{ kind: "scene", seconds: 2, scene: { type: "headline", title: "A title" } }] }));
+  const env = { ...process.env, TMPDIR: "./t", LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "", LAUNCH_FILM_EASYBRANDKIT: "" };
+  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
+  for (const [args, said] of [[["render", "film.json"], /Chrome stopped \(exit 3\)/], [["plan", "http://127.0.0.1:9/", "--out", "film", "--easybrandkit", kit], /easybrandkit failed \(exit 1\)/]]) {
+    fs.rmSync(seen, { force: true });
+    const r = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, said);
+    const [temp, folder, is] = fs.readFileSync(seen, "utf8").split("\n");
+    assert.ok(temp === path.join(dir, "t") || path.dirname(temp) === path.join(dir, "t"), temp);
+    assert.ok(path.isAbsolute(folder) && folder.startsWith(dir), folder);
+    assert.equal(is, "there", args[0]);
+    assert.deepEqual(fs.readdirSync(path.join(dir, "t")), [], args[0]);
+  }
+});
+
+test("a plan and stills run under a temp folder given from the folder they start in, as TMPDIR=./tmp", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || (!findChrome() && "Chrome not found") || (!available() && "ffmpeg not found") || tooLongForChrome, timeout: 240_000 }, () => {
+  const dir = fs.realpathSync.native(tmp());
+  fs.mkdirSync(path.join(dir, "tmp"));
+  const acme = path.join(__dirname, "fixtures", "acme");
+  const kit = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+const made = fs.mkdtempSync(process.env.TMPDIR + "/kit-");
+fs.cpSync(${JSON.stringify(acme)}, out, { recursive: true });
+fs.rmdirSync(made);
+`);
+  const env = { ...process.env, TMPDIR: "./tmp", LAUNCH_FILM_EASYBRANDKIT: "" };
+  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
+  const plan = spawnSync(process.execPath, [cli, "plan", "http://127.0.0.1:9/", "--out", "film", "--words", path.join(acme, "words.json"), "--easybrandkit", "./easybrandkit.js"], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
+  assert.equal(plan.status, 0, plan.stderr);
+  const stills = spawnSync(process.execPath, [cli, "stills", "film/film.json", "--for", "og"], { cwd: dir, encoding: "utf8", timeout: 170_000, env });
+  assert.equal(stills.status, 0, stills.stderr);
+  assert.ok(fs.statSync(path.join(dir, "film", "stills", "og.png")).size > 0);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "tmp")), []);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["easybrandkit.js", "film", "tmp"]);
 });
 
 // Chrome is found in PATH's absolute folders alone (program.js), and a name

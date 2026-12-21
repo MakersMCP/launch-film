@@ -1006,6 +1006,20 @@ async function main() {
   // writeAll() needs to give up on a reader that never reads (params.js,
   // the header's item f).
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+  // A temp folder named from the folder the run starts in, as TMPDIR=./tmp,
+  // is named whole for the run and every program it starts: Chrome and
+  // easybrandkit start in folders of the run's own, and a stand-in is a
+  // link to its own whole path (src/chrome.js), which a relative one led
+  // from the folder the link is in. Where the folder the run starts in is
+  // gone, what it is given names is told of as it is read (startedIn).
+  for (const name of ["TMPDIR", "TMP", "TEMP"]) {
+    const folder = process.env[name];
+    try {
+      if (folder && !isWhole(folder)) process.env[name] = path.resolve(folder);
+    } catch {
+      break;
+    }
+  }
   const argv = process.argv.slice(2);
   let options;
   try {
