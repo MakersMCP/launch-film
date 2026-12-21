@@ -645,12 +645,12 @@ guardFor(url, { refused: refusedAddresses() }).judge(url).then((why) => {
 // answers with `dir` as the whole of PATH, for each of `cases`, a path
 // given with --easybrandkit and a LAUNCH_FILM_EASYBRANDKIT, as `said`, a
 // refusal as { refused }, and each path it had the system look at as it
-// answered, as `looked`.
-function onWindows(dir, cases) {
+// answered, as `looked`. `more` is set in its environment too.
+function onWindows(dir, cases, more = {}) {
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
   // os.tmpdir() reads TEMP on Windows, where an easybrandkit is asked its
   // version in a folder of the run's own (brand.js versionProblem).
-  const env = { ...process.env, PATH: dir, TEMP: os.tmpdir() };
+  const env = { ...process.env, PATH: dir, TEMP: os.tmpdir(), ...more };
   const r = spawnSync(process.execPath, ["-e", `Object.defineProperty(process, "platform", { value: "win32" });
 const fs = require("fs");
 let looked = [];
@@ -713,6 +713,36 @@ test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node
   for (const other of [put("mshta.exe"), put("easybrandkit")]) {
     assert.deepEqual(commandsOnWindows(dir, other), { refused: `LAUNCH_FILM_EASYBRANDKIT "${other}" is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (easybrandkit.cmd): ${FULL}` });
   }
+});
+
+// npm installs easybrandkit on Windows as easybrandkit.cmd, and a name
+// alone is looked for there with .com and .exe after it, the files Node
+// starts without a shell (program.js), so --easybrandkit easybrandkit, which
+// finds the one npm installed on Linux and macOS, found none on Windows. It
+// is asked for by its whole name once nothing else is found; the name of
+// another program there is still refused by what it leads to.
+test("on Windows --easybrandkit given the name easybrandkit alone finds the easybrandkit.cmd npm installed, where PATH holds no easybrandkit.exe, and no other program's .cmd is taken", () => {
+  const dir = fs.realpathSync.native(tmp());
+  const put = (rel, text = "") => {
+    const file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, { mode: 0o755 });
+    return file;
+  };
+  put("easybrandkit.cmd");
+  put(path.join("node_modules", "easybrandkit", "package.json"), JSON.stringify({ bin: { easybrandkit: "skills/easybrandkit/scripts/easybrandkit.js" } }));
+  const script = put(path.join("node_modules", "easybrandkit", "skills", "easybrandkit", "scripts", "easybrandkit.js"), VERSION_ONLY);
+  const other = put("other.cmd");
+  const [alone, whole, another, none] = onWindows(dir, [{ given: "easybrandkit" }, { given: "easybrandkit.cmd" }, { given: "other" }, { given: "nothing" }], { PATHEXT: ".COM;.EXE" });
+  assert.deepEqual(alone.said, [[process.execPath, script]]);
+  assert.deepEqual(whole.said, [[process.execPath, script]]);
+  const own = "is not easybrandkit's script (easybrandkit.js, .cjs or .mjs) or program (easybrandkit.cmd)";
+  assert.deepEqual(another.said, { refused: `--easybrandkit "other" leads to "${other}", which ${own}: ${HOW}` });
+  assert.match(none.said.refused, /^--easybrandkit "nothing" names no program /);
+  // An .exe of the name is what the system starts, so it is what the name
+  // leads to.
+  const exe = put("easybrandkit.exe");
+  assert.deepEqual(onWindows(dir, [{ given: "easybrandkit" }], { PATHEXT: ".COM;.EXE" })[0].said, { refused: `--easybrandkit "easybrandkit" leads to "${exe}", which ${own}: ${HOW}` });
 });
 
 // On Windows a path that starts with two slashes names a file on another

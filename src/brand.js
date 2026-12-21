@@ -197,8 +197,13 @@ function namedEasybrandkit(given = "", { look = true } = {}) {
   if (!look) return null;
   // A name alone is looked for in PATH's absolute folders only, as every
   // program launch-film starts by its name is (program.js): read from the
-  // folder the run started in, it ran a file of that name there.
-  const named = given && isBare(raw) ? findProgram(raw) : raw;
+  // folder the run started in, it ran a file of that name there. On Windows
+  // npm installs easybrandkit as easybrandkit.cmd, which that search passes
+  // over, as Node starts no .cmd file without a shell, so where it finds
+  // nothing for a name with no extension, the .cmd is asked for by its
+  // whole name.
+  const cmd = windows && !path.win32.extname(raw) ? `${raw}.cmd` : "";
+  const named = given && isBare(raw) ? findProgram(raw) || (cmd && findProgram(cmd)) : raw;
   if (!named) return refuse(`names no program on your PATH, where a name alone is looked for${line}`);
   let file;
   let stat;
