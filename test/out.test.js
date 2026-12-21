@@ -64,6 +64,36 @@ test("a run that ends well replaces its files and keeps the others", async () =>
   });
 });
 
+// A run's last line said its folder was as it was, or was not made, before
+// its part folder was removed and whatever came of that: a check into a
+// folder of 4050 bytes left its part folder there and said so all the same.
+// What cannot be removed is named now, with why, in the folder it is in.
+test("a run that fails and cannot remove its part folder says where it is and why, not that its folder is as it was or was not made, and one that can says that", { skip: process.platform === "win32" ? "a folder's mode is POSIX's" : process.getuid() === 0 && "root removes any file" }, () => {
+  const dir = tmp();
+  const there = path.join(dir, "there");
+  fs.mkdirSync(there);
+  for (const [target, holder, said] of [[there, there, "is as it was"], [path.join(dir, "new"), dir, "was not made"]]) {
+    const run = out.begin(target);
+    const shut = path.join(run.part, "shut");
+    write(shut, { "a.txt": "work" });
+    fs.chmodSync(shut, 0o500);
+    try {
+      run.discard();
+      assert.deepEqual(out.aftermath(), [`${holder} holds ${path.basename(run.part)}, the folder the run made its files in, which could not be removed (permission denied (EACCES)): remove it`]);
+      assert.ok(fs.existsSync(path.join(shut, "a.txt")));
+    } finally {
+      fs.chmodSync(shut, 0o700);
+      fs.rmSync(run.part, { recursive: true });
+    }
+    const next = out.begin(target);
+    write(next.part, { "a.txt": "work" });
+    next.discard();
+    assert.deepEqual(out.aftermath(), [`${target} ${said}`]);
+    assert.deepEqual(fs.readdirSync(dir), ["there"]);
+    assert.deepEqual(fs.readdirSync(there), []);
+  }
+});
+
 test("a run that makes its folder puts it there whole, or makes nothing", async () => {
   const base = tmp();
   const dir = path.join(base, "films", "acme");

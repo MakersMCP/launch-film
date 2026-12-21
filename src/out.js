@@ -854,15 +854,19 @@ function finish(run, names) {
   sweep(path.dirname(run.dir));
 }
 
-// Removes a run's part folder and the folders it made for it.
+// Removes a run's part folder and the folders it made for it, and tells
+// what became of its folder once it has: a part folder that could not be
+// removed is named, with why and what to do, where the run had said its
+// folder was as it was all the same (launch-film's sweep left one at an out
+// folder of 4050 bytes so).
 function discard(run) {
   if (run.ended) return;
   // A run inside another's goes with it, and the outer one is told of; a
   // run whose commit failed has told of its folder itself.
-  if (!run.said && ![...open].some((r) => r !== run && inside(run.dir, r.part))) told.push(run.existed ? `${shown(run.dir)} is as it was` : `${shown(run.dir)} was not made`);
+  const tell = !run.said && ![...open].some((r) => r !== run && inside(run.dir, r.part));
   ended(run);
-  remove(run.part);
-  for (const stage of run.stages) remove(stage);
+  const left = [];
+  for (const folder of [run.part, ...run.stages]) remove(folder, (err) => left.push([folder, err]));
   for (const folder of run.made) {
     try {
       // Empty ones only: another run may be at work in one.
@@ -871,6 +875,9 @@ function discard(run) {
       break;
     }
   }
+  if (!tell) return;
+  if (!left.length) told.push(run.existed ? `${shown(run.dir)} is as it was` : `${shown(run.dir)} was not made`);
+  for (const [folder, err] of left) told.push(`${shown(path.dirname(folder))} holds ${path.basename(folder)}, the folder the run made its files in, which could not be removed (${reason(err)}): remove it`);
 }
 
 // What became of the folders of the runs that failed, said once: the CLI
