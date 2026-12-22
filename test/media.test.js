@@ -188,6 +188,57 @@ test("an MPEG-TS, an MPEG-PS or an MXF whose own start lies after other bytes, u
   }
 });
 
+// An ID3v2 tag gives its size in four bytes of seven bits each, and some old
+// taggers wrote it as a plain number: read as the format has it, such a tag
+// ends too early, in its cover, or is no tag at all, to ffmpeg too. The tag
+// here is `length` bytes after its first ten, and says that it is `size`.
+const plainTag = (length, size = length, cover = junk(length - 4)) => Buffer.concat([latin("ID3\x03\0\0"), u32(size), latin("APIC"), cover]);
+
+test("an MP3 or an AAC behind an ID3v2 tag whose size is written as a plain number is told where its frames start right at the end that number gives, which every read then passes, and nothing else behind such a tag is", () => {
+  const file = path.join(tmp(), "old.mp3");
+  const told = (...parts) => {
+    fs.writeFileSync(file, Buffer.concat(parts));
+    try {
+      return tell(file);
+    } catch (err) {
+      assert.deepEqual([err.unknown, err.message], [true, `${file} ${UNKNOWN}`]);
+      return null;
+    }
+  };
+  // 0x000249f4 and 200 have a byte over 127, which no size of seven bits
+  // has, and 0x00024970 and 300 have none and read as a shorter tag.
+  for (const [format, sound] of [["mp3", HEADS.mp3[0]], ["aac", HEADS.aac[0]], ["mp3", HEADS.mp3[0].subarray(0, 2 * 417)]]) {
+    for (const length of [0x000249f4, 0x00024970, 200, 300, 70_000]) assert.deepEqual(told(plainTag(length), sound), { format, skip: 10 + length }, `${format} ${length}`);
+  }
+  // A size as the format has it is told as before.
+  assert.deepEqual(told(id3("x".repeat(3000)), HEADS.mp3[0]), { format: "mp3", skip: 0 });
+  // Past the file's end, short of the tag's, with nothing behind it, with
+  // other bytes before the sound, before another kind, and cut short.
+  for (const [i, parts] of [[plainTag(200, 9000), HEADS.mp3[0]], [plainTag(150_000, 90_000), HEADS.mp3[0]], [plainTag(200)], [plainTag(150_000), junk(20), HEADS.mp3[0]], [plainTag(200), ebml("matroska"), junk(400)], [plainTag(200).subarray(0, 7)]].entries()) {
+    assert.equal(told(...parts), null, String(i));
+  }
+});
+
+// With its -f alone, ffmpeg 8 and 9 read other sound than the MP3's own there.
+test("an MP3 behind such a tag has the length and the sound it has without it, and every start that opens it as a film's track passes the whole tag", { skip: posix || (!encoders.has("libmp3lame") && "no MP3 encoder") }, () => {
+  const dir = tmp();
+  const at = (name) => path.join(dir, name);
+  ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100:d=6,tremolo=f=3", "-c:a", "libmp3lame", "-b:a", "128k", "-id3v2_version", "0", "-write_xing", "0", at("bare.mp3"));
+  // Noise as a cover's bytes are, the same each time.
+  let seed = 1;
+  const cover = Buffer.from(Array.from({ length: 0x000249f4 - 4 }, () => (seed = (seed * 48271) % 2147483647) >> 8 & 255));
+  const tag = plainTag(0x000249f4, undefined, cover);
+  fs.writeFileSync(at("old.mp3"), Buffer.concat([tag, fs.readFileSync(at("bare.mp3"))]));
+  const [bare, old] = ["bare.mp3", "old.mp3"].map((name) => ({ info: probe(at(name)), sound: readSound(at(name), { seconds: 7 }) }));
+  assert.deepEqual(old.info, bare.info);
+  assert.ok(old.sound && Buffer.from(old.sound.left.buffer).equals(Buffer.from(bare.sound.left.buffer)), `${old.sound && old.sound.seconds} s, ${bare.sound.seconds} without`);
+  const log = tmp();
+  assert.deepEqual(trackRefused(logged(log), at("old.mp3")), []);
+  const opened = starts(log).filter((words) => words.includes(at("old.mp3")));
+  assert.ok(opened.length);
+  for (const words of opened) assert.deepEqual(words.slice(words.indexOf(at("old.mp3")) - 5, words.indexOf(at("old.mp3"))), ["-skip_initial_bytes", String(tag.length), "-f", "mp3", "-i"], words.join(" "));
+});
+
 test("a file of each kind whose encoder this ffmpeg has is read as its own kind under a name of another, with the size, the length and the sound it has", { skip }, () => {
   const dir = tmp();
   const both = [...PICTURE, ...TONE];
@@ -322,6 +373,18 @@ test("a list of other files, whatever it is called and also behind ID3v2 tags, i
   assert.deepEqual(given, [], "ffmpeg or ffprobe was given a list");
 });
 
+// ffmpeg looks for a list's mark in the text of a file's first MiB. A manifest
+// behind a long comment that was refused as a file of no known kind, to be
+// turned into another first, would have ffmpeg open what it names then.
+test("a list whose mark stands far in, behind 1000 KiB of a comment, is refused as the list it is, behind a tag too", () => {
+  const file = path.join(tmp(), "film.mp4");
+  const comment = `<!-- ${"far in ".repeat(1000 * 1024 / 7)} -->`;
+  for (const tags of [[], [id3()]]) {
+    fs.writeFileSync(file, Buffer.concat([...tags, latin(`<?xml version="1.0"?>\n${comment}\n<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>\n`)]));
+    assert.throws(() => tell(file), { message: `${file} is a DASH manifest, whose files ffmpeg would open wherever they are` });
+  }
+});
+
 test("a folder, an empty file, a pipe, a socket and a device are refused as what they are, without waiting, as the track, as the film given to check and frames and as a picture", { skip: posix }, async () => {
   const dir = tmp();
   const at = (name) => path.join(dir, name);
@@ -366,6 +429,15 @@ test("a film that states no length is refused by check and frames in words that 
   const env = logged(tmp(), `case " $* " in *" -f webp_anim "*) echo "Unknown input format: 'webp_anim'" >&2; echo "Failed to set value 'webp_anim' for option 'f': Invalid argument" >&2; exit 1;; esac`);
   const lacks = `launch-film: ${webp} could not be read as a video (this ffprobe cannot read a file of its kind: it has no webp_anim demuxer, as ffmpeg 9 has)\n`;
   assert.deepEqual(refused(webp, env), [lacks, lacks]);
+  // ffmpeg says it behind the name of its input.
+  const heard = logged(tmp(), `case " $* " in *" -f webp_anim "*) echo "[in#0 @ 0x57d867f4ac40] Unknown input format: 'webp_anim'" >&2; echo "Error opening input files: Invalid argument" >&2; exit 234;; esac`);
+  assert.deepEqual(trackRefused(heard, webp), ['"music" "track" could not be read: this ffmpeg cannot read a file of its kind: it has no webp_anim demuxer, as ffmpeg 9 has']);
+  // ffprobe names a file it cannot read, so a name with a line break in it
+  // can start a line of its words with those.
+  const damaged = path.join(dir, "cut\nUnknown input format: 'mov'");
+  fs.writeFileSync(damaged, HEADS.flac[0]);
+  const cut = `launch-film: ${dir}/cut\\nUnknown input format: 'mov' could not be read as a video\n`;
+  assert.deepEqual(refused(damaged), [cut, cut]);
 });
 
 test("a file of a kind launch-film does not read is refused with the kinds it does, before ffmpeg or ffprobe starts", { skip: posix }, () => {

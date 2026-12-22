@@ -520,6 +520,24 @@ function looked(file, look) {
   }
 }
 
+// A sound behind an ID3v2 tag whose size an old tagger wrote as a plain
+// number, where the format has seven bits in each of its four bytes: read as
+// those, the tag ends too early, in its cover, or is no tag at all, to
+// ffmpeg too. Told only where the frames of an MP3 or an AAC start right
+// where that number ends the tag, all of which every read then passes.
+function behindPlainTag(fd, size) {
+  const head = readAt(fd, 0, 10);
+  if (head.length < 10 || !ascii(head, 0, "ID3")) return null;
+  const tag = 10 + head.readUInt32BE(6);
+  if (tag >= size) return null;
+  const b = readAt(fd, tag, HEAD);
+  for (const [format, frame, kind] of [["mp3", mpaFrame, mpaKind], ["aac", adtsFrame, adtsKind]]) {
+    const found = framesAt(b, frame, kind, size - tag);
+    if (found && !found.lead) return { format, skip: tag, tag };
+  }
+  return null;
+}
+
 // What the sound or the video `file` is: { format, skip }, its -f and the
 // bytes every read passes before it, its tags and what comes before its
 // first frame. One that is no file, is empty, is a list of other files or is
@@ -543,13 +561,13 @@ function tell(file) {
     if (!told) {
       const list = listIn(fd, tags);
       if (list) throw refused(file, `is ${list.words}, ${list.does}`, { list });
-      told = among([...STREAMS, ...LATER]);
+      told = among([...STREAMS, ...LATER]) || behindPlainTag(fd, size);
     }
     if (!told) throw refused(file, "is not a kind of file launch-film reads, or it is cut short or damaged", { unknown: true });
     if (told.format === "mov" && tag) throw refused(file, "starts with an ID3v2 tag, and ffmpeg can read an MP4, a MOV or an M4A behind one from the wrong place, or not at all: give a copy of it without the tag", { tagged: true });
     // Its demuxer goes back to the file's 28th byte, whatever it is told to pass.
     if (told.format === "dsf" && tag) throw refused(file, "starts with an ID3v2 tag, and ffmpeg reads no DSF behind one: give a copy of it without the tag", { tagged: true });
-    return told;
+    return { format: told.format, skip: told.skip };
   });
 }
 

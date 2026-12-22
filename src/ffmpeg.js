@@ -269,14 +269,15 @@ const NOTHING = /does not contain any stream|Invalid data found when processing 
 // holds nothing it reads. One that could not be started, as when there is
 // no ffprobe, says so, and so does one that has no demuxer of the kind the
 // file is of (opening), as none before ffmpeg 9 has that of an animated
-// WebP.
+// WebP. It says that before it writes anything; a file's own name, with a
+// line break in it, can start a line of what it says later with those words.
 function unread(r, name) {
   if (r.error) {
     const said = { ENOENT: "no such file", EACCES: "permission denied" }[r.error.code];
     return r.error.code === "ETIMEDOUT" ? `${name} did not end in time` : `${name} could not be started: ${said ? `${said} (${r.error.code})` : r.error.message}`;
   }
   const said = String(r.stderr || "");
-  const lacks = /Unknown input format: '?(\w+)/.exec(said);
+  const lacks = !(r.stdout && r.stdout.length) && /^(?:\[[^\]\n]*\] )?Unknown input format: '?(\w+)/m.exec(said);
   if (lacks) return `this ${name} cannot read a file of its kind: it has no ${lacks[1]} demuxer${lacks[1] === "webp_anim" ? ", as ffmpeg 9 has" : ""}`;
   return NOTHING.test(said) ? null : why({ code: r.status, signal: r.signal, stderr: said }, { lines: 1, name });
 }
