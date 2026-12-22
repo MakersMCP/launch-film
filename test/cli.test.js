@@ -428,6 +428,8 @@ test("a film.json, a brand.json and a --words file that are no JSON are refused 
   fs.symlinkSync(short, path.join(linked, "brand.json"));
   const plan = ["plan", "https://acme-notes.example", "--out", path.join(dir, "new")];
   const names = (brand) => fs.writeFileSync(film, JSON.stringify({ look: "launch", brand, clips: [{ kind: "scene", bars: 2, scene: { type: "opener", title: "Notes" } }] }));
+  // A render asks for a Chrome before it reads the film.
+  const { chrome } = noteChrome();
   const said = {};
   for (const [name, args, before] of [
     ["film.json's brand", ["render", film], () => names(path.relative(dir, long))],
@@ -438,7 +440,7 @@ test("a film.json, a brand.json and a --words file that are no JSON are refused 
     ["--words that ends too soon", [...plan, "--brand", fixture, "--words", path.join(dir, "cut.json")], () => fs.writeFileSync(path.join(dir, "cut.json"), '{"title": "PLAIN')],
   ]) {
     before();
-    const r = cli(...args);
+    const r = cliWith({ LAUNCH_FILM_CHROME: chrome }, ...args);
     assert.equal(r.status, 1, r.stderr);
     said[name] = r.stderr;
   }

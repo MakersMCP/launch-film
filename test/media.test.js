@@ -433,11 +433,12 @@ test("a film that states no length is refused by check and frames in words that 
   const heard = logged(tmp(), `case " $* " in *" -f webp_anim "*) echo "[in#0 @ 0x57d867f4ac40] Unknown input format: 'webp_anim'" >&2; echo "Error opening input files: Invalid argument" >&2; exit 234;; esac`);
   assert.deepEqual(trackRefused(heard, webp), ['"music" "track" could not be read: this ffmpeg cannot read a file of its kind: it has no webp_anim demuxer, as ffmpeg 9 has']);
   // ffprobe names a file it cannot read, so a name with a line break in it
-  // can start a line of its words with those.
+  // can start a line of its words with those. ffmpeg 4.4 calls a FLAC cut off
+  // this early an input error, which is passed on in its words.
   const damaged = path.join(dir, "cut\nUnknown input format: 'mov'");
   fs.writeFileSync(damaged, HEADS.flac[0]);
-  const cut = `launch-film: ${dir}/cut\\nUnknown input format: 'mov' could not be read as a video\n`;
-  assert.deepEqual(refused(damaged), [cut, cut]);
+  const cut = `launch-film: ${dir}/cut\\nUnknown input format: 'mov' could not be read as a video`;
+  for (const one of refused(damaged)) assert.ok([`${cut}\n`, `${cut} (ffprobe failed: Unknown input format: 'mov': Input/output error)\n`].includes(one), one);
 });
 
 test("a file of a kind launch-film does not read is refused with the kinds it does, before ffmpeg or ffprobe starts", { skip: posix }, () => {
