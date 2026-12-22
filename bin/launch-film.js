@@ -21,7 +21,7 @@ const { listen, claim, within, heldBackIn, shown, said, newPath, say, aftermath,
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, saidPath, fromStart, placeIn, realOf } = require("../src/confine");
-const { readUrl } = require("../src/address");
+const { readUrl, withoutUser } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
@@ -139,7 +139,9 @@ the public internet, <address>, and with one ...": have the machine answer
 that name with the address meant alone, as a line in its hosts file does.
 MAKERSMCP_REFUSE_ADDRESSES, a comma list of IP addresses and ranges such
 as 10.0.0.0/8, names more addresses to refuse, the address given included.
-An address given with a user name or a password in it is refused.
+An address may hold a user name and a password, as https://ann:word@acme.com
+does, for a site behind a password prompt: no line and no film.json repeats
+them, but the kit's files in brand/ hold the address as it was given.
 Everything renders on this machine with Chrome and ffmpeg. No account or key.
 `;
 
@@ -623,7 +625,6 @@ function build(r, start = null) {
 // neither. An address at localhost or [::1] is told what to give instead.
 // What a refusal says back of one leaves out the part before an @ (unsigned).
 function noAddress(command, text, from) {
-  if (signed(text)) return "launch-film opens no address with a user name or a password in it: give it without them";
   const hint = loopbackHint(text);
   const given = unsigned(text);
   if (command === "plan") return `give the site's address, ${example(from, "launch-film plan example.com", '{"command": "plan", "url": "example.com"}')}${hint}`;
@@ -815,11 +816,6 @@ const isLink = (file) => {
 };
 
 const WEB = /^https?:\/\//i;
-// Whether a text is a web address with a user name or a password in it.
-function signed(raw) {
-  const u = WEB.test(String(raw).trim()) ? readUrl(String(raw).trim()) : null;
-  return Boolean(u && (u.username || u.password));
-}
 // A text given for an address as a refusal says it back: up to its last @ it can
 // hold a user name and a password, which a log of the run would keep, so of that
 // part its scheme alone is said. It is not read as an address for that, as it
@@ -833,15 +829,17 @@ function unsigned(text) {
 
 // The web address a text gives, or null. One whose host has a label of broken
 // punycode is none, on every Node.js alike (src/address.js readUrl), and so is
-// one with a user name or a password in it: launch-film's own requests go to
-// none (src/web.js, get), so a plan read the page by Chrome alone and gave the
-// address, password and all, in its note of why. mailto:a@acme.com and
-// a@acme.com read as a user at acme.com.
+// a text with no scheme and a user's name in it: mailto:a@acme.com and
+// a@acme.com were read as a user at acme.com. One with a scheme may hold a user
+// name and a password, for a site behind a password prompt: the page is read
+// with them by Chrome alone (src/web.js, get), and what launch-film says and
+// writes leaves them out (src/address.js withoutUser).
 function normaliseUrl(raw) {
   const s = String(raw || "").trim();
   if (!s) return null;
-  const u = readUrl(WEB.test(s) ? s : `https://${s}`);
-  if (!u || u.username || u.password) return null;
+  const whole = WEB.test(s);
+  const u = readUrl(whole ? s : `https://${s}`);
+  if (!u || (!whole && (u.username || u.password))) return null;
   return /^[a-z0-9.-]+$/i.test(u.hostname) && u.hostname.includes(".") ? u.href : null;
 }
 
@@ -983,7 +981,7 @@ async function makePlan(url, flags, run, inputs) {
     // that could not be looked up is left to easybrandkit, which says so in
     // its own words.
     const barred = await require("../src/web").run().judge(url);
-    if (barred && barred !== require("../src/address").UNRESOLVED) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a kit you already have with --brand and the page's words with --words`);
+    if (barred && barred !== require("../src/address").UNRESOLVED) throw new Error(`the page ${withoutUser(url)} could not be read (it ${barred}): check the address and the network, or give a kit you already have with --brand and the page's words with --words`);
     // easybrandkit makes its kit again where an earlier one is, keeping the
     // files that are not a kit's: it works on a copy of the folder's own,
     // looked at again as it is copied, in case it changed since (planArgs).
@@ -1011,7 +1009,7 @@ async function makePlan(url, flags, run, inputs) {
         brandFile = made.brandFile;
       }
     } else {
-      say(`Reading the brand of ${url} with easybrandkit...\n`);
+      say(`Reading the brand of ${withoutUser(url)} with easybrandkit...\n`);
       brandFile = await runEasybrandkit(url, local, { command: flags.easybrandkit, log: (t) => flags.verbose && say(passedOn(t)) });
     }
   }
@@ -1029,7 +1027,7 @@ async function makePlan(url, flags, run, inputs) {
     // address is not a web page's (a file: one, which Chrome would open with
     // this machine's files in reach) is refused as the kit's.
     if (brand.url && !webPage(brand.url)) {
-      throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(brand.url, 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
+      throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(withoutUser(brand.url), 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
     }
     say(`Reading the words on the page...\n`);
     words = await readWords(brand.url || url, { log: sayLine, guard: require("../src/web").run(), notes: unreached });

@@ -463,6 +463,56 @@ setTimeout(() => {
   }
 });
 
+// A site behind a password prompt, as one that is still being built often is,
+// opens for a browser given its address with the user name and the password in
+// it. launch-film's own request goes to no such address (web.js, get), so Chrome
+// alone reads the page. Both of them stood in the run's lines and in film.json,
+// which go to others than the address does: into a log, and with the film.
+test("a site behind a password prompt is planned from its address with the user name and the password in it, and neither the run's lines nor its film.json and words.json hold them", { skip: noChromeHere, timeout: 120_000 }, async (t) => {
+  const answers = [];
+  const server = http.createServer((req, res) => {
+    const inside = req.headers.authorization === `Basic ${Buffer.from("ann:s3cret").toString("base64")}`;
+    if (req.url === "/") answers.push(inside);
+    if (inside) return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(PAGE);
+    res.writeHead(401, { "WWW-Authenticate": 'Basic realm="Acme"' }).end("A password is needed");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const at = `127.0.0.1:${server.address().port}/`;
+  const dir = tmp();
+  const kit = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true, force: true });
+fs.writeFileSync(out + "/brand.json", JSON.stringify({ ...JSON.parse(fs.readFileSync(out + "/brand.json", "utf8")), url: params.url }));
+console.log("Reading " + params.url);`);
+  const out = path.join(dir, "film");
+  const plan = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://ann:s3cret@${at}`, "--easybrandkit", kit, "--out", out, "--verbose"], { stdio: ["ignore", "pipe", "pipe"] });
+    let said = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (said += d));
+    child.on("close", (code) => resolve({ code, said }));
+  });
+  assert.equal(plan.code, 0, plan.said);
+  assert.ok(answers.includes(true), "the page was read with the password");
+  const lines = plan.said.split("\n");
+  for (const line of [`Reading the brand of http://${at} with easybrandkit...`, `Reading http://${at}`, "The page could not be fetched (its address has a user name or a password in it); reading it in Chrome."]) assert.ok(lines.includes(line), `${line}\n${plan.said}`);
+  const read = (name) => fs.readFileSync(path.join(out, name), "utf8");
+  for (const text of [plan.said, read("film.json"), read("words.json")]) assert.doesNotMatch(text, /ann[:@]|s3cret/);
+  assert.equal(JSON.parse(read("film.json")).url, `http://${at}`);
+  assert.equal(JSON.parse(read("words.json")).headings[0].text, "Notes that think with you");
+  // The kit's own files hold the address as it was given, as the README says.
+  assert.equal(JSON.parse(read("brand/brand.json")).url, `http://ann:s3cret@${at}`);
+  // A page that is not read is told of without them too.
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  const said = [];
+  await assert.rejects(readWords(`http://ann:s3cret@${at}`, { log: (text) => said.push(text) }), (err) => {
+    assert.ok(err.message.startsWith(`the page http://${at} could not be read (`), err.message);
+    assert.doesNotMatch(`${err.message}${said.join("")}`, /ann[:@]|s3cret/);
+    return true;
+  });
+});
+
 // A server that takes the connection and never answers: the fetch gives up
 // at its 15 s, which Node words as an abort that names nothing.
 test("a page that gives no answer in 15 s is said so, not in Node's words for an abort", { timeout: 60_000 }, async (t) => {

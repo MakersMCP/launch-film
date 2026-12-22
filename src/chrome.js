@@ -35,7 +35,7 @@ const dgram = require("dgram");
 const crypto = require("crypto");
 const { spawn } = require("child_process");
 const { startProxy, keyOf, OWN_NAME } = require("./proxy");
-const { UNRESOLVED } = require("./address");
+const { UNRESOLVED, withoutUser } = require("./address");
 const confine = require("./confine");
 const { readDoc } = require("./doc");
 const { encoder } = require("./ffmpeg");
@@ -984,7 +984,7 @@ function missedProxy({ n, errorText, udp, deaf, unanswered }, proxy) {
 // page is said on one line, as a kit's address can hold anything.
 function proxyNotes(refused = [], past = false) {
   const list = refused.filter(({ why, page, what }) => page && why !== UNRESOLVED && what !== "mtalk.google.com:5228");
-  const notes = list.slice(0, 3).map(({ page, what, why }) => `While launch-film read ${confine.said(page, 300)}, the browser asked for ${what}, which ${why}: it was not reached.`);
+  const notes = list.slice(0, 3).map(({ page, what, why }) => `While launch-film read ${confine.said(withoutUser(page), 300)}, the browser asked for ${what}, which ${why}: it was not reached.`);
   const more = Math.max(0, list.length - 3) + (past ? 1 : 0);
   if (more > 0) notes.push(`${past ? "At least " : ""}${more} more ${more === 1 ? "address the browser asked for was" : "addresses the browser asked for were"} not reached either.`);
   return notes;

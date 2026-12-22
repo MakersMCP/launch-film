@@ -866,31 +866,28 @@ test("check refuses a size, a length, a loudness or a stretch it cannot take bef
   }
 });
 
-// A plan of https://ann:secret@acme.com/ read the page by Chrome alone and gave
-// that address in its note of why, and a refusal of ann:secret@acme.com said it
-// back, so the password was in the log of the run.
-test("an address with a user name or a password in it is refused before any work, and no refusal of an address says back what stands before an @ in it", () => {
-  const none = "launch-film opens no address with a user name or a password in it: give it without them";
+// A refusal of ann:secret@acme.com said it back, so the password was in the log
+// of the run. An address with a scheme may hold both, for a site behind a
+// password prompt (test/words.test.js has a plan of one).
+test("no refusal of an address says back what stands before an @ in it, and a web address with a user name and a password in it is taken", () => {
   const hidden = (said) => ({ make: `"${said}" is not a command or an address`, plan: "give the site's address, ", stills: `"${said}" is not an address or a film.json` });
   const cases = [
-    ["https://ann:s3cret@acme.example/", null],
-    [" HTTPS://ann@acme.example/x ", null],
-    ["http://:s3cret@acme.example:8080", null],
-    ["https://ann:s3cret@localhost:3000/", null],
+    ["https://ann:s3cret@localhost:3000/", "https://...@localhost:3000/"],
     ["ann:s3cret@acme.example", "...@acme.example"],
     ["ann:s3@cret@acme.example/x", "...@acme.example/x"],
     ["ann:s3cret\n@acme.example", "...@acme.example"],
     ["https://ann:s3/cret@acme.example/", "https://...@acme.example/"],
-    ["https://ann:80/s3cret@acme.example/", "https://...@acme.example/"],
+    ["https://ann:80/s3cret@acme/", "https://...@acme/"],
     ["https:ann:s3cret@acme.example", "...@acme.example"],
     ["ftp://ann:s3cret@acme.example/", "ftp://...@acme.example/"],
     ["mailto:ann@acme.example", "...@acme.example"],
   ];
+  const given = [["make", "url"], ["plan", "url"], ["stills", "source"]];
   for (const [address, said] of cases) {
-    for (const [command, member] of [["make", "url"], ["plan", "url"], ["stills", "source"]]) {
+    for (const [command, member] of given) {
       for (const read of [() => readObject({ command, [member]: address }), () => readArgv([...(command === "make" ? [] : [command]), address])]) {
         assert.throws(() => build(read()), (err) => {
-          assert.ok(said === null ? err.message === none : err.message.startsWith(hidden(said)[command]), `${command} ${address}: ${err.message}`);
+          assert.ok(err.message.startsWith(hidden(said)[command]), `${command} ${address}: ${err.message}`);
           assert.doesNotMatch(err.message, /ann|s3|cret/);
           return true;
         }, address);
@@ -905,12 +902,11 @@ test("an address with a user name or a password in it is refused before any work
   // One too many, and ones given for a file.
   assert.throws(() => build(readArgv(["plan", "acme.example", "https://ann:s3cret@acme.example/"])), { message: 'launch-film plan takes one address, so "https://...@acme.example/" would not be read.' });
   const asFile = "https://...@acme.example/film.json is a web address, and launch-film reads a file there: save it to a file and give the file's path";
-  assert.throws(() => build(readArgv(["stills", "https://ann:s3cret@acme.example/film.json"])), { message: `The film.json ${asFile}` });
+  assert.throws(() => build(readArgv(["render", "https://ann:s3cret@acme.example/film.json"])), { message: `The film.json ${asFile}` });
   assert.throws(() => build(readObject({ command: "plan", url: "acme.example", brand: "https://ann:s3cret@acme.example/film.json" })), { message: `--brand ${asFile}` });
-  // A --params-once file is left as it was.
-  const file = write("signed.json", { command: "plan", url: "https://ann:s3cret@acme.example/" });
-  assert.equal(kit(["--params-once", file]).stderr, `${none}, and ${asNamed(file)} was left as it was\n`);
-  assert.ok(fs.existsSync(file));
-  // An @ in the path or the query is no user's.
-  for (const url of ["https://acme.example/@ann", "acme.example/@ann?mail=a@b"]) assert.equal(build(readObject({ command: "plan", url })).rest[0], url);
+  // Taken: a web address with either or both, and an @ in the path or the
+  // query, which is no user's.
+  for (const url of ["https://ann:s3cret@acme.example/", " HTTPS://ann@acme.example/x ", "http://:s3cret@acme.example:8080", "https://acme.example/@ann", "acme.example/@ann?mail=a@b"]) {
+    for (const [command, member] of given) assert.equal(build(readObject({ command, [member]: url })).rest[0], url);
+  }
 });

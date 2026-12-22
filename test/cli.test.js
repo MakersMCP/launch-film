@@ -1909,7 +1909,7 @@ test("an address whose host is broken punycode, and one of mail, is refused with
     assert.throws(() => judge({ url }), { message: refused.make(said) }, url);
     assert.throws(() => judge({ command: "stills", source: url }), { message: refused.stills(said) }, url);
   }
-  for (const url of ["https://xn--bcher-kva.example/", "xn--bcher-kva.example", "https://www.xn--80ak6aa92e.com/", "https://b\u00fccher.example/", "acme.com:8443"]) assert.equal(judge({ command: "plan", url }).rest[0], url, url);
+  for (const url of ["https://xn--bcher-kva.example/", "xn--bcher-kva.example", "https://www.xn--80ak6aa92e.com/", "https://b\u00fccher.example/", "acme.com:8443", "https://ann@acme.com/"]) assert.equal(judge({ command: "plan", url }).rest[0], url, url);
   // The command line says the same, and a --params-once file stays.
   assert.equal(cli("plan", "https://xn---l8h.com/").stderr, "launch-film: give the site's address, e.g. launch-film plan example.com\n");
   const file = path.join(tmp(), "params.json");
@@ -2080,7 +2080,7 @@ test("no refusal of a command holds a long path whole, and each still tells whic
   const base = fs.realpathSync.native(tmp());
   const deep = longFolder(base, 1600);
   const at = (...names) => path.join(deep, ...names);
-  for (const [name, text] of Object.entries({ "bad.json": "{ not json", "empty.json": "{}", "list.json": "[1]", "bad.mp4": "no film", "a-file": "x" })) fs.writeFileSync(at(name), text);
+  for (const [name, text] of Object.entries({ "bad.json": "{ not json", "empty.json": "{}", "list.json": "[1]", "nested.json": `{"clips": ${"[".repeat(100)}${"]".repeat(100)}}`, "bad.mp4": "no film", "a-file": "x" })) fs.writeFileSync(at(name), text);
   fs.mkdirSync(at("folder"));
   fs.cpSync(fixture, at("brand"), { recursive: true });
   const plan = ["plan", url, "--brand", at("brand"), "--words"];
@@ -2093,6 +2093,7 @@ test("no refusal of a command holds a long path whole, and each still tells whic
     [["render", at("none.json")], "none.json", " is not valid JSON: no such file or directory (ENOENT)"],
     [["render", at("folder")], "folder", " is a folder, not a file"],
     [["render", at("list.json")], "list.json", " must hold an object"],
+    [["render", at("nested.json")], "nested.json", " nests lists and objects more than 64 deep"],
     [["render", at("empty.json"), "--output", at("film.txt")], "film.txt", ": .txt is no kind of film file launch-film writes"],
     [["render", at("empty.json"), "--output", at("folder")], "folder", " has no extension, so ffmpeg cannot tell what kind of file to write"],
     [["render", at("empty.json"), "--output", at("a-file", "film.mp4")], "a-file", " is a file, not a folder"],

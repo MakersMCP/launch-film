@@ -13,6 +13,7 @@ const path = require("path");
 const { LOOKS } = require("./motion");
 const { MOODS } = require("./audio");
 const { pickLook } = require("./brand");
+const { withoutUser } = require("./address");
 
 // ─── words ─────────────────────────────────────────────────────────────────
 const STOP = new Set("a an and are as at be by for from has have in into is it its of on or our that the their this to was we with you your will can more all any every just than then them they".split(" "));
@@ -326,7 +327,7 @@ function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", fi
   else scene({ type: "bigword", title: fit(copy.name, 24) }, 2);
   return {
     version: 1,
-    url: !brand.url || brand.url.length <= ADDRESS_MOST ? brand.url : undefined,
+    url: !brand.url || brand.url.length <= ADDRESS_MOST ? withoutUser(brand.url) : undefined,
     brand: rel(path.join(brand.dir, "brand.json")),
     look: chosen,
     aspect,

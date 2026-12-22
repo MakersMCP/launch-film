@@ -15,6 +15,7 @@ const zlib = require("node:zlib");
 const { spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const web = require("../src/web");
+const { withoutUser } = require("../src/address");
 const dialLib = require("../src/dial");
 const { readWords } = require("../src/words");
 const { loadFont } = require("../src/fonts");
@@ -93,8 +94,8 @@ test("a request launch-film makes itself follows a redirect only where the rule 
   await assert.rejects(web.get(`${site.base}/mail`, { guard }), { message: `${site.base}/mail led to mailto:a@acme-notes.example, which is not an http or https address` });
   // An address with a user name or password in it, given or led to, is not
   // asked for, as fetch() asked for none.
-  await assert.rejects(web.get(withPassword, { guard }), { message: `Request cannot be constructed from a URL that includes credentials: ${withPassword}` });
-  await assert.rejects(web.get(`${site.base}/password`, { guard }), { message: `${site.base}/password led to ${withPassword}, which has a user name or password in it` });
+  await assert.rejects(web.get(withPassword, { guard }), { message: "its address has a user name or a password in it" });
+  await assert.rejects(web.get(`${site.base}/password`, { guard }), { message: `${site.base}/password led to ${withoutUser(withPassword)}, which was given with a user name or a password in it` });
   assert.deepEqual(other.asked, [], "another program of this machine was asked");
   // With no address given, as for a render's typefaces, this machine's own
   // site is refused itself.

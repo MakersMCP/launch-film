@@ -15,6 +15,7 @@ const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = requir
 const confine = require("./confine");
 const { readGiven, lookAt } = require("./doc");
 const { ofFile } = require("./given");
+const { readUrl } = require("./address");
 const { whereItBreaks } = require("./json");
 const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
@@ -453,14 +454,17 @@ function runOnce(command, url, dir, log, namedBy = "") {
     child.stdin.on("error", () => {});
     child.stdin.end(`${JSON.stringify({ url, out: dir, ...(namedBy ? { "named-by": namedBy } : {}) })}\n`);
     const kept = lastLines();
-    child.stdout.on("data", (d) => {
-      kept.add(String(d));
-      log(String(d));
-    });
-    child.stderr.on("data", (d) => {
-      kept.add(String(d));
-      log(String(d));
-    });
+    // What it says names the address it was given, here without the user name
+    // and the password that one may have (address.js withoutUser).
+    const { username, password } = readUrl(url) || {};
+    const user = username || password ? `//${username}${password ? `:${password}` : ""}@` : "";
+    const heard = (d) => {
+      const text = user ? String(d).replaceAll(user, "//") : String(d);
+      kept.add(text);
+      log(text);
+    };
+    child.stdout.on("data", heard);
+    child.stderr.on("data", heard);
     child.on("close", (code) => {
       done();
       const out = kept.text();

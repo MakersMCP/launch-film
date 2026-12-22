@@ -492,6 +492,17 @@ function readUrl(raw) {
   return brokenPunycode(url.hostname) ? null : url;
 }
 
+// An address as a line or a file of launch-film's holds it: without the user
+// name and the password it may have, for a site behind a password prompt. Who
+// reads the log of a run, or is handed its film.json, would read them there.
+function withoutUser(raw) {
+  const url = readUrl(raw);
+  if (!url || (!url.username && !url.password)) return String(raw);
+  url.username = "";
+  url.password = "";
+  return url.href;
+}
+
 // An address's host as it is judged: in small letters, without the brackets
 // of an IPv6 address and without its last dots, as 127.0.0.1.. is still
 // 127.0.0.1 to the browser. What is left is read again as the URL parser
@@ -893,4 +904,4 @@ function guardFor(givenRaw, { refused = refusedAddresses("") } = {}) {
   return { given: given ? given.href : "", refused, judge, route, found, inside, addressesFor };
 }
 
-module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, readUrl, atRefused, awayWhy, mixedAnswers, UNRESOLVED };
+module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, readUrl, withoutUser, atRefused, awayWhy, mixedAnswers, UNRESOLVED };

@@ -88,7 +88,7 @@ function readDoc(file, most, name = file) {
     if (refused) throw refused;
     judge(fd, file);
     const text = readWhole(fd, stat.size).toString("utf8").replace(/^\ufeff/, "");
-    if (outOfBounds(text, DEEPEST, Infinity, Infinity)) throw Object.assign(new Error(`${name} nests lists and objects more than ${DEEPEST} deep, and launch-film reads no file that does: give another`), { refused: true });
+    if (outOfBounds(text, DEEPEST, Infinity, Infinity)) throw Object.assign(new Error(`${saidPath(name)} nests lists and objects more than ${DEEPEST} deep, and launch-film reads no file that does: give another`), { refused: true });
     return text;
   } finally {
     fs.closeSync(fd);

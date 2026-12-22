@@ -14,6 +14,7 @@
 const { launch, evaluate, late: lateCall, proxyFailure, proxyNotes, updaterWhy, DROPPED, PROXY_SAID } = require("./chrome");
 const web = require("./web");
 const { said } = require("./confine");
+const { withoutUser } = require("./address");
 const { largerThan } = require("./doc");
 const { toJson } = require("./json");
 
@@ -461,7 +462,7 @@ async function failedAt(tab, url) {
 // kept after its since-th (chrome.js proxyFailure).
 async function failedWhy({ proxy, url, guard }, at, said, since = 0) {
   const why = updaterWhy(at) || (await guard.judge(at));
-  if (why) return at === url ? `it ${why}` : `it led to ${at}, which ${why}`;
+  if (why) return withoutUser(at) === withoutUser(url) ? `it ${why}` : `it led to ${withoutUser(at)}, which ${why}`;
   return (said && PROXY_SAID.has(said) && proxyFailure(proxy, at, since)) || said;
 }
 
@@ -609,7 +610,7 @@ async function forget(browser, at) {
 
 // What a page was read without (lostOf), as a reason or a note names it, and
 // many of a kind, as the last note counts them.
-const lostThing = (one) => (one.kind === "data" ? `the data its script asked for at ${said(one.url, 300)}` : `its ${one.kind} ${said(one.url, 300)}`);
+const lostThing = (one) => (one.kind === "data" ? `the data its script asked for at ${said(withoutUser(one.url), 300)}` : `its ${one.kind} ${said(withoutUser(one.url), 300)}`);
 const MANY = { "style sheet": "style sheets", script: "scripts", data: "requests for data" };
 
 // Why a page is not read: its style sheet, script or data `one` was lost
@@ -628,8 +629,8 @@ const lostWhy = (one) => `the connection for ${lostThing(one)} was closed before
 const FROM_PLACE = { "style sheet": "a style sheet", script: "a script", data: "data" };
 function lostNotes(url, lost) {
   const notes = lost.slice(0, 3).map((one) => (one.same
-    ? `While launch-film read ${said(url, 300)}, the connection for ${lostThing(one)} was closed before the ${one.kind} came (${one.errorText}), and again when it read the page once more: the page was read without it.`
-    : `While launch-film read ${said(url, 300)}, the connection for ${lostThing(one)} was closed before the ${one.kind} came (${one.errorText}) when it read the page once more, as it had been the first time for ${FROM_PLACE[one.kind]} from the same place in the page: the page was read without it.`));
+    ? `While launch-film read ${said(withoutUser(url), 300)}, the connection for ${lostThing(one)} was closed before the ${one.kind} came (${one.errorText}), and again when it read the page once more: the page was read without it.`
+    : `While launch-film read ${said(withoutUser(url), 300)}, the connection for ${lostThing(one)} was closed before the ${one.kind} came (${one.errorText}) when it read the page once more, as it had been the first time for ${FROM_PLACE[one.kind]} from the same place in the page: the page was read without it.`));
   const more = lost.slice(3);
   if (!more.length) return notes;
   const kinds = Object.keys(MANY).filter((kind) => more.some((one) => one.kind === kind)).map((kind) => MANY[kind]);
@@ -805,10 +806,10 @@ async function fromChrome(url, { guard = null, notes = null } = {}) {
 // what that Chrome's proxy refused and what it read the page without
 // (fromChrome).
 async function readWords(url, { log = () => {}, guard = null, notes = null } = {}) {
-  if (!webPage(url)) throw new Error(`the page ${url} could not be read (it is not an http or https address): give the site's address, or a words.json with --words`);
+  if (!webPage(url)) throw new Error(`the page ${withoutUser(url)} could not be read (it is not an http or https address): give the site's address, or a words.json with --words`);
   guard = guard || web.ruleFor(url);
   const barred = await guard.judge(url);
-  if (barred) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a words.json with --words`);
+  if (barred) throw new Error(`the page ${withoutUser(url)} could not be read (it ${barred}): check the address and the network, or give a words.json with --words`);
   let words = null;
   // Why the page was not read: what Chrome said of an address it could not
   // open, else what the fetch said.
@@ -844,7 +845,7 @@ async function readWords(url, { log = () => {}, guard = null, notes = null } = {
       log(`Chrome could not read the page (${err.message.replace(/(?<!\.)\.$/, "")}).\n`);
     }
   }
-  if (!words) throw new Error(`the page ${url} could not be read (${why}): check the address and the network, or give a words.json with --words`);
+  if (!words) throw new Error(`the page ${withoutUser(url)} could not be read (${why}): check the address and the network, or give a words.json with --words`);
   return words;
 }
 

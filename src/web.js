@@ -18,7 +18,7 @@
 const http = require("http");
 const https = require("https");
 const zlib = require("zlib");
-const { guardFor, refusedAddresses, interfacesUnread, UNRESOLVED } = require("./address");
+const { guardFor, refusedAddresses, interfacesUnread, withoutUser, UNRESOLVED } = require("./address");
 const { judgedRequest } = require("./dial");
 
 // The rule for a run that was given `given`, a web address, or none (null):
@@ -66,7 +66,7 @@ const MOVES = new Set([301, 302, 303, 307, 308]);
 // (hop 0) or one its redirects led to: refused { at, why, hop }, why as the
 // rule says it, to follow "it" or "which".
 function refusal(raw, at, why, hop) {
-  return Object.assign(new Error(hop ? `${raw} led to ${at}, which ${why}` : `${raw} ${why}`), { refused: { at, why, hop } });
+  return Object.assign(new Error(hop ? `${raw} led to ${withoutUser(at)}, which ${why}` : `${withoutUser(raw)} ${why}`), { refused: { at, why, hop } });
 }
 
 // The answer to a GET of url, connected to one of the addresses the rule
@@ -135,7 +135,7 @@ async function get(raw, { headers = {}, signal = null, guard = run() } = {}) {
     // No request goes to an address with a user name or password in it, at
     // any hop, as fetch() sends none: Node's own request sends them as the
     // answer to a password prompt the server did not give.
-    if (url.username || url.password) throw new Error(hop ? `${raw} led to ${url.href}, which has a user name or password in it` : `Request cannot be constructed from a URL that includes credentials: ${raw}`);
+    if (url.username || url.password) throw new Error(hop ? `${raw} led to ${withoutUser(url.href)}, which was given with a user name or a password in it` : "its address has a user name or a password in it");
     const why = await guard.judge(url.href);
     if (why) throw refusal(raw, url.href, why, hop);
     const at = url.href;
@@ -161,7 +161,7 @@ async function get(raw, { headers = {}, signal = null, guard = run() } = {}) {
 // How a request the rule refused is said after "could not be read" or the
 // like: "it ..." for the address asked for, "it led to ..., which ..." for a
 // hop of its redirects.
-const refusedWords = ({ at, why, hop }) => (hop ? `it led to ${at}, which ${why}` : `it ${why}`);
+const refusedWords = ({ at, why, hop }) => (hop ? `it led to ${withoutUser(at)}, which ${why}` : `it ${why}`);
 
 // A body as fetch()'s text() reads one: UTF-8, a byte order mark left off.
 const textOf = (body) => new TextDecoder().decode(body);
