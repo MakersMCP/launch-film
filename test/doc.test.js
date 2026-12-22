@@ -1,6 +1,6 @@
 "use strict";
 
-// The documents a run reads (src/doc.js).
+// The documents a run reads and the files it is given (src/doc.js, given.js).
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -11,11 +11,15 @@ const { loadFilm } = require("../src/film");
 const { readBrand } = require("../src/brand");
 const { readCues } = require("../src/cues");
 const { givenCuts, readTimeline } = require("../src/frames");
-const { tmp } = require("./tmp");
+const { available, FFMPEG } = require("../src/ffmpeg");
+const { tmp, sh, preload } = require("./tmp");
 
 const root = path.join(__dirname, "..");
 const fixture = path.join(__dirname, "fixtures", "acme");
 const cli = (env, ...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 120_000, env: { ...process.env, ...env } });
+const noShell = process.platform === "win32" ? "the stand-in ffmpeg is a shell script" : !available() && "ffmpeg not found";
+const CHANGED = "it changed while the run worked. Run it again once nothing writes to it";
+const OTHER = "another file came in its place while the run worked";
 
 // A plan of a kit and its words, both given: it opens no address and starts no
 // Chrome.
@@ -75,4 +79,143 @@ test("a film.json, a brand.json or a words.json nested thousands deep is refused
   const plan = planOf({ words: deep(63), brand: deep(63) });
   const r = plan.run();
   assert.equal(r.status, 0, r.stderr);
+});
+
+// What each reader of launch-film's makes of a file written over since it was
+// read first, in a process that is one run, as the command's is.
+test("a file the run was given is known again each time it is opened, whichever reader opens it, and a file of the run's own is not asked about", { skip: !available() && "ffmpeg not found" }, () => {
+  const dir = tmp();
+  const film = path.join(dir, "film.json");
+  fs.cpSync(fixture, path.join(dir, "brand"), { recursive: true });
+  fs.writeFileSync(film, JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: [{ kind: "screen", seconds: 2.5, image: "brand/screenshot-1.png" }] }));
+  fs.writeFileSync(path.join(dir, "cues.json"), JSON.stringify({ fps: 30, beats: [0, 15], bars: [0], hits: [], frames: 30 }));
+  fs.writeFileSync(path.join(dir, "cuts.json"), "[3.2, 7.5]");
+  const wav = Buffer.alloc(44 + 48000);
+  wav.write("RIFF", 0, "latin1");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8, "latin1");
+  [[16, 16, 4], [1, 20, 2], [1, 22, 2], [48000, 24, 4], [96000, 28, 4], [2, 32, 2], [16, 34, 2]].forEach(([n, at, size]) => wav.writeUIntLE(n, at, size));
+  wav.write("data", 36, "latin1");
+  wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 0; i < 24000; i++) wav.writeInt16LE(Math.round(8000 * Math.sin(i / 10)), 44 + 2 * i);
+  fs.writeFileSync(path.join(dir, "track.wav"), wav);
+  const script = `
+const fs = require("fs"), path = require("path");
+const src = (name) => require(path.join(${JSON.stringify(path.join(root, "src"))}, name));
+const [film, doc, media, f, { prepareLogo }, { within }] = ["film", "doc", "media", "ffmpeg", "logo", "out"].map(src);
+const { readCues } = src("cues"), { givenCuts } = src("frames");
+const dir = process.argv[1], out = path.join(dir, "made");
+fs.mkdirSync(out);
+const readers = {
+  "film.json": (at) => { const { problems } = film.loadFilm(at); if (problems.length) throw new Error(problems[0]); },
+  "brand/brand.json": (at) => src("brand").readBrand(at),
+  "cues.json": (at) => readCues(at),
+  "cuts.json": (at) => givenCuts(at),
+  "track.wav told": (at) => media.tell(at),
+  "track.wav probed": (at) => f.probe(at),
+  "track.wav decoded": (at) => f.readSound(at, { seconds: 1 }),
+  "track.wav measured": (at) => f.loudnessOf(at, { seconds: 1 }),
+  "brand/screenshot-1.png told": (at) => media.tellPicture(at),
+  "brand/screenshot-1.png probed": (at) => f.probe(at, { picture: true }),
+  "brand/screenshot-1.png read": (at) => f.readPixels(at, 64),
+  "brand/screenshot-1.png given to a page": (at) => film.pagePicture(at, { maxW: 100, out: path.join(out, "page.png"), what: "a copy" }),
+  "brand/logo-header.png as a mark": (at) => film.markFor({ logoFile: at, brand: { logos: [{ file: path.join(dir, "brand", "app-icon.png") }] }, out: path.join(out, "mark.png"), what: "The logo close" }),
+  "brand/appstore-1.png copied": (at) => doc.copyRead(at, path.join(out, "copy.png")),
+};
+const later = (at) => { const was = fs.statSync(at); fs.writeFileSync(at, fs.readFileSync(at)); fs.utimesSync(at, was.atime, new Date(was.mtimeMs + 2000)); };
+const replaced = (at) => { fs.copyFileSync(at, at + ".new"); fs.renameSync(at + ".new", at); };
+const { forgetGiven } = src("given");
+const tried = (fn) => Promise.resolve().then(fn).then(() => "read", (err) => err.message);
+const again = async (read, at, change) => { forgetGiven(); for (const twice of [false, true]) { fs.rmSync(path.join(out, "copy.png"), { force: true }); if (twice) change(at); else await read(at); } return tried(() => read(at)); };
+(async () => {
+  const said = {};
+  doc.keepsGiven();
+  for (const [what, read] of Object.entries(readers)) said[what] = await again(read, path.join(dir, what.split(" ")[0]), later);
+  const picture = path.join(dir, "brand", "screenshot-1.png"), probed = readers["brand/screenshot-1.png probed"];
+  said.unchanged = await again(probed, picture, () => {});
+  said.replaced = await again(probed, picture, replaced);
+  // Nothing reads it again: it is asked about right before the run's own go in.
+  for (const [name, change] of [["last", later], ["never", () => {}]]) {
+    forgetGiven();
+    said[name] = await tried(() => within(path.join(dir, name), async (run) => { await probed(picture); fs.writeFileSync(run.out("made.txt"), "made"); change(picture); }));
+    said[name + " made"] = fs.existsSync(path.join(dir, name, "made.txt"));
+  }
+  // One of the run's own, in its part folder and in a render's work folder.
+  for (const own of [".launch-film-part-1-0123abcd", "launch-film-work-aB3dE6"]) {
+    fs.mkdirSync(path.join(dir, own));
+    fs.copyFileSync(picture, path.join(dir, own, "own.png"));
+    said[own] = await again(probed, path.join(dir, own, "own.png"), later);
+  }
+  process.stdout.write(JSON.stringify(said));
+})();`;
+  const r = spawnSync(process.execPath, ["-e", script, dir], { encoding: "utf8", timeout: 120_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const said = JSON.parse(r.stdout);
+  const { unchanged, replaced, last, "last made": lastMade, never, "never made": neverMade, ".launch-film-part-1-0123abcd": part, "launch-film-work-aB3dE6": work, ...read } = said;
+  assert.equal(Object.keys(read).length, 14);
+  for (const [what, got] of Object.entries(read)) assert.equal(got, `Cannot read ${path.join(dir, what.split(" ")[0])}: ${CHANGED}`, what);
+  const picture = path.join(dir, "brand", "screenshot-1.png");
+  assert.deepEqual([unchanged, replaced], ["read", `Cannot read ${picture}: ${OTHER}`]);
+  assert.deepEqual([last, lastMade, never, neverMade], [`Cannot read ${picture}: ${CHANGED}`, false, "read", true]);
+  assert.deepEqual([part, work], ["read", "read"]);
+});
+
+// Two of the reads of a film are ffmpeg's: its cuts are looked for along it,
+// and then each still is taken. A film written over by a render that ran beside
+// it gave stills of both, with exit code 0. This ffmpeg has it written over at
+// the call told, once it has read it, or as it reads it, and then fails.
+test("frames of a film that is written over while it works end with that said and no picture, at a later read, after the last and as ffmpeg reads it", { skip: noShell }, () => {
+  const dir = tmp();
+  const film = path.join(dir, "film.mp4");
+  assert.equal(spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", film]).status, 0);
+  const own = fs.readFileSync(film);
+  const over = `printf x >> ${sh(film)}`;
+  const at = {
+    "a later read": `case "$*" in *scdet*) ${sh(FFMPEG)} "$@"; r=$?; ${over}; exit $r;; esac`,
+    "after the last read": `case "$*" in *rawvideo*rgba*-update*) ${over};; esac`,
+    "as ffmpeg reads it": `case "$*" in *scdet*) ${over}; echo "moov atom not found" >&2; exit 1;; esac`,
+  };
+  for (const [when, line] of Object.entries(at)) {
+    fs.writeFileSync(film, own);
+    const ffmpeg = path.join(tmp(), "ffmpeg");
+    fs.writeFileSync(ffmpeg, `#!/bin/sh\n${line}\nexec ${sh(FFMPEG)} "$@"\n`, { mode: 0o755 });
+    const r = cli({ LAUNCH_FILM_FFMPEG: ffmpeg }, "frames", film);
+    assert.equal(r.status, 1, when);
+    assert.ok(r.stderr.startsWith(`launch-film: Cannot read ${film}: ${CHANGED}\n`), `${when}: ${r.stderr}`);
+    assert.deepEqual(fs.readdirSync(dir), ["film.mp4"], when);
+  }
+});
+
+// A plan copies the kit it is given, and the copy is the project's brand/. One
+// saved again in between was in it as it had been, and nothing said so. Each is
+// written over here as the plan writes its film.json, its last file. A hidden
+// file, as the .DS_Store the Finder writes where it likes, is no reason to end
+// the run.
+test("a plan whose kit or words are written over while it works ends with that said, and the folder is as it was", () => {
+  for (const [name, ends] of [["words", true], ["kit/brand.json", true], ["kit/logo-header.png", true], ["kit/.DS_Store", false]]) {
+    const plan = planOf();
+    fs.writeFileSync(path.join(plan.kit, ".DS_Store"), "the Finder's");
+    const file = name === "words" ? plan.said : path.join(plan.dir, name);
+    const first = path.join(tmp(), "first.js");
+    fs.writeFileSync(first, `const fs = require("fs"); const open = fs.openSync; let done = false;
+fs.openSync = (at, ...rest) => {
+  if (!done && /[\\\\/]film\\.json$/.test(String(at))) { done = true; fs.appendFileSync(${JSON.stringify(file)}, " "); }
+  return open(at, ...rest);
+};
+const write = fs.writeFileSync;
+fs.writeFileSync = (at, ...rest) => {
+  if (!done && /[\\\\/]film\\.json$/.test(String(at))) { done = true; fs.appendFileSync(${JSON.stringify(file)}, " "); }
+  return write(at, ...rest);
+};`);
+    const r = plan.run({ NODE_OPTIONS: preload(first) });
+    if (ends) {
+      assert.equal(r.status, 1, name);
+      assert.ok(r.stderr.includes(`launch-film: Cannot read ${file}: ${CHANGED}\n`), r.stderr);
+      assert.ok(!fs.existsSync(plan.out), name);
+    } else {
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(fs.existsSync(path.join(plan.out, "film.json")), name);
+    }
+    assert.ok(fs.readFileSync(file, "utf8").endsWith(" "), "it was not written over");
+  }
 });

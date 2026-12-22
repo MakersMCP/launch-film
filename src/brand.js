@@ -13,7 +13,7 @@ const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
 const { findProgram, wholePath, isBare } = require("./program");
 const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
 const confine = require("./confine");
-const { readDoc, lookAt } = require("./doc");
+const { readGiven, lookAt } = require("./doc");
 const { whereItBreaks } = require("./json");
 const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
@@ -34,7 +34,7 @@ const BRAND_MOST = 16 * 1024 * 1024;
 // The text of the brand.json `file`, named by its file's name in messages:
 // one that is no file, as a pipe or a device, or that is larger than
 // BRAND_MOST, is refused as that before it is read (doc.js).
-const brandText = (file) => readDoc(file, BRAND_MOST, path.basename(file));
+const brandText = (file) => readGiven(file, BRAND_MOST, path.basename(file));
 
 // Throws brandText's refusal of `file` without opening it, as a plan does
 // for the kit it is given before any work (bin/launch-film.js, planArgs).

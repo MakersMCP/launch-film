@@ -20,7 +20,7 @@
 // whose frame is where the join plays, { "time": 5, "frame": 150, ... }, so
 // a seam is read as such an object or as a frame number written by hand.
 
-const { readDoc } = require("./doc");
+const { readGiven } = require("./doc");
 const { whereItBreaks } = require("./json");
 
 // The largest cues.json read, 16 MB (doc.js): here, and beside a track
@@ -41,7 +41,7 @@ function readCues(file) {
   let raw;
   let read = null;
   try {
-    read = readDoc(file, CUES_MOST);
+    read = readGiven(file, CUES_MOST);
     raw = JSON.parse(read);
   } catch (err) {
     throw new Error(err.refused ? err.message : read === null ? `${file} could not be read as JSON: ${err.message}` : `${file} is not JSON: ${whereItBreaks(read)}`);

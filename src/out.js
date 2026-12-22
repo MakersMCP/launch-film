@@ -64,7 +64,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { oneLine, saidPath, placeIn } = require("./confine");
-const { readDoc } = require("./doc");
+const { readDoc, asGiven, allAsGiven } = require("./doc");
 const { writeAll } = require("./params");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
@@ -510,6 +510,9 @@ function copyPlain(from, to, real = fs.realpathSync.native(from)) {
     // Looked at again as it is copied, in case a link changed since, and
     // copied from the place it was found at.
     const place = look(source, rel, folder);
+    // Every file of a kit is one the run was given (doc.js), but for hidden
+    // ones, as the .DS_Store the Finder writes there when it likes.
+    if (!folder && !path.basename(rel).startsWith(".")) asGiven(source);
     still(to);
     const copy = through(path.join(to, rel));
     if (folder) fs.mkdirSync(copy, { recursive: true });
@@ -720,11 +723,13 @@ function output(run, name, whole) {
 }
 
 // Runs fn(run) and puts its outputs in place when it resolves; removes them
-// when it throws.
+// when it throws, and where a file the run was given is no longer the one it
+// read (doc.js).
 async function within(dir, fn) {
   const run = begin(dir);
   try {
     const result = await fn(run);
+    allAsGiven();
     await run.commit();
     return result;
   } catch (err) {

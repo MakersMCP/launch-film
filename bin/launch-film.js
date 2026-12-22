@@ -887,11 +887,11 @@ function planArgs(flags, url, outputs) {
   if (held) throw new Error(held);
   let words = null;
   if (flags.words) {
-    const { readDoc } = require("../src/doc");
+    const { readGiven } = require("../src/doc");
     const { WORDS_MOST } = require("../src/words");
     let read = null;
     try {
-      read = readDoc(path.resolve(flags.words), WORDS_MOST, `--words ${flags.words}`);
+      read = readGiven(path.resolve(flags.words), WORDS_MOST, `--words ${flags.words}`);
       words = JSON.parse(read);
     } catch (err) {
       if (read !== null) throw new Error(`--words ${flags.words} is not JSON: ${whereItBreaks(read)}`);
@@ -1111,6 +1111,8 @@ async function main() {
   // is over, which a listener there before would hear twice (params.js, the
   // header's item d).
   listen();
+  // From here on each file the run is given is known again (src/doc.js).
+  require("../src/doc").keepsGiven();
   if (options.version) {
     process.stdout.write(`${require("../package.json").version}\n`);
     return;

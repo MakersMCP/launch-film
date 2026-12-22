@@ -20,7 +20,7 @@ const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason, linkEnd, still } = require("./out");
 const confine = require("./confine");
 const { toJson, whereItBreaks } = require("./json");
-const { readDoc, readBytes, largerThan } = require("./doc");
+const { readGiven, readBytes, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
 const { MUSICFIT } = require("./pins");
 
@@ -80,7 +80,7 @@ function loadFilm(file) {
   let film;
   let read = null;
   try {
-    read = readDoc(file, FILM_MOST);
+    read = readGiven(file, FILM_MOST);
     film = JSON.parse(read);
   } catch (err) {
     return { problems: [err.refused ? err.message : `${file} is not valid JSON: ${read === null ? err.message : whereItBreaks(read)}`] };
@@ -277,7 +277,7 @@ function earlierFit(track, folder, dir) {
   const list = path.join(beside, "cues.json");
   let cues = null;
   try {
-    const read = confine.outside(dir, list, "film.json") ? null : JSON.parse(readDoc(list, CUES_MOST));
+    const read = confine.outside(dir, list, "film.json") ? null : JSON.parse(readGiven(list, CUES_MOST));
     if (read && typeof read === "object" && read.musicfit !== undefined) cues = read;
   } catch {
     // No cues.json of musicfit's there.

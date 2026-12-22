@@ -43,7 +43,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { track, full, reason, still, through } = require("./out");
-const { copyRead } = require("./doc");
+const { asGiven, copyRead } = require("./doc");
 const { short, programFile } = require("./programs");
 const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
@@ -100,7 +100,11 @@ const PICTURE_PATH_MOST = 1023;
 // the run's folder, which it is in, should the run be stopped first. A file
 // that a film.json or a brand.json names is read at the place confine.js
 // finds it at (placeOf), and told of by its name; image2 is given the name
-// where the place ends in another extension.
+// where the place ends in another extension. Each file it opens is asked about
+// first, as one the run was given (doc.js, asGiven), and once more by
+// asGiven() of what this returns, which a command that failed asks: what
+// ffmpeg says of a file that was written over as it read it is no fault of the
+// file's.
 let reads = 0;
 function forFfmpeg(args, cwd = null) {
   const list = [...args];
@@ -108,6 +112,7 @@ function forFfmpeg(args, cwd = null) {
   const named = [];
   const placed = [];
   const copies = [];
+  const opened = [];
   const shorten = (i) => {
     const file = path.resolve(list[i]);
     const folder = path.dirname(file);
@@ -132,7 +137,7 @@ function forFfmpeg(args, cwd = null) {
       try {
         copied = copyRead(args[i], path.join(at, name));
       } catch (err) {
-        throw new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
+        throw err.changed ? err : new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
       }
       if (!copied) throw new Error(`copying ${confine.saidPath(file)} to read it: it is not a file`);
     }
@@ -144,14 +149,17 @@ function forFfmpeg(args, cwd = null) {
   const image2 = list.findIndex((arg, i) => arg === "image2" && list[i - 1] === "-f");
   const read = image2 >= 0 ? list.indexOf("-i", image2) + 1 : 0;
   for (let i = list.indexOf("-i") + 1; i; i = list.indexOf("-i", i) + 1) {
+    if (path.isAbsolute(list[i])) opened.push(list[i]);
     const place = confine.placeOf(list[i]);
     if (place === list[i] || (i === read && path.extname(place) !== path.extname(list[i]))) continue;
     placed.push([place, list[i]]);
     list[i] = place;
   }
+  const given = () => opened.forEach(asGiven);
   const done = () => {
     for (const copy of copies) fs.rmSync(copy, { force: true });
   };
+  given();
   try {
     if (update >= 0) shorten(update + 2);
     if (read) shorten(read);
@@ -162,6 +170,7 @@ function forFfmpeg(args, cwd = null) {
   return {
     args: list,
     cwd: at,
+    asGiven: given,
     said: (text) => [...named, ...placed].reduce((all, [given, name]) => all.split(given).join(name), String(text)),
     done,
   };
@@ -175,6 +184,7 @@ function runSync(program, args, options = {}) {
   const p = forFfmpeg(args, options.cwd || null);
   try {
     const r = spawnSync(program, p.args, { env: wholePath(process.env), ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
+    if (r.status !== 0) p.asGiven();
     if (typeof r.stderr === "string") r.stderr = p.said(r.stderr);
     else if (Buffer.isBuffer(r.stderr)) r.stderr = Buffer.from(p.said(r.stderr.toString("utf8")));
     return r;
@@ -212,7 +222,7 @@ function pictureInput(file) {
   try {
     kind = tellPicture(file);
   } catch (err) {
-    if (err.refused) throw err;
+    if (err.refused || err.changed) throw err;
   }
   if (kind) return ["-f", kind, "-i", file];
   if (/\.y$/i.test(file)) throw new Error(`${confine.saidPath(file)} is no picture launch-film can tell by its first bytes, and its name ends in .y, which ffmpeg reads with the .U and .V files beside it: give it as a PNG, a JPEG or another picture by another name`);
@@ -336,10 +346,11 @@ const taken = (said, file) => `\n${said}`.includes(`\nFile '${file}' already exi
 // own, as where another folder came to the part folder's name since the look
 // at it. ffmpeg 8 says so and ends well (taken), and that is a failure too.
 function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null } = {}) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     // Its pictures named as forFfmpeg names them; a copy it could not make
     // fails the command as ffmpeg's own failure would, and so does a part
     // folder it would write in that is not the run's any more (out.js still).
+    // A given file that is another by now ends the run (doc.js, asGiven).
     let p = null;
     let program;
     try {
@@ -348,7 +359,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       program = ffmpegPath();
     } catch (err) {
       if (p) p.done();
-      return resolve({ code: -1, signal: null, stderr: err.message });
+      return err.changed ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message });
     }
     const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-n", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: wholePath(process.env), ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
@@ -370,6 +381,11 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
     child.on("close", (code, signal) => {
       if (timer) clearTimeout(timer);
       p.done();
+      try {
+        if (code !== 0) p.asGiven();
+      } catch (err) {
+        return reject(err);
+      }
       resolve({ code: code === 0 && taken(stderr, p.args[p.args.length - 1]) ? 1 : code, signal, stderr: p.said(late ? `${stderr}\nit took longer than ${Math.round(timeout / 1000)} s` : stderr) });
     });
     if (input) {

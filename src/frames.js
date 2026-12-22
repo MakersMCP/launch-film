@@ -15,7 +15,7 @@ const { opening, writePicture, mustRun, probe, noFilm, readPixels, writePng } = 
 const draw = require("./draw");
 const { within } = require("./out");
 const { filmRefused } = require("./media");
-const { readDoc } = require("./doc");
+const { readDoc, readGiven } = require("./doc");
 const { whereItBreaks } = require("./json");
 const { cut } = require("./params");
 
@@ -168,7 +168,7 @@ function givenCuts(given) {
     let raw;
     let read = null;
     try {
-      read = readDoc(text, CUTS_MOST);
+      read = readGiven(text, CUTS_MOST);
       raw = JSON.parse(read);
     } catch (err) {
       throw new Error(err.refused ? err.message : read === null ? `${text} could not be read as JSON: ${err.message}` : `${text} is not JSON: ${whereItBreaks(read)}`);
