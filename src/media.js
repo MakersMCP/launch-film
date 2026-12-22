@@ -503,7 +503,8 @@ const refused = (file, why, more = {}) => Object.assign(new Error(`${confine.sai
 // opened, as another file can have taken its name meanwhile, and opened
 // without waiting, as a named pipe with nothing writing to it holds an open
 // for good (doc.js reads its documents so). One that is no regular file, or
-// is empty, is refused; the system's error is thrown as it is.
+// is empty, is refused; the system's error is thrown as it is. What was
+// opened is held to the folders its name is held to (confine.js, judge).
 function looked(file, look) {
   const no = (stat) => {
     const kind = kindOf(stat);
@@ -516,6 +517,7 @@ function looked(file, look) {
   try {
     const stat = fs.fstatSync(fd);
     no(stat);
+    confine.judge(fd, file);
     return look(fd, stat.size);
   } finally {
     fs.closeSync(fd);

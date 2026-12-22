@@ -20,7 +20,7 @@ const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason, linkEnd, still } = require("./out");
 const confine = require("./confine");
 const { toJson, whereItBreaks } = require("./json");
-const { readDoc, largerThan } = require("./doc");
+const { readDoc, readBytes, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
 const { MUSICFIT } = require("./pins");
 
@@ -95,15 +95,18 @@ function loadFilm(file) {
   if (!knownLook) problems.push(`"look" must be one of ${Object.keys(motion.LOOKS).join(", ")}`);
   if (film.aspect && !["16:9", "9:16"].includes(film.aspect)) problems.push('"aspect" must be "16:9" or "9:16"');
   // With LAUNCH_FILM_CONFINE set, a file named outside the film's folder is
-  // a problem like any other (confine.js).
-  const outside = (name) => confine.outside(dir, name, "film.json");
-  const unconfined = (name, what) => `${what} "${confine.said(name)}" ${outside(name)}, and LAUNCH_FILM_CONFINE allows only files in it`;
+  // a problem like any other (confine.js), said here, or null.
+  const unconfined = (name, what) => {
+    const why = confine.outside(dir, name, "film.json");
+    return why && `${what} "${confine.said(name)}" ${why}, and LAUNCH_FILM_CONFINE allows only files in it`;
+  };
   let brand = null;
+  const barred = film.brand && typeof film.brand === "string" ? unconfined(film.brand, '"brand"') : null;
   if (film.brand && typeof film.brand !== "string") problems.push(`"brand" must be the path of a brand.json (it is ${shown(film.brand)})`);
-  else if (film.brand && outside(film.brand)) problems.push(unconfined(film.brand, '"brand"'));
+  else if (barred) problems.push(barred);
   else if (film.brand) {
     try {
-      brand = readBrand(path.resolve(dir, film.brand));
+      brand = readBrand(path.resolve(dir, film.brand), dir);
     } catch (err) {
       // A file error names the file, which film.json named: it is said once.
       problems.push(`the brand could not be read from ${confine.said(film.brand)}: ${confine.oneLine(reason(err))}`);
@@ -127,8 +130,9 @@ function loadFilm(file) {
         problems.push(`${at}.${what} must be the path of a picture (it is ${shown(rel)})`);
         return null;
       }
-      if (rel && outside(rel)) {
-        problems.push(unconfined(rel, `${at}.${what}`));
+      const out = rel ? unconfined(rel, `${at}.${what}`) : null;
+      if (out) {
+        problems.push(out);
         return null;
       }
       const abs = rel ? path.resolve(dir, rel) : null;
@@ -438,8 +442,8 @@ const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
 // it fits, its size going with its pixels; `named` says which picture of the
 // film's it is, should none fit.
 async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = file }) {
-  const at = confine.placeOf(file);
-  if (fs.statSync(at).size <= PAGE_FILE_MAX && !UNDRAWN.has(tellPicture(file))) return fs.readFileSync(at);
+  const own = UNDRAWN.has(tellPicture(file)) ? null : readBytes(file, PAGE_FILE_MAX);
+  if (own) return own;
   const info = pictureSize(file);
   const shown = part ? part(info.width, info.height) : { x: 0, y: 0, w: info.width, h: info.height };
   const crop = part ? `crop=${shown.w}:${shown.h}:${shown.x}:${shown.y},` : "";

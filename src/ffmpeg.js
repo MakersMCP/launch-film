@@ -43,6 +43,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { track, full, reason, still, through } = require("./out");
+const { copyRead } = require("./doc");
 const { short, programFile } = require("./programs");
 const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
@@ -126,12 +127,14 @@ function forFfmpeg(args, cwd = null) {
     let name = path.basename(file);
     if (at !== folder) {
       name = `.launch-film-read-${process.pid}-${++reads}${path.extname(file)}`;
+      copies.push(path.join(at, name));
+      let copied;
       try {
-        fs.copyFileSync(file, path.join(at, name));
+        copied = copyRead(args[i], path.join(at, name));
       } catch (err) {
         throw new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
       }
-      copies.push(path.join(at, name));
+      if (!copied) throw new Error(`copying ${confine.saidPath(file)} to read it: it is not a file`);
     }
     list[i] = `./${name}`;
     named.push([list[i], file]);
@@ -146,15 +149,21 @@ function forFfmpeg(args, cwd = null) {
     placed.push([place, list[i]]);
     list[i] = place;
   }
-  if (update >= 0) shorten(update + 2);
-  if (read) shorten(read);
+  const done = () => {
+    for (const copy of copies) fs.rmSync(copy, { force: true });
+  };
+  try {
+    if (update >= 0) shorten(update + 2);
+    if (read) shorten(read);
+  } catch (err) {
+    done();
+    throw err;
+  }
   return {
     args: list,
     cwd: at,
     said: (text) => [...named, ...placed].reduce((all, [given, name]) => all.split(given).join(name), String(text)),
-    done: () => {
-      for (const copy of copies) fs.rmSync(copy, { force: true });
-    },
+    done,
   };
 }
 

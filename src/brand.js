@@ -564,7 +564,15 @@ function unreachedNote(note) {
 // BRAND_MOST, cannot be read either (brandText), nor can one that is no
 // JSON, which is told of by where it breaks, quoting none of it: a film.json
 // can name any file of the machine as its brand (frames.js, givenCuts).
-function readBrand(file) {
+// `home` is the folder of the film.json that names it, where one does: with the
+// setting, what the brand.json names is held to that folder as well as to its
+// own. A link can lead the folder it is reached through out of the film's
+// folder, with a brand.json there that is a link back into it, and its logos
+// were read from wherever that folder is. The film's folder is asked first, as
+// the words of the other would tell whether a file is there. A name that leads
+// out through a link refuses the kit whether or not something is there, and
+// only one that leads nowhere, no link on its way, is told of as missing.
+function readBrand(file, home = null) {
   const dir = path.dirname(path.resolve(file));
   const text = brandText(file);
   let raw;
@@ -581,12 +589,12 @@ function readBrand(file) {
   const lists = [];
   const fileOf = (rel, where) => {
     if (!rel || typeof rel !== "string") return null;
-    const out = confine.outside(dir, rel, path.basename(file));
-    if (out) {
+    const abs = path.resolve(dir, rel);
+    const out = (home && confine.inside(dir, abs) && confine.outside(home, abs, "film.json")) || confine.outside(dir, rel, path.basename(file));
+    if (out && !confine.missing(dir, abs, home || dir)) {
       outside.push(`${where} "${confine.said(rel)}" ${out}`);
       return null;
     }
-    const abs = path.resolve(dir, rel);
     if (!fs.existsSync(abs)) {
       notes.push(`${confine.said(rel)} is listed in brand.json but missing`);
       return null;

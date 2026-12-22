@@ -25,46 +25,106 @@ const inside = (folder, at) => {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
-// The files film.json and brand.json were found to name in their folders, by
-// their whole paths, each with the real place of the folder it is held to and
-// the name of the file that names it (outside, placeOf).
+// The files film.json and brand.json name in their folders, by their whole
+// paths, each with every folder it is held to, by its real place, and the name
+// of the file whose folder that is (outside, placeOf). A name is held before it
+// is looked at: one where nothing was at the look, and that a link had come to
+// by the time it was opened, was opened wherever that link led.
 const held = new Map();
 
-// Why `name`, which `of` names from its folder `folder`, may not be read:
-// "is outside <of>'s folder", "leads out of <of>'s folder through a link",
-// or null when it may be read, as always without LAUNCH_FILM_CONFINE. A
-// name that is not there passes, to be told of as missing.
+// What a name that leads out through a link is told as, and one where nothing
+// is: one sentence for both, as two told whoever wrote the film.json whether a
+// file of the machine is there, which a link they put in the folder leads to
+// (kit lessons 3.4).
+const NONE = (of) => `is not a file in ${of}'s folder, or leads out of it through a link`;
+
+// Why `name`, which `of` names from its folder `folder`, may not be read, in
+// words that follow the name, or null when it may be, as always without
+// LAUNCH_FILM_CONFINE: by its text it is outside, or it is not found in the
+// folder (NONE).
 function outside(folder, name, of) {
   if (!confined()) return null;
   const at = path.resolve(folder, String(name));
   if (!inside(folder, at)) return `is outside ${of}'s folder`;
   const base = realOf(folder);
+  if (!held.has(at)) held.set(at, new Map());
+  held.get(at).set(base, of);
+  return found(base, at) ? null : NONE(of);
+}
+
+// Its real place where that is in `base`, and "" where it is not and where
+// nothing is there, or nothing the system finds.
+function found(base, at) {
   try {
-    if (!placeIn(base, at)) return `leads out of ${of}'s folder through a link`;
+    return placeIn(base, at);
   } catch {
-    return null;
+    return "";
   }
-  held.set(at, { base, of });
-  return null;
+}
+
+// Whether nothing is at `at`, by its text a path in `folder`, and no link
+// stands on its way from there, or from `home`, a folder that one is in: that
+// nothing is there can be said then with LAUNCH_FILM_CONFINE set too, as it
+// tells of the film's own folder alone.
+function missing(folder, at, home = folder) {
+  if (!inside(folder, at)) return false;
+  let way = home;
+  for (const name of path.relative(home, at).split(path.sep)) {
+    way = path.join(way, name);
+    try {
+      if (fs.lstatSync(way).isSymbolicLink()) return false;
+    } catch (err) {
+      return err.code === "ENOENT" || err.code === "ENOTDIR";
+    }
+  }
+  return false;
 }
 
 // The place to open `file` at. With LAUNCH_FILM_CONFINE set, one that a
 // film.json or a brand.json names is looked at again as it is opened, which
-// can be minutes after its film was read, and opened at the place it is
-// found at, so that a link another program put in its way since is not
-// followed out of the folder: it is refused. Any other file is opened by its
-// name, and so is one that is gone, which its opening tells of.
+// can be minutes after its film was read, and opened at the place it is found
+// at, so that a link another program put in its way since is not followed out
+// of a folder it is held to: it is refused. Any other file, which the command
+// itself names, is opened by its name. What launch-film reads itself is judged
+// once more when it is open (judge). ffmpeg and ffprobe open the place by its
+// name, and for them this look is the last one: a link that comes to that place
+// or on its way in the instant between it and their open is followed. Whoever
+// puts one there writes in the film's folder while the run works, and the
+// hosted service's job folders have no such other writer.
 function placeOf(file) {
-  const to = confined() && held.get(file);
-  if (!to) return file;
-  let place;
-  try {
-    place = placeIn(to.base, file);
-  } catch {
-    return file;
-  }
-  if (!place) throw new Error(`${saidPath(file)} leads out of ${to.of}'s folder through a link`);
+  const to = heldTo(file);
+  if (!to.length) return file;
+  const place = found(to[0][0], file);
+  for (const [base, of] of to) if (!place || !inside(base, place)) throw new Error(`${saidPath(file)} ${NONE(of)}`);
   return place;
+}
+const heldTo = (file) => [...((confined() && held.get(file)) || [])];
+
+// Refuses what was opened as `fd` for `file`, a name placeOf() let through,
+// where it is not in every folder the name is held to: a link can come to the
+// name between that look and the open. Linux says by its descriptor where an
+// open file is. Elsewhere, and where /proc is not there, the file opened has to
+// be the one found in the folder now, by its disk and its number.
+function judge(fd, file) {
+  for (const [base, of] of heldTo(file)) if (!openedIn(base, fd, file)) throw new Error(`${saidPath(file)} ${NONE(of)}`);
+}
+function openedIn(base, fd, file) {
+  if (process.platform === "linux") {
+    try {
+      return inside(base, fs.readlinkSync(`/proc/self/fd/${fd}`));
+    } catch {
+      // No /proc, or a path longer than it gives.
+    }
+  }
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true });
+    const now = fs.statSync(found(base, file), { bigint: true });
+    // Windows can give a disk's number in 32 bits for a descriptor and in 64
+    // for a name.
+    return Boolean(opened.ino) && opened.ino === now.ino && BigInt.asUintN(32, opened.dev) === BigInt.asUintN(32, now.dev);
+  } catch {
+    return false;
+  }
 }
 
 // The real place of what is at `at`, every link on the way followed, where
@@ -163,4 +223,4 @@ const md = (name) => {
   return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
 };
 
-module.exports = { confined, outside, placeOf, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };
+module.exports = { confined, inside, outside, missing, placeOf, judge, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };

@@ -12,7 +12,8 @@
 // order mark included, so JSON.parse reads it as it read the whole file.
 
 const fs = require("fs");
-const { placeOf } = require("./confine");
+const { placeOf, judge } = require("./confine");
+const { ofFile } = require("./given");
 
 // What a file is that is no regular file, in the words a track's refusal
 // has for it (film.js checkMusic, media.js). null for a regular file.
@@ -55,7 +56,8 @@ function lookAt(file, most, name = file) {
 // meanwhile is read as it was, and one of size 0, as a file of /proc that
 // reads on past that, as empty. Throws the refusal (lookAt), or the
 // system's error, as for a file that is not there. One that a film.json
-// names is opened at the place it is found at (confine.js, placeOf).
+// names is opened at the place it is found at, and what was opened is held to
+// the folders that place is in (confine.js, placeOf and judge).
 function readDoc(file, most, name = file) {
   const at = placeOf(file);
   lookAt(at, most, name);
@@ -64,13 +66,44 @@ function readDoc(file, most, name = file) {
     const stat = fs.fstatSync(fd);
     const refused = refusal(stat, most, name);
     if (refused) throw refused;
-    const bytes = Buffer.alloc(stat.size);
-    let got = 0;
-    for (let n; got < bytes.length && (n = fs.readSync(fd, bytes, got, bytes.length - got, got)); ) got += n;
-    return bytes.toString("utf8", 0, got);
+    judge(fd, file);
+    return readWhole(fd, stat.size).toString("utf8");
   } finally {
     fs.closeSync(fd);
   }
 }
 
-module.exports = { readDoc, lookAt, largerThan, kindOf };
+// What the open file `fd` holds, up to `size` bytes.
+function readWhole(fd, size) {
+  const bytes = Buffer.alloc(size);
+  let got = 0;
+  for (let n; got < bytes.length && (n = fs.readSync(fd, bytes, got, bytes.length - got, got)); ) got += n;
+  return bytes.subarray(0, got);
+}
+
+// The bytes of a picture that a film.json or a brand.json names, or null for
+// one of more than `most`, and for what is no regular file by then.
+function readBytes(file, most) {
+  return ofFile(placeOf(file), (fd, stat) => {
+    judge(fd, file);
+    return stat.size <= most ? readWhole(fd, stat.size) : null;
+  });
+}
+
+// A copy at `to`, a name of the run's own, of a file readBytes() would read,
+// whatever its size: false where it is no regular file by then.
+function copyRead(file, to) {
+  return Boolean(ofFile(placeOf(file), (fd) => {
+    judge(fd, file);
+    const out = fs.openSync(to, "wx");
+    try {
+      const bytes = Buffer.alloc(1024 * 1024);
+      for (let n; (n = fs.readSync(fd, bytes, 0, bytes.length, null)); ) fs.writeFileSync(out, bytes.subarray(0, n));
+    } finally {
+      fs.closeSync(out);
+    }
+    return true;
+  }));
+}
+
+module.exports = { readDoc, readBytes, copyRead, lookAt, largerThan, kindOf };

@@ -723,7 +723,7 @@ test("a link that goes through another link and up again is judged by where the 
     fs.writeFileSync(path.join(film, "film.json"), JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: [{ kind: "screen", seconds: 2.5, image }] }));
     for (const command of ["render", "stills"]) {
       const r = cliWith({ LAUNCH_FILM_CONFINE: "1", LAUNCH_FILM_CHROME: chrome.chrome }, command, path.join(film, "film.json"));
-      assert.deepEqual([r.status, r.stderr], [1, `launch-film: film.json has problems:\n  - clips[0].image "${image}" leads out of film.json's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it\n`], command);
+      assert.deepEqual([r.status, r.stderr], [1, `launch-film: film.json has problems:\n  - clips[0].image "${image}" is not a file in film.json's folder, or leads out of it through a link, and LAUNCH_FILM_CONFINE allows only files in it\n`], command);
     }
   }
   assert.ok(!chrome.started(), "a Chrome was started");
