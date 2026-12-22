@@ -171,7 +171,7 @@ async function pidIn(file) {
 }
 
 // A new folder below `dir` whose whole path takes `bytes` bytes, each name
-// in it one any disk takes.
+// in it 250 bytes at most.
 function longFolder(dir, bytes) {
   let at = dir;
   while (Buffer.byteLength(at) < bytes) {

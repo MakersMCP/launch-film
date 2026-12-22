@@ -505,18 +505,17 @@ test("an address is held to 8192 bytes written in full too, as launch-film hands
   for (const url of [`acme.com/${"a".repeat(8175)}`, `https://acme.com/${"a".repeat(8175)}`, `127.0.0.1:9/${"ü".repeat(1362)}`]) assert.doesNotThrow(() => build(readObject({ url })), url);
 });
 
-// A disk takes 255 characters of UTF-16 in one name at most, as NTFS does, or
-// 255 bytes, as ext4 does. The film's folder by default is
-// launch-film-<site>, named after the site's host, which a name of the
-// network makes up to 253 characters long: a host of 244 or more made a
-// name no disk takes, and a plan, once its parameters were taken and a
-// --params-once file gone, ended in Node's own words, "ENAMETOOLONG: name
-// too long, lstat '...'". A name a call gives, in the path of a file it
-// reads, a folder or a film it makes, and the name of an --output's
-// timeline, <name>.timeline.json beside the film, is held to that many
-// characters with it, whatever disk it is for; how many bytes that disk
-// takes is asked of it (paths.test.js).
-test("a name in a path a call gives, the film's folder by default, launch-film-<site>, and the timeline's beside an --output are held to 255 characters, which no disk takes more of in one name, before any work with a --params-once file left as it was, and one of 255 characters is taken however many bytes it is", () => {
+// NTFS takes 255 characters of UTF-16 in one name at most, and ext4 255
+// bytes. The film's folder by default is launch-film-<site>, named after the
+// site's host, which a name of the network makes up to 253 characters long:
+// a host of 244 or more made a name neither takes, and a plan, once its
+// parameters were taken and a --params-once file gone, ended in Node's own
+// words, "ENAMETOOLONG: name too long, lstat '...'". A name a call gives, in
+// the path of a file it reads, a folder or a film it makes, and the name of
+// an --output's timeline, <name>.timeline.json beside the film, is held to
+// that many characters with it, whatever disk it is for; how many bytes that
+// disk takes is asked of it (paths.test.js).
+test("a name in a path a call gives, the film's folder by default, launch-film-<site>, and the timeline's beside an --output are held to 255 characters, the most NTFS takes in one name, before any work with a --params-once file left as it was, and one of 255 characters is taken however many bytes it is", () => {
   const { cut } = require(PARAMS);
   // A host of 247 characters, a name the network takes, its folder's name
   // 259 characters; and one of 243, its folder's name 255, taken.

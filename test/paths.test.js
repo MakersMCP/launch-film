@@ -74,7 +74,7 @@ test("the room of each folder launch-film writes to holds the longest path the c
   // The README gives the bounds as they are.
   const readme = fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf8");
   for (const told of [`a path it reads to the ${PATH_MOST} bytes`, `${FILM} bytes for the film's folder of a plan`, `${SCAN} for the folder of \`check\` and of \`frames\``, `${STILLS} for the \`stills\` folder`, `${RENDER} for the folder a render writes film.mp4 to`,
-    `more than ${NAME_MOST - ".timeline.json".length + ".mp4".length} characters for an .mp4 or ${NAME_MOST - ".timeline.json".length} for another kind`, `to ${NAME_MOST} characters, the most any disk takes in one name`]) assert.ok(readme.includes(told), told);
+    `more than ${NAME_MOST - ".timeline.json".length + ".mp4".length} characters for an .mp4 or ${NAME_MOST - ".timeline.json".length} for another kind`, `to ${NAME_MOST} characters, the most NTFS takes in one name`]) assert.ok(readme.includes(told), told);
 });
 
 test("each folder a command writes to, given or by default, and each file it reads is held to its bound as a whole path before any work, in letters of one byte, of two and of four, from the parameters and from flags alike, one at its bound taken and one of a byte more refused in launch-film's words", { skip: linux }, () => {

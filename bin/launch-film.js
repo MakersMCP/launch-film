@@ -205,13 +205,13 @@ const MEMBERS = new Map([["command", "command"], ...Object.keys(READS).map((name
 // film as "is not a file" and a kit as "no brand.json at", once a
 // --params-once file was gone.
 const PATH_MOST = process.platform === "darwin" ? 1023 : 4095;
-// The most any disk takes in one name of a path: 255 characters of UTF-16
-// on NTFS, where ext4 takes 255 bytes. A name a call gives, or that
+// The most a name in a path may take: 255 characters of UTF-16, as many as
+// NTFS takes, where ext4 takes 255 bytes. A name a call gives, or that
 // launch-film makes from one, as the film's folder by default,
 // launch-film-<site>, or a film's timeline (src/film.js timelineOf), is
 // refused past that many characters before any work (build), whatever disk
 // it is for: a site's name of 244 characters or more, as a name of the
-// network may have up to 253, made a folder no disk takes, and the run went
+// network may have up to 253, made a folder neither takes, and the run went
 // on once the parameters were taken and ended in Node's own words,
 // "ENAMETOOLONG: name too long, lstat '...'", its --params-once file gone.
 // How many bytes its own disk takes is that disk's to say, and asked before
