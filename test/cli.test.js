@@ -581,9 +581,11 @@ test("a plan that fails makes no folder", { skip: noChromeHere }, () => {
 });
 
 test("a Ctrl-C that ends ffprobe as launch-film waits on it is told of as a stop", { skip: process.platform === "win32" && "POSIX signals" }, async () => {
-  // frames reads the film with ffprobe first. Ctrl-C reaches every process
-  // of the group at once, so it ends ffprobe while launch-film waits on it.
+  // frames reads the film with ffprobe first, once its first bytes say that
+  // it is a film. Ctrl-C reaches every process of the group at once, so it
+  // ends ffprobe while launch-film waits on it.
   const dir = tmp();
+  fs.writeFileSync(path.join(dir, "film.mp4"), Buffer.from("\0\0\0\x10ftypisom\0\0\0\0\0\0\0\x08moov", "latin1"));
   const ffprobe = path.join(dir, "ffprobe");
   fs.writeFileSync(ffprobe, `#!/bin/sh\ncase "$*" in *-version*) exec ffprobe "$@";; esac\n: > ${sh(path.join(dir, "started"))}\nsleep 20\nexec ffprobe "$@"\n`, { mode: 0o755 });
   const child = spawn(process.execPath, [path.join(root, "bin", "launch-film.js"), "frames", path.join(dir, "film.mp4")], {
@@ -1023,15 +1025,16 @@ test("check and frames say why ffprobe would not read a film, as a guard that op
     fs.chmodSync(locked, 0o000);
     for (const command of ["check", "frames"]) {
       const r = cliWith({}, command, locked, "--out", path.join(dir, command));
-      assert.equal(r.stderr, `launch-film: ${locked} could not be read as a video (ffprobe failed: ${locked}: Permission denied)\n`, command);
+      assert.equal(r.stderr, `launch-film: ${locked} could not be read as a video: permission denied (EACCES)\n`, command);
     }
   }
 });
 
 // A film given to check or frames is read by ffprobe and ffmpeg as a track
 // or a picture is: a DASH manifest behind an ID3v2 tag, named film.mp4, made
-// both open a film of another job's.
-test("with LAUNCH_FILM_CONFINE set, check and frames refuse a film that is a list of other files before ffprobe opens it", { skip: (process.platform === "win32" && "the stand-in is a shell script") || (!available() && "ffmpeg not found") }, () => {
+// both open a film of another job's, in 0.4.0 still where
+// LAUNCH_FILM_CONFINE was not set.
+test("check and frames refuse a film that is a list of other files before ffprobe opens it, with LAUNCH_FILM_CONFINE set or not", { skip: (process.platform === "win32" && "the stand-in is a shell script") || (!available() && "ffmpeg not found") }, () => {
   const { FFPROBE } = require("../src/ffmpeg");
   const dir = tmp();
   const outside = path.join(tmp(), "other-job.mp4");
@@ -1045,11 +1048,13 @@ test("with LAUNCH_FILM_CONFINE set, check and frames refuse a film that is a lis
   const probe = path.join(tmp(), "ffprobe");
   fs.writeFileSync(probe, `#!/bin/sh\ncase " $* " in *" "${sh(film)}" "*) : > ${sh(opened)};; esac\nexec ${JSON.stringify(FFPROBE)} "$@"\n`, { mode: 0o755 });
   for (const command of ["check", "frames"]) {
-    const r = cliWith({ LAUNCH_FILM_CONFINE: "1", LAUNCH_FILM_FFPROBE: probe }, command, film, "--out", path.join(dir, command));
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, `launch-film: ${film} is a DASH manifest, whose files ffmpeg would open wherever they are, which LAUNCH_FILM_CONFINE does not allow: give the film itself\n`, command);
-    assert.ok(!fs.existsSync(path.join(dir, command)), `${command}: its folder was made`);
-    assert.ok(!fs.existsSync(opened), `${command}: ffprobe opened the film`);
+    for (const [set, rule] of [["1", ", which LAUNCH_FILM_CONFINE does not allow"], ["", ""]]) {
+      const r = cliWith({ LAUNCH_FILM_CONFINE: set, LAUNCH_FILM_FFPROBE: probe }, command, film, "--out", path.join(dir, command));
+      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.stderr, `launch-film: ${film} is a DASH manifest, whose files ffmpeg would open wherever they are${rule}: give the film itself\n`, command);
+      assert.ok(!fs.existsSync(path.join(dir, command)), `${command}: its folder was made`);
+      assert.ok(!fs.existsSync(opened), `${command}: ffprobe opened the film`);
+    }
   }
 });
 

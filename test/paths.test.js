@@ -141,7 +141,7 @@ test("a relative path and a folder by default are held to the same bounds from t
   const site = "/launch-film-acme.com";
   for (const [label, size, params, words, taken] of [
     ["check's --out", SCAN - 2, { command: "check", film: "/no.mp4", out: "o" }, () => writes("--out o", SCAN + 1, "check", SCAN, "give a folder"), /is not a file/],
-    ["frames' folder by default", SCAN - "/frames".length, { command: "frames", film: "no.mp4" }, (from) => writes(`The folder by default, ${cut(`${from}/frames`)},`, SCAN + 1, "frames", SCAN, "give a folder with --out,"), /no\.mp4: No such file or directory/],
+    ["frames' folder by default", SCAN - "/frames".length, { command: "frames", film: "no.mp4" }, (from) => writes(`The folder by default, ${cut(`${from}/frames`)},`, SCAN + 1, "frames", SCAN, "give a folder with --out,"), /no\.mp4 could not be read as a video: no such file or directory \(ENOENT\)/],
     ["a render's film's folder", RENDER, { command: "render", film: "no.json" }, (from) => writes(`The film's folder, ${cut(from)},`, RENDER + 1, "a render", RENDER, "give --output a file in a folder"), /no\.json/],
     ["the stills' folder", STILLS - "/stills".length, { command: "stills", source: "no.json" }, (from) => writes(`The stills' folder, ${cut(`${from}/stills`)},`, STILLS + 1, "a run of stills", STILLS, "move the film's folder, for a stills/ in it"), /no\.json is not a file/],
     ["a plan's --out", FILM - 2, { command: "plan", url: "acme.com", out: "o", words: "/no-words.json" }, () => writes("--out o", FILM + 1, "a plan", FILM, "give a folder"), /no such file/],

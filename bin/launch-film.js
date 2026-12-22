@@ -113,11 +113,13 @@ Stills options (the pictures and STILLS.md go to stills/ next to film.json):
 a dash is read as one, not as an option.
 
 A run that fails or is stopped leaves the folder it writes to as it was.
+A track, a film given to check or frames and a picture are read as what the
+file's own first bytes say it is, not by its name: a list of other files
+for ffmpeg to open, such as an HLS playlist, is refused, and so is a track
+or a film of a kind launch-film does not read.
 Set LAUNCH_FILM_CONFINE=1 when others give launch-film their film.json,
-brand.json, kit or film: each may then name only files in its own folder,
-none of them a list of other files for ffmpeg to open, such as an HLS
-playlist, a kit may hold no link out of it, and check and frames refuse a
-film that is such a list.
+brand.json or kit: each may then name only files in its own folder, and a
+kit may hold no link out of it.
 The address given, whose host has to be an IPv4 address or a name with a
 dot (localhost and [::1] are refused before any work: give 127.0.0.1, or
 for a server that listens on ::1 alone a name under localhost such as

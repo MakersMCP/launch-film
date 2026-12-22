@@ -13,6 +13,7 @@ const motion = require("./motion");
 const { parseScene, resolveFonts, iconSvg } = require("./scene");
 const { renderPage, PAGE_FILE_MAX } = require("./chrome");
 const { pictureInput, picture, whole, writePicture, run, mustRun, pictureSize, readPixels, readSound, loudnessOf, loudnormPass, levelOf } = require("./ffmpeg");
+const { tell, pictureList, listed, SOUNDS } = require("./media");
 const { prepareLogo, prepareIcon } = require("./logo");
 const { readBrand } = require("./brand");
 const audio = require("./audio");
@@ -65,9 +66,9 @@ const TRIES = 6;
 // The most the gain moves the sound, in dB, either way.
 const GAIN_MAX = 30;
 const KINDS = new Set(["scene", "screen", "phone", "scroll", "shots", "logo"]);
-// Why a file that is a list of others for ffmpeg to open is refused, with
-// LAUNCH_FILM_CONFINE set (confine.js listOf).
-const LISTED = "whose files ffmpeg would open wherever they are, and LAUNCH_FILM_CONFINE allows only files in film.json's folder";
+// What LAUNCH_FILM_CONFINE, where it is set, has to do with a file that is a
+// list of others for ffmpeg to open (media.js listed).
+const CONFINED = "and LAUNCH_FILM_CONFINE allows only files in film.json's folder";
 
 // Reads and checks a film.json; returns { film, dir, brand, clips, problems }.
 // One that is no file, as a pipe or a device, or that is larger than
@@ -128,9 +129,9 @@ function loadFilm(file) {
         return null;
       }
       const abs = rel ? path.resolve(dir, rel) : null;
-      const list = abs && fs.existsSync(abs) ? confine.listOf(abs) : null;
+      const list = abs && fs.existsSync(abs) ? pictureList(abs) : null;
       if (!abs || !fs.existsSync(abs)) problems.push(`${at}.${what} "${confine.said(rel || "")}" is not a file`);
-      else if (list) problems.push(`${at}.${what} "${confine.said(rel)}" is ${list}, ${LISTED}: give the picture itself`);
+      else if (list) problems.push(`${at}.${what} "${confine.said(rel)}" ${listed(list, CONFINED)}: give the picture itself`);
       return abs;
     };
     const clip = { ...c, index: i, seconds };
@@ -327,8 +328,16 @@ async function checkMusic(loaded) {
   } catch (err) {
     return refuse(`${at} cannot be read: ${reason(err)}. Make it readable, or give a copy of it you can read`);
   }
-  const list = confine.listOf(music.track);
-  if (list) return refuse(`${at} is ${list}, ${LISTED}: give the track itself`);
+  // What it is, by its own first bytes, before ffmpeg opens it (media.js).
+  try {
+    tell(music.track);
+  } catch (err) {
+    if (err.list) return refuse(`${at} ${listed(err.list, CONFINED)}: give the track itself`);
+    if (err.unknown) return refuse(`${at} ${err.why}. It reads ${SOUNDS}, and the sound of a video: turn any other into one of them first`);
+    if (err.tagged) return refuse(`${at} ${err.why}`);
+    if (err.refused) return refuse(`${at} ${err.why}: ${instead}`);
+    return refuse(`${at} cannot be read: ${reason(err)}. Make it readable, or give a copy of it you can read`);
+  }
   // A second past the film's end, so a track as long as the film shows it.
   const sound = readSound(music.track, { seconds: total + 1 });
   if (!sound) return refuse(`${at} has no sound ffmpeg can read: give an audio file, such as a WAV, MP3, M4A or FLAC file, or a video with sound`);
@@ -619,7 +628,7 @@ async function addSound({ video, wav, out, seconds, tries }) {
     const file = tries(n);
     const limiter = `aformat=channel_layouts=stereo,aresample=192000,alimiter=limit=${(10 ** (ceiling / 20)).toFixed(4)}:attack=1:release=50:level=false,aresample=48000`;
     try {
-      await mustRun(["-i", video, "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", `volume=${gain.toFixed(2)}dB,${limiter}`,
+      await mustRun(["-f", "mov", "-i", video, "-f", "wav", "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", `volume=${gain.toFixed(2)}dB,${limiter}`,
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", seconds.toFixed(3), "-movflags", "+faststart", file], "adding the sound");
     } catch (err) {
       // An encode is named as the film it would become: its own name is a
@@ -721,7 +730,7 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
     // threads as it is encoded with.
     const video = path.join(work, "video.mp4");
     const alone = String(threadsFor(1));
-    const inputs = rendered.flatMap((r) => ["-threads", alone, "-i", r.mp4]);
+    const inputs = rendered.flatMap((r) => ["-threads", alone, "-f", "mov", "-i", r.mp4]);
     let graph = "";
     let last = "[0:v]";
     for (let i = 1; i < clips.length; i++) {

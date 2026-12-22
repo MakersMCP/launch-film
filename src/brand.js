@@ -14,6 +14,7 @@ const { findProgram, wholePath, isBare } = require("./program");
 const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readDoc, lookAt } = require("./doc");
+const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
 
 // The largest brand.json read, 16 MB (doc.js): a kit's that film.json
@@ -569,8 +570,8 @@ function readBrand(file) {
       notes.push(`${confine.said(rel)} is listed in brand.json but missing`);
       return null;
     }
-    const list = confine.listOf(abs);
-    if (list) lists.push(`${where} "${confine.said(rel)}" is ${list}`);
+    const list = pictureList(abs);
+    if (list) lists.push(`${where} "${confine.said(rel)}" is ${list.words}`);
     return abs;
   };
   let host = "";

@@ -15,12 +15,13 @@
 
 const fs = require("fs");
 const path = require("path");
-const { ffmpegPath, input, why, stoppedSync, run, runSync, probe, writePng } = require("./ffmpeg");
+const { ffmpegPath, opening, why, stoppedSync, run, runSync, probe, noFilm, writePng } = require("./ffmpeg");
 const frames = require("./frames");
 const { readCues } = require("./cues");
 const draw = require("./draw");
 const { within, save } = require("./out");
-const { filmListed, md } = require("./confine");
+const { md } = require("./confine");
+const { filmRefused } = require("./media");
 const { toJson } = require("./json");
 const { cut } = require("./params");
 
@@ -100,7 +101,7 @@ async function scanAudio(film, { work, duration }) {
   const name = `.scan-audio-${process.pid}.txt`;
   const notes = path.join(work, name);
   try {
-    const r = await run([...input(path.resolve(film)), "-vn", "-af",
+    const r = await run([...opening(path.resolve(film)), "-vn", "-af",
       `astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(name)}`,
       "-f", "null", "-"], { loglevel: "info", cwd: work });
     if (r.short) throw Object.assign(new Error(r.short), { short: true });
@@ -153,7 +154,7 @@ async function scanAudio(film, { work, duration }) {
 // The sound's outline: the loudest sample in each of `columns` slices, in
 // dBFS, from a mono copy at 4 kHz.
 function envelope(film, { duration, columns }) {
-  const r = runSync(ffmpegPath(), ["-v", "error", ...input(film), "-vn", "-ac", "1", "-ar", "4000", "-f", "f32le", "-"], { maxBuffer: Math.ceil(duration * 4000 * 4) + 1e6, timeout: 120_000 });
+  const r = runSync(ffmpegPath(), ["-v", "error", ...opening(film), "-vn", "-ac", "1", "-ar", "4000", "-f", "f32le", "-"], { maxBuffer: Math.ceil(duration * 4000 * 4) + 1e6, timeout: 120_000 });
   const stopped = stoppedSync(r, "ffmpeg", "reading the sound's outline");
   if (stopped) throw stopped;
   if (r.status !== 0 || !r.stdout) return null;
@@ -212,14 +213,15 @@ async function checkFilm(file, opts = {}) {
   const allow = parseAllow(opts.allow);
   const film = path.resolve(file);
   if (!fs.existsSync(film)) throw new Error(`${file} is not a file`);
-  // With LAUNCH_FILM_CONFINE set, a film that is a list of other files is
-  // refused before ffprobe, which would open them, reads it (confine.js).
-  const listed = filmListed(film, file);
-  if (listed) throw new Error(listed);
+  // What it is, by its own first bytes, before ffprobe opens it: a list of
+  // other files, which ffprobe and ffmpeg would open, is refused here, and
+  // so is a file of a kind launch-film does not read (media.js).
+  const refused = filmRefused(film, file);
+  if (refused) throw new Error(refused);
   const info = probe(film);
   // ffprobe's own words when it would not read the film, as a guard that
-  // opens no name with a % in it, or a film the user may not read.
-  if (!info.duration || !info.width) throw new Error(`${file} could not be read as a video${info.failed ? ` (${info.failed})` : ""}`);
+  // opens no name with a % in it has them.
+  if (!info.duration || !info.width) throw new Error(noFilm(file, info));
   const cues = opts.cues ? readCues(path.resolve(opts.cues)) : null;
   const dir = path.resolve(opts.out || path.join(path.dirname(film), "check"));
   // The report and its pictures take the place of an earlier check's once

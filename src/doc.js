@@ -14,7 +14,7 @@
 const fs = require("fs");
 
 // What a file is that is no regular file, in the words a track's refusal
-// has for it (film.js, checkMusic). null for a regular file.
+// has for it (film.js checkMusic, media.js). null for a regular file.
 const kindOf = (stat) => (stat.isFile() ? null : stat.isDirectory() ? "a folder" : stat.isFIFO() ? "a pipe" : stat.isSocket() ? "a socket" : "a device");
 
 // The refusal of a file named `name` in messages that is larger than `most`
@@ -70,4 +70,4 @@ function readDoc(file, most, name = file) {
   }
 }
 
-module.exports = { readDoc, lookAt, largerThan };
+module.exports = { readDoc, lookAt, largerThan, kindOf };

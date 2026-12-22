@@ -11,10 +11,10 @@
 
 const fs = require("fs");
 const path = require("path");
-const { input, writePicture, mustRun, probe, readPixels, writePng } = require("./ffmpeg");
+const { opening, writePicture, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
 const draw = require("./draw");
 const { within } = require("./out");
-const { filmListed } = require("./confine");
+const { filmRefused } = require("./media");
 const { readDoc } = require("./doc");
 const { whereItBreaks } = require("./json");
 const { cut } = require("./params");
@@ -77,7 +77,7 @@ async function scanVideo(film, { work, duration }) {
   const name = `.scan-video-${process.pid}.txt`;
   const notes = path.join(work, name);
   try {
-    await mustRun([...input(path.resolve(film)), "-an", "-vf",
+    await mustRun([...opening(path.resolve(film)), "-an", "-vf",
       `scale=320:-2,scdet=threshold=100,blackdetect=d=0.04:pix_th=0.10:pic_th=0.98,freezedetect=n=-60dB:d=0.5,metadata=mode=print:file=${filterPath(name)}`,
       "-f", "null", "-"], "reading the picture", { cwd: work });
     const frames = [];
@@ -238,7 +238,7 @@ async function grabFrames(film, moments, dir, { last, ext = "jpg" }) {
   for (const m of moments) {
     const at = Math.max(0, Math.min(last, m.at));
     const file = path.join(dir, `${m.name}.${ext}`);
-    await writePicture(["-ss", at.toFixed(3), ...input(film), "-frames:v", "1", "-q:v", "3"], file, "saving a still", { none: `${film} has no picture at ${at.toFixed(2)} s` });
+    await writePicture(["-ss", at.toFixed(3), ...opening(film), "-frames:v", "1", "-q:v", "3"], file, "saving a still", { none: `${film} has no picture at ${at.toFixed(2)} s` });
     stills.push({ file, at: +at.toFixed(2), label: m.label || "" });
   }
   return stills;
@@ -292,11 +292,11 @@ function framesMade(shots = 0) {
 // the same names once all are made (out.js).
 async function saveFrames(file, { out = null } = {}) {
   const film = path.resolve(file);
-  // A list of other files, with LAUNCH_FILM_CONFINE set, as check refuses it.
-  const listed = filmListed(film, file);
-  if (listed) throw new Error(listed);
+  // What it is, by its own first bytes, as check tells it (media.js).
+  const refused = filmRefused(film, file);
+  if (refused) throw new Error(refused);
   const info = probe(film);
-  if (!info.duration) throw new Error(`${file} could not be read as a video${info.failed ? ` (${info.failed})` : ""}`);
+  if (!info.duration) throw new Error(noFilm(file, info));
   const dir = path.resolve(out || path.join(path.dirname(film), "frames"));
   return within(dir, async (run) => {
     const { cuts } = await findCuts(film, { info, work: run.part });

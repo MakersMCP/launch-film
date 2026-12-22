@@ -4,14 +4,16 @@
 // the clips and lays the sound under them. LAUNCH_FILM_FFMPEG and
 // LAUNCH_FILM_FFPROBE point at other builds.
 //
-// ffmpeg reads a picture's name with a % in it as a numbered sequence (in a
-// folder named take%d, logo.png is looked for as take1/logo.png), both when
-// it reads a picture and when it writes one. So a picture whose name has a %
-// is read with the pattern turned off, and every picture is written with
-// -update 1, which takes its name as it is; ffmpeg 4.4 has both. Only such a
-// name is read that way, since it makes ffmpeg pick the decoder by the
-// name's extension where it otherwise reads what the file holds: a JPEG
-// saved as .png still reads.
+// Every file ffmpeg or ffprobe opens is named with the one demuxer that reads
+// its kind, -f, before its -i: a sound or a video by opening(), a picture by
+// pictureInput(), each told by the file's own first bytes (media.js). Left to
+// pick, they go by the file's name and by what is in it, and open other files
+// for some.
+//
+// ffmpeg writes a picture whose name has a % in it as a numbered sequence (in
+// a folder named take%d, logo.png is written to take1/logo.png), so every
+// picture is written with -update 1, which takes its name as it is; ffmpeg
+// 4.4 has it.
 //
 // ffmpeg 4.4 that cannot write the whole of a picture, as on a full disk,
 // leaves it cut short and still exits with 0, so every picture written is
@@ -46,6 +48,7 @@ const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
 // film.json or brand.json can name anything (confine.js).
 const confine = require("./confine");
+const { tell, tellPicture } = require("./media");
 
 // The ffmpeg and the ffprobe to run, read from the environment as each is
 // started, never as this file loads: makersmcp and MakersMCP-Api load the
@@ -72,8 +75,6 @@ function available() {
   return m ? m[1] : "unknown";
 }
 
-const PICTURE = /\.(png|jpe?g|webp|bmp|tiff?)$/i;
-
 // The longest whole path of a picture that image2 writes or reads which
 // ffmpeg is handed as it is (see above).
 const PICTURE_PATH_MOST = 1023;
@@ -83,7 +84,7 @@ const PICTURE_PATH_MOST = 1023;
 // file's whole path (said), and done(), once it has ended. ffmpeg starts in
 // `cwd` where one is given, a folder its filters write their notes in by
 // name. The picture a command writes, after -update 1 (picture), and the
-// one image2 reads, after -f image2 and -i (input, pictureInput), are each
+// one image2 reads, after -f image2 and -i (pictureInput), are each
 // named whole where their path takes at most PICTURE_PATH_MOST bytes, and
 // else by their name alone, ./<name>, ffmpeg started in their folder;
 // every other file a command names, a video, a sound or a picture read by
@@ -162,53 +163,37 @@ function runSync(program, args, options = {}) {
   }
 }
 
-// The arguments that open `file` as an input (see above).
-function input(file) {
-  return String(file).includes("%") && PICTURE.test(file) ? ["-f", "image2", "-pattern_type", "none", "-i", file] : ["-i", file];
+// The arguments that open the sound or the video `file`: its demuxer named,
+// as its own first bytes tell it (media.js), so that neither the file's name
+// nor what is in it has ffmpeg or ffprobe open another file, with the bytes
+// of its ID3v2 tags passed. One that is no kind launch-film reads, that is a
+// list of other files or no file at all, throws that before either starts.
+function opening(file) {
+  const { format, skip } = tell(file);
+  return [...(skip ? ["-skip_initial_bytes", String(skip)] : []), "-f", format, "-i", file];
 }
 
-// A picture is read as the one file it is, never as a pattern of other
-// files nor as a list of them (kit lessons 2.4, 2.6 and 2.10): told by its
-// first bytes, it is read by the demuxer of that one kind, named with -f,
-// which opens that file alone, whatever its name holds; one of no kind told
-// so, as a TGA, which has no mark of its own, is read by image2 with its
-// pattern turned off, its decoder by its name's extension. ffmpeg left to
-// pick read shot%d.tga as shot1.tga, a picture in a folder named job%d as
-// the one in job1, pic.y with the pic.U and pic.V beside it, and an HLS
-// playlist saved as logo.png as the files it lists (launch-film's verify).
-// Such a name is refused only where image2 would read it: one that ends in
-// .y opens its .U and .V files whatever its pattern is.
-const PICTURE_KINDS = [
-  ["png_pipe", (b) => b.length >= 8 && b.toString("latin1", 0, 8) === "\x89PNG\r\n\x1a\n"],
-  ["jpeg_pipe", (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
-  ["webp_pipe", (b) => b.length >= 12 && b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP"],
-  ["gif", (b) => b.length >= 6 && /^GIF8[79]a$/.test(b.toString("latin1", 0, 6))],
-  ["bmp_pipe", (b) => b.length >= 14 && b.toString("latin1", 0, 2) === "BM"],
-  ["tiff_pipe", (b) => b.length >= 4 && ["II*\0", "MM\0*"].includes(b.toString("latin1", 0, 4))],
-  ["ico", (b) => b.length >= 6 && b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0 && b.readUInt16LE(4) > 0],
-  ["mov", (b) => b.length >= 12 && b.toString("latin1", 4, 8) === "ftyp" && /^(?:avif|avis|heic|heix|mif1|msf1)$/.test(b.toString("latin1", 8, 12))],
-  ["svg_pipe", (b) => /^(?:\ufeff)?\s*(?:<svg[\s>]|<(?:\?xml|!--|!DOCTYPE)[\s\S]*<svg[\s>])/i.test(b.toString("utf8"))],
-];
-const HEAD = 64 * 1024;
-function pictureKind(file) {
-  let fd = null;
-  try {
-    fd = fs.openSync(file, "r");
-    const head = Buffer.alloc(HEAD);
-    const n = fs.readSync(fd, head, 0, HEAD, 0);
-    const found = PICTURE_KINDS.find(([, is]) => is(head.subarray(0, n)));
-    return found ? found[0] : null;
-  } catch {
-    // One that cannot be read is told of as ffmpeg reads it.
-    return null;
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
-  }
-}
-
-// The arguments that open the picture `file` (see above).
+// The arguments that open the picture `file`. It is read as the one file it
+// is, never as a pattern of other files nor as a list of them (kit lessons
+// 2.4, 2.6 and 2.10): told by its first bytes (media.js), it is read by the
+// demuxer of that one kind, named with -f, which opens that file alone,
+// whatever its name holds; one of no kind told so, as a TGA, which has no
+// mark of its own, is read by image2 with its pattern turned off, its
+// decoder by its name's extension. ffmpeg left to pick read shot%d.tga as
+// shot1.tga, a picture in a folder named job%d as the one in job1, pic.y
+// with the pic.U and pic.V beside it, and an HLS playlist saved as logo.png
+// as the files it lists (launch-film's verify). Such a name is refused only
+// where image2 would read it: one that ends in .y opens its .U and .V files
+// whatever its pattern is. One that is a list of other files or no file at
+// all throws that before ffmpeg or ffprobe starts, and one that cannot be
+// looked at, as one that is not there, is told of as they open it.
 function pictureInput(file) {
-  const kind = pictureKind(file);
+  let kind = null;
+  try {
+    kind = tellPicture(file);
+  } catch (err) {
+    if (err.refused) throw err;
+  }
   if (kind) return ["-f", kind, "-i", file];
   if (/\.y$/i.test(file)) throw new Error(`${confine.saidPath(file)} is no picture launch-film can tell by its first bytes, and its name ends in .y, which ffmpeg reads with the .U and .V files beside it: give it as a PNG, a JPEG or another picture by another name`);
   return ["-f", "image2", "-pattern_type", "none", "-i", file];
@@ -282,13 +267,17 @@ const NOTHING = /does not contain any stream|Invalid data found when processing 
 // Why a synchronous run of ffmpeg or ffprobe (spawnSync's result) that
 // failed could not read its input, in its own words, or null when the input
 // holds nothing it reads. One that could not be started, as when there is
-// no ffprobe, says so.
+// no ffprobe, says so, and so does one that has no demuxer of the kind the
+// file is of (opening), as none before ffmpeg 9 has that of an animated
+// WebP.
 function unread(r, name) {
   if (r.error) {
     const said = { ENOENT: "no such file", EACCES: "permission denied" }[r.error.code];
     return r.error.code === "ETIMEDOUT" ? `${name} did not end in time` : `${name} could not be started: ${said ? `${said} (${r.error.code})` : r.error.message}`;
   }
   const said = String(r.stderr || "");
+  const lacks = /Unknown input format: '?(\w+)/.exec(said);
+  if (lacks) return `this ${name} cannot read a file of its kind: it has no ${lacks[1]} demuxer${lacks[1] === "webp_anim" ? ", as ffmpeg 9 has" : ""}`;
   return NOTHING.test(said) ? null : why({ code: r.status, signal: r.signal, stderr: said }, { lines: 1, name });
 }
 
@@ -379,8 +368,9 @@ function clock(text) {
 }
 
 // Where the picture of a file ends by its packets: the end of the latest, in
-// the stream's own time, or 0 when its packets have no times.
-function lastPacket(file, opened = input(file)) {
+// the stream's own time, or 0 when its packets have no times. `opened` are
+// the arguments that open it.
+function lastPacket(file, opened) {
   const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
@@ -399,10 +389,18 @@ function lastPacket(file, opened = input(file)) {
 // sound runs on past its picture ends its picture before the film ends. The
 // picture's own length is its stream's, which Matroska and WebM give only as
 // a DURATION tag, else where its last packet ends; the film's length when
-// none of them says. A picture, `picture` true, is opened as the one file
-// it is (pictureInput).
+// none of them says. A picture, `picture` true, is opened as a picture
+// (pictureInput), anything else as a sound or a video (opening). Why it
+// could not be read, when that is not that it holds nothing, is `failed`.
 function probe(file, { picture = false } = {}) {
-  const opened = picture ? pictureInput(file) : input(file);
+  const none = { width: 0, height: 0, duration: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0 };
+  let opened;
+  try {
+    opened = picture ? pictureInput(file) : opening(file);
+  } catch (err) {
+    if (!err.refused) throw err;
+    return { ...none, failed: `it ${err.why}` };
+  }
   const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
     "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
@@ -415,7 +413,7 @@ function probe(file, { picture = false } = {}) {
   try {
     info = JSON.parse(r.stdout);
   } catch {
-    return { width: 0, height: 0, duration: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0, failed };
+    return { ...none, failed };
   }
   const video = (info.streams || []).find((s) => s.codec_type === "video") || {};
   const sound = (info.streams || []).find((s) => s.codec_type === "audio") || null;
@@ -447,13 +445,24 @@ function probe(file, { picture = false } = {}) {
   };
 }
 
+// Why the film given to check or frames, said as `named`, is not worked on,
+// from its probe(), `info`: in ffprobe's own words where it would not read
+// it, and, where it finds a picture and no length, that: a film's cuts and
+// its stills are looked for along it. A recording made in a browser, an
+// APNG, an animated WebP, a SWF and a bare stream of MPEG-1, MPEG-2,
+// MPEG-4, AV1 or Motion JPEG video state none.
+function noFilm(named, info) {
+  const why = info.failed || (info.width && !info.duration ? "it states no length: turn it into an MP4 first" : "");
+  return `${named} could not be read as a video${why ? ` (${why})` : ""}`;
+}
+
 // A sound file's first `seconds`, decoded as 48 kHz stereo floats ({ left,
 // right, seconds }), or null when ffmpeg finds no sound in it, or { failed }
 // with ffmpeg's own words when it could not read it for another reason. A
 // mono file plays on both sides. The length is the decoded one: a file's
 // header can be wrong about it (a VBR MP3 without a Xing header).
 function readSound(file, { seconds }) {
-  const r = runSync(ffmpegPath(), ["-v", "error", ...input(file), "-vn", "-t", seconds.toFixed(3), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"],
+  const r = runSync(ffmpegPath(), ["-v", "error", ...opening(file), "-vn", "-t", seconds.toFixed(3), "-ac", "2", "-ar", "48000", "-f", "f32le", "-"],
     { maxBuffer: Math.ceil(seconds * 48000) * 8 + (1 << 20), timeout: 120_000 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -478,7 +487,7 @@ function readSound(file, { seconds }) {
 // and a peak of -inf. framelog=verbose keeps the line for every 100 ms out
 // of the info level the summary is read at.
 async function loudnessOf(file, { seconds }) {
-  const r = await run([...input(file), "-vn", "-t", seconds.toFixed(3), "-af", "ebur128=peak=sample:framelog=verbose", "-f", "null", "-"], { loglevel: "info" });
+  const r = await run([...opening(file), "-vn", "-t", seconds.toFixed(3), "-af", "ebur128=peak=sample:framelog=verbose", "-f", "null", "-"], { loglevel: "info" });
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring ${confine.saidPath(file)}: ${why(r, { lines: 2 })}`);
   const num = (re) => {
@@ -491,7 +500,7 @@ async function loudnessOf(file, { seconds }) {
 // A film's sound as check measures it, at 48 kHz by ebur128: { integrated
 // (LUFS), truePeak (dBTP) }. Silence measures -70 LUFS and a peak of -inf.
 async function levelOf(file) {
-  const r = await run([...input(file), "-vn", "-af", "aresample=48000,ebur128=peak=true:framelog=verbose", "-f", "null", "-"], { loglevel: "info" });
+  const r = await run([...opening(file), "-vn", "-af", "aresample=48000,ebur128=peak=true:framelog=verbose", "-f", "null", "-"], { loglevel: "info" });
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring the film's sound: ${why(r, { lines: 2 })}`);
   const num = (re) => {
@@ -506,7 +515,7 @@ async function levelOf(file) {
 // (dBTP), range (LU) }, or null for a sound it measured no level in, as
 // silence.
 async function loudnormPass(file, filter) {
-  const r = await run([...input(file), "-af", `${filter}:print_format=json`, "-f", "null", "-"], { loglevel: "info" });
+  const r = await run([...opening(file), "-af", `${filter}:print_format=json`, "-f", "null", "-"], { loglevel: "info" });
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring the sound: ${why(r, { lines: 2 })}`);
   let said = null;
@@ -627,4 +636,4 @@ module.exports = {
   },
   ffmpegPath,
   ffprobePath,
-  available, input, pictureInput, picture, whole, writePicture, why, stoppedSync, run, runSync, mustRun, probe, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+  available, opening, pictureInput, picture, whole, writePicture, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };

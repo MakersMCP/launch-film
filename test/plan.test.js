@@ -13,6 +13,7 @@ const { loadFilm, checkMusic, musicfitRun, trackNote } = require("../src/film");
 const { MUSICFIT } = require("../src/pins");
 const { MOODS, Bus, SR, writeWav } = require("../src/audio");
 const { available } = require("../src/ffmpeg");
+const { SOUNDS } = require("../src/media");
 const { tmp } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
@@ -490,8 +491,9 @@ test("every refusal of a name film.json or brand.json gives shows it on one line
 
 // A file in film.json's folder can be a list of other files that ffmpeg
 // opens wherever they are: ffmpeg 4.4.2 read an HLS playlist given as the
-// track, whose one part was a sound outside the folder, into the film.
-test("with LAUNCH_FILM_CONFINE set, a track or a picture that is a list of other files for ffmpeg to open is refused", async () => {
+// track, whose one part was a sound outside the folder, into the film. Up to
+// 0.4.0 only LAUNCH_FILM_CONFINE had such a track refused.
+test("a track that is a list of other files for ffmpeg to open is refused, and with LAUNCH_FILM_CONFINE set a picture that is one is as film.json is read", async () => {
   const { dir } = filmWithMusic();
   const outside = path.join(tmp(), "other-job.wav");
   fs.writeFileSync(outside, "");
@@ -516,6 +518,7 @@ test("with LAUNCH_FILM_CONFINE set, a track or a picture that is a list of other
   try {
     delete process.env.LAUNCH_FILM_CONFINE;
     assert.deepEqual(loadFilm(file).problems, []);
+    assert.deepEqual((await checkMusic(loadFilm(file))).problems, ['"music" "music/track.m3u8" is an HLS playlist, whose files ffmpeg would open wherever they are: give the track itself']);
     process.env.LAUNCH_FILM_CONFINE = "1";
     const rule = "whose files ffmpeg would open wherever they are, and LAUNCH_FILM_CONFINE allows only files in film.json's folder";
     const loaded = loadFilm(file);
@@ -536,7 +539,7 @@ test("with LAUNCH_FILM_CONFINE set, a track or a picture that is a list of other
 // ffmpeg's probe looks past the first tag only, where a second tag with no
 // NUL in its header can hold the manifest's mark, while the manifest past it
 // names its root with a prefix, as <d:MPD.
-test("with LAUNCH_FILM_CONFINE set, a list of other files behind ID3v2 tags is refused as the track or a picture", async () => {
+test("a list of other files behind ID3v2 tags is refused as the track, and with LAUNCH_FILM_CONFINE set as a picture as film.json is read, while a track behind one is read", async () => {
   const { dir } = filmWithMusic();
   const outside = path.join(tmp(), "other-job.m4a");
   fs.writeFileSync(outside, "");
@@ -572,14 +575,18 @@ test("with LAUNCH_FILM_CONFINE set, a list of other files behind ID3v2 tags is r
   const film = (music, image) => fs.writeFileSync(file, JSON.stringify({ look: "launch", music, clips: [
     { kind: "screen", seconds: 2.5, image }, { kind: "logo", seconds: 2.5, logo: "brand/logo-header.png" }] }));
   const saved = process.env.LAUNCH_FILM_CONFINE;
-  const rule = "whose files ffmpeg would open wherever they are, and LAUNCH_FILM_CONFINE allows only files in film.json's folder";
+  const open = "whose files ffmpeg would open wherever they are";
+  const rule = `${open}, and LAUNCH_FILM_CONFINE allows only files in film.json's folder`;
   try {
-    process.env.LAUNCH_FILM_CONFINE = "1";
     for (const [track, list] of [["hls", "an HLS playlist"], ["dash", "a DASH manifest"], ["footer", "a DASH manifest"], ["two", "an HLS playlist"], ["marked", "a DASH manifest"]]) {
       film(`music/${track}.wav`, "brand/screenshot-1.png");
-      const loaded = loadFilm(file);
-      assert.deepEqual(loaded.problems, [], track);
-      assert.deepEqual((await checkMusic(loaded)).problems, [`"music" "music/${track}.wav" is ${list}, ${rule}: give the track itself`], track);
+      for (const [set, words] of [[null, open], ["1", rule]]) {
+        if (set === null) delete process.env.LAUNCH_FILM_CONFINE;
+        else process.env.LAUNCH_FILM_CONFINE = set;
+        const loaded = loadFilm(file);
+        assert.deepEqual(loaded.problems, [], track);
+        assert.deepEqual((await checkMusic(loaded)).problems, [`"music" "music/${track}.wav" is ${list}, ${words}: give the track itself`], track);
+      }
     }
     for (const [picture, list] of [["hls", "an HLS playlist"], ["dash", "a DASH manifest"]]) {
       film(false, `brand/${picture}.png`);
@@ -587,12 +594,9 @@ test("with LAUNCH_FILM_CONFINE set, a list of other files behind ID3v2 tags is r
     }
     film("music/tagged.wav", "brand/screenshot-1.png");
     assert.deepEqual(loadFilm(file).problems, []);
-    // ffmpeg 9.0.2 reads a WAV that starts with an ID3v2 tag as having no
-    // sound, as the README's Limits and SKILL.md say; 4.4.2 and 8.0.1 read
-    // its sound.
-    const version = available();
-    const unread = ['"music" "music/tagged.wav" has no sound ffmpeg can read: give an audio file, such as a WAV, MP3, M4A or FLAC file, or a video with sound'];
-    if (version) assert.deepEqual((await checkMusic(loadFilm(file))).problems, /^n?9\.0\.2(?!\d)/.test(version) ? unread : [], version);
+    // Its tag's length is passed, so ffmpeg 9.0.2, which read a WAV behind a
+    // tag as having no sound, reads it as 4.4.2 and 8.0.1 do.
+    if (available()) assert.deepEqual((await checkMusic(loadFilm(file))).problems, [], available());
     delete process.env.LAUNCH_FILM_CONFINE;
     film("music/dash.wav", "brand/dash.png");
     assert.deepEqual(loadFilm(file).problems, []);
@@ -687,7 +691,7 @@ test("a track with no sound, a silent one and one shorter than the film are refu
     writeWav(path.join(dir, name), bus);
     return name;
   };
-  assert.deepEqual((await checkMusic(load("brand/brand.json"))).problems, ['"music" "brand/brand.json" has no sound ffmpeg can read: give an audio file, such as a WAV, MP3, M4A or FLAC file, or a video with sound']);
+  assert.deepEqual((await checkMusic(load("brand/brand.json"))).problems, [`"music" "brand/brand.json" is not a kind of file launch-film reads, or it is cut short or damaged. It reads ${SOUNDS}, and the sound of a video: turn any other into one of them first`]);
   const [short] = (await checkMusic(load(wav("short.wav", 1, 0.3)))).problems;
   assert.match(short, /^"music" "short\.wav" lasts 1\.00 s and the film 5\.00 s: give a track at least as long as the film\. musicfit makes one/);
   assert.ok(short.endsWith(`${runOf({ track: fromHere(path.join(dir, "short.wav")), length: 5, hit: 2.5, fps: 25, out: fromHere(path.join(dir, "music")) })}, then set "music" in film.json to "music/fitted.wav"`), short);

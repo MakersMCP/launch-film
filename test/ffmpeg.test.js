@@ -71,12 +71,11 @@ test("a picture is read as the one file it names, never a pattern of other files
   const planes = await colour("pic.y", "red", "targa");
   for (const plane of ["pic.U", "pic.V"]) fs.writeFileSync(path.join(base, plane), Buffer.alloc(64, 0xff));
   assert.throws(() => readPixels(planes), { message: `${planes} is no picture launch-film can tell by its first bytes, and its name ends in .y, which ffmpeg reads with the .U and .V files beside it: give it as a PNG, a JPEG or another picture by another name` });
-  // And one whose first bytes say it is a list of other files, as an HLS
-  // playlist saved as logo.png, is read as the picture it is named, which
-  // it is not, never as the list.
+  // And one that is a list of other files, as an HLS playlist saved as
+  // logo.png, is refused as one before ffmpeg runs.
   const list = path.join(base, "playlist.png");
   fs.writeFileSync(list, `#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n${shot.replace("%d", "1")}\n#EXT-X-ENDLIST\n`);
-  assert.throws(() => readPixels(list), /could not be read as a picture/);
+  assert.throws(() => readPixels(list), { message: `${list} could not be read as a picture (it is an HLS playlist, whose files ffmpeg would open wherever they are)` });
 });
 
 test("a failed run of ffmpeg says why: its words, the signal that ended it, or its exit code", () => {

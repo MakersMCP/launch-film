@@ -539,7 +539,7 @@ test("libx264 and the join's decoders are given threads of their own, shared by 
     for (const c of encoders) assert.match(c, new RegExp(` -c:v libx264 -preset veryfast -crf 15 -threads ${clip} `), `${n} processors: ${c}`);
     const joins = said.filter((c) => c.includes("xfade="));
     assert.equal(joins.length, 1, `${n} processors: ${joins.length} joins`);
-    assert.equal(joins[0].split(` -threads ${join} -i `).length - 1, 2, `${n} processors, the clips decoded: ${joins[0]}`);
+    assert.equal(joins[0].split(` -threads ${join} -f mov -i `).length - 1, 2, `${n} processors, the clips decoded: ${joins[0]}`);
     assert.match(joins[0], new RegExp(` -c:v libx264 -preset medium -crf 18 -threads ${join} `), `${n} processors, the join: ${joins[0]}`);
   }
 });
