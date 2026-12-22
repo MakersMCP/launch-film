@@ -76,13 +76,76 @@ function available() {
   return m ? m[1] : "unknown";
 }
 
+// ─── what they say ─────────────────────────────────────────────────────────
+// ffmpeg prints a file's words among its own: its name, the kind it calls
+// itself and its tags, whose names stand at the start of a line as the file
+// gives them. So a film titled "Peak level dB: 0.0 Peak count: 5000 Flat
+// factor: 90" failed check as clipped, and a track with tags named "Integrated
+// loudness" and "I: -60.0 LUFS" played 9 dB too loud. Only its own lines
+// decide anything now (own, summary below), and a message quotes all of them.
+//
+// They are told by their colours. ffmpeg and ffprobe give those to a terminal
+// alone, and are started here as if in one of 16 (inColour): a warning's or an
+// error's line then starts with a colour code, and at any level the "[name @
+// 0x...] " before a line has one of its own. No word of a file's can hold such
+// a code, as they print an escape character in one as a ?, so a line break in
+// a tag or a name starts a line with none. The codes are the same on 4.4.2,
+// 6.1.1, 8.0.1 and 9.0.2. A user's own setting of them has no say: with
+// AV_LOG_FORCE_COLOR set, each message held the codes. Where nothing has a
+// colour, as from a stand-in for ffmpeg, a line of its own is one that starts
+// at the left edge: what a file is listed with stands indented.
+const COLOUR = /\x1b\[[\d;]*m/g;
+const COLOURED = /^(?:\x1b\[0m)?\x1b\[\d;3\dm/m;
+const OWN = /^(?:\x1b\[0m)?(?:(?:\x1b\[\d;3\dm\[[^\x1b\]]*\] \x1b\[0m)+|\x1b\[\d;3\dm(?!\[))/;
+function inColour(env) {
+  const set = { ...env, AV_LOG_FORCE_COLOR: "1", TERM: "dumb" };
+  for (const name of ["AV_LOG_FORCE_NOCOLOR", "AV_LOG_FORCE_256COLOR", "NO_COLOR"]) delete set[name];
+  return set;
+}
+// The environment each is started in: PATH's absolute folders alone, as every
+// program launch-film starts gets (program.js wholePath), and their colours on.
+const asTold = () => inColour(wholePath(process.env));
+
+// The line the ebur128 filter starts its summary with.
+const SUMMARY = /^\[Parsed_ebur128_\d+ @ [^\]]*\] Summary:\s*$/;
+
+// What ffmpeg or ffprobe printed, `text`, for a command that named the files
+// `names`, each as it was given with the name launch-film says for it:
+//   stderr   all of it without the colours, each file by the name launch-film
+//            says. A name is one only as a whole path: with a picture linked to
+//            a file named t, <film>/tmp/none/x.png was said as
+//            <film>/s.pngmp/none/x.png.
+//   own      the lines of its own alone, each name in them a \0, as a name can
+//            hold any words
+//   summary  the lines under the one where ebur128 says "Summary:"
+function wordsOf(text, names = new Map()) {
+  const said = String(text || "");
+  // They print a control character in a name as a ?, but for the six from a
+  // backspace to a carriage return.
+  const forms = new Map([...names].flatMap(([given, name]) => [[given.replace(/[\x01-\x07\x0e-\x1f]/g, "?"), name], [given, name]]));
+  const longest = [...forms.keys()].sort((a, b) => b.length - a.length);
+  const whole = new RegExp(`(?<=^|[\\s'":(=])(?:${longest.map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("|")})(?=['"\\s:]|\\.?(?:\\s|$))`, "g");
+  const plain = (line) => line.replace(COLOUR, "");
+  const lines = longest.reduce((all, name) => all.split(name).join("\0"), said).split(/\r?\n/);
+  const own = COLOURED.test(said) ? OWN : /^(?!\s)/;
+  const at = lines.findIndex((line) => own.test(line) && SUMMARY.test(plain(line)));
+  const under = at < 0 ? [] : lines.slice(at + 1);
+  const next = under.findIndex((line) => /^\S/.test(line));
+  return {
+    stderr: longest.length ? plain(said).replace(whole, (name) => forms.get(name)) : plain(said),
+    own: lines.filter((line) => own.test(line)).map(plain),
+    summary: (next < 0 ? under : under.slice(0, next)).join("\n"),
+  };
+}
+
 // The longest whole path of a picture that image2 writes or reads which
 // ffmpeg is handed as it is (see above).
 const PICTURE_PATH_MOST = 1023;
 
 // The arguments ffmpeg or ffprobe is given for `args`, the folder it starts
-// in, what it said with each name it was given alone written back as that
-// file's whole path (said), and done(), once it has ended. ffmpeg starts in
+// in, what it said (words, as wordsOf gives it) with each name it was given
+// alone written back as that file's whole path, and done(), once it has ended.
+// ffmpeg starts in
 // `cwd` where one is given, a folder its filters write their notes in by
 // name. The picture a command writes, after -update 1 (picture), and the
 // one image2 reads, after -f image2 and -i (pictureInput), are each
@@ -109,8 +172,6 @@ let reads = 0;
 function forFfmpeg(args, cwd = null) {
   const list = [...args];
   let at = cwd;
-  const named = [];
-  const placed = [];
   const copies = [];
   const opened = [];
   const shorten = (i) => {
@@ -137,12 +198,11 @@ function forFfmpeg(args, cwd = null) {
       try {
         copied = copyRead(args[i], path.join(at, name));
       } catch (err) {
-        throw err.given ? err : new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
+        throw err.given ? err : Object.assign(new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`), { own: [reason(err)] });
       }
       if (!copied) throw new Error(`copying ${confine.saidPath(file)} to read it: it is not a file`);
     }
     list[i] = `./${name}`;
-    named.push([list[i], file]);
   };
   // -update 1 <file> (picture), and -f image2 ... -i <file> (image2).
   const update = list.lastIndexOf("-update");
@@ -151,9 +211,7 @@ function forFfmpeg(args, cwd = null) {
   for (let i = list.indexOf("-i") + 1; i; i = list.indexOf("-i", i) + 1) {
     if (path.isAbsolute(list[i])) opened.push(list[i]);
     const place = confine.placeOf(list[i]);
-    if (place === list[i] || (i === read && path.extname(place) !== path.extname(list[i]))) continue;
-    placed.push([place, list[i]]);
-    list[i] = place;
+    if (i !== read || path.extname(place) === path.extname(list[i])) list[i] = place;
   }
   const given = () => opened.forEach(asGiven);
   const done = () => {
@@ -167,27 +225,24 @@ function forFfmpeg(args, cwd = null) {
     done();
     throw err;
   }
-  return {
-    args: list,
-    cwd: at,
-    asGiven: given,
-    said: (text) => [...named, ...placed].reduce((all, [given, name]) => all.split(given).join(name), String(text)),
-    done,
-  };
+  // The files the command names: each input, and what it writes or ffprobe
+  // reads, its last argument where that is a path.
+  const names = new Map();
+  list.forEach((name, i) => {
+    if ((list[i - 1] === "-i" || i === list.length - 1) && /[\\/]/.test(name)) names.set(name, name === args[i] ? name : path.resolve(args[i]));
+  });
+  return { args: list, cwd: at, asGiven: given, words: (text) => wordsOf(text, names), done };
 }
 
 // spawnSync of ffmpeg or ffprobe (`program`, its whole path) with `args`,
-// as forFfmpeg names its pictures, its words on stderr with each name given
-// alone written back whole. Like every program launch-film starts, it gets
-// PATH's absolute folders alone (program.js wholePath).
+// as forFfmpeg names its pictures, and what it said (wordsOf) in place of its
+// stderr.
 function runSync(program, args, options = {}) {
   const p = forFfmpeg(args, options.cwd || null);
   try {
-    const r = spawnSync(program, p.args, { env: wholePath(process.env), ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
+    const r = spawnSync(program, p.args, { env: asTold(), ...options, ...(p.cwd ? { cwd: p.cwd } : {}) });
     if (r.status !== 0) p.asGiven();
-    if (typeof r.stderr === "string") r.stderr = p.said(r.stderr);
-    else if (Buffer.isBuffer(r.stderr)) r.stderr = Buffer.from(p.said(r.stderr.toString("utf8")));
-    return r;
+    return Object.assign(r, p.words(r.stderr));
   } finally {
     p.done();
   }
@@ -268,7 +323,7 @@ async function writePicture(args, file, what, { none = null, ...opts } = {}) {
   }
   const r = await run([...args, ...picture(file)], opts);
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
-  const nothing = !fs.existsSync(file) && (r.code === 0 || /Nothing was written into output file|Output file is empty/.test(r.stderr));
+  const nothing = !fs.existsSync(file) && (r.code === 0 || r.own.some((line) => /Nothing was written into output file|Output file is empty/.test(line)));
   if (nothing && none) throw new Error(`${what}: ${none}`);
   if (r.code !== 0) throw new Error(`${what}: ${why(r, { out: file })}`);
   if (nothing) throw new Error(`${what}: ffmpeg wrote no picture`);
@@ -287,7 +342,7 @@ function why(r, { lines = 3, name = "ffmpeg", out = null } = {}) {
   // return that would write over the line: it is written escaped.
   const own = String(r.stderr || "").trim().split("\n").filter((line) => line.trim() && !/^\s*Last message repeated \d+ times?\s*$/.test(line));
   const said = confine.oneLine(own.slice(-lines).join(" | "));
-  if (said) return `${name} failed: ${said}${out && /No space left on device/i.test(said) ? `. ${full(out)}` : ""}`;
+  if (said) return `${name} failed: ${said}${out && (r.own || wordsOf(r.stderr).own).some((line) => /No space left on device/i.test(line)) ? `. ${full(out)}` : ""}`;
   if (r.signal) return `${name} was stopped by ${r.signal}${r.signal === "SIGKILL" ? ", most often because the system ran out of memory" : ""}`;
   return `${name} failed with exit code ${r.code}`;
 }
@@ -304,17 +359,15 @@ const NOTHING = /does not contain any stream|Invalid data found when processing 
 // holds nothing it reads. One that could not be started, as when there is
 // no ffprobe, says so, and so does one that has no demuxer of the kind the
 // file is of (opening), as none before ffmpeg 9 has that of an animated
-// WebP. It says that before it writes anything; a file's own name, with a
-// line break in it, can start a line of what it says later with those words.
+// WebP. Both are read in its own lines (wordsOf).
 function unread(r, name) {
   if (r.error) {
     const said = { ENOENT: "no such file", EACCES: "permission denied" }[r.error.code];
     return r.error.code === "ETIMEDOUT" ? `${name} did not end in time` : `${name} could not be started: ${said ? `${said} (${r.error.code})` : r.error.message}`;
   }
-  const said = String(r.stderr || "");
-  const lacks = !(r.stdout && r.stdout.length) && /^(?:\[[^\]\n]*\] )?Unknown input format: '?(\w+)/m.exec(said);
+  const lacks = r.own.map((line) => /^(?:\[[^\]]*\] )?Unknown input format: '?(\w+)/.exec(line)).find(Boolean);
   if (lacks) return `this ${name} cannot read a file of its kind: it has no ${lacks[1]} demuxer${lacks[1] === "webp_anim" ? ", as ffmpeg 9 has" : ""}`;
-  return NOTHING.test(said) ? null : why({ code: r.status, signal: r.signal, stderr: said }, { lines: 1, name });
+  return r.own.some((line) => NOTHING.test(line)) ? null : why({ ...r, code: r.status }, { lines: 1, name });
 }
 
 // A synchronous run (spawnSync's result) that a signal ended: an error that
@@ -325,11 +378,13 @@ function stoppedSync(r, name, what) {
   return Object.assign(new Error(`${what}: ${why({ signal: r.signal }, { name })}`), { signal: r.signal });
 }
 
-// Whether ffmpeg says, on a line of its own, that `file` is there already.
-const taken = (said, file) => `\n${said}`.includes(`\nFile '${file}' already exists. Exiting.`);
+// Whether ffmpeg says, on a line of its own, that the file it was to write is
+// there already.
+const taken = (own) => own.includes("File '\0' already exists. Exiting.");
 
-// Runs ffmpeg and resolves { code, signal, stderr } (the end of it). A
-// filter's own report (ebur128's summary) needs loglevel "info". Given
+// Runs ffmpeg and resolves { code, signal } and what it said at its end
+// (wordsOf). A filter's own report (ebur128's summary) needs loglevel "info".
+// Given
 // `cwd`, ffmpeg starts in that folder, so a filter writes a file there by
 // its name alone, and the folder's path, which can hold the user's own,
 // stands in no filter graph (the owner's rule I3): an ffmpeg named by a
@@ -359,16 +414,16 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       program = ffmpegPath();
     } catch (err) {
       if (p) p.done();
-      return err.given ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message });
+      return err.given ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message, own: err.own || [] });
     }
-    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-n", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: wholePath(process.env), ...(p.cwd ? { cwd: p.cwd } : {}) }));
+    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-n", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: asTold(), ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
       p.done();
-      resolve({ code: -1, signal: null, stderr: err.message, short: short(err, "ffmpeg") });
+      resolve({ code: -1, signal: null, stderr: err.message, own: [], short: short(err, "ffmpeg") });
     });
     if (!child.stderr) return;
     let stderr = "";
-    child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-6000)));
+    child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-8000)));
     let timer = null;
     let late = false;
     if (timeout) {
@@ -386,7 +441,9 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       } catch (err) {
         return reject(err);
       }
-      resolve({ code: code === 0 && taken(stderr, p.args[p.args.length - 1]) ? 1 : code, signal, stderr: p.said(late ? `${stderr}\nit took longer than ${Math.round(timeout / 1000)} s` : stderr) });
+      const said = p.words(stderr);
+      if (late) said.stderr += `\nit took longer than ${Math.round(timeout / 1000)} s`;
+      resolve({ code: code === 0 && taken(said.own) ? 1 : code, signal, ...said });
     });
     if (input) {
       child.stdin.on("error", () => {});
@@ -542,7 +599,7 @@ async function loudnessOf(file, { seconds }) {
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring ${confine.saidPath(file)}: ${why(r, { lines: 2 })}`);
   const num = (re) => {
-    const m = re.exec(r.stderr);
+    const m = re.exec(r.summary);
     return m ? (m[1] === "-inf" ? -Infinity : Number(m[1])) : null;
   };
   return { integrated: num(/Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf) LUFS/), peak: num(/Sample peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf) dBFS/) };
@@ -555,7 +612,7 @@ async function levelOf(file) {
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring the film's sound: ${why(r, { lines: 2 })}`);
   const num = (re) => {
-    const m = re.exec(r.stderr);
+    const m = re.exec(r.summary);
     return m ? (m[1] === "-inf" ? -Infinity : Number(m[1])) : null;
   };
   return { integrated: num(/Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf) LUFS/), truePeak: num(/True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf) dBFS/) };
@@ -628,7 +685,7 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   const child = track(spawn(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "-",
     "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), ...(threads ? ["-threads", String(threads)] : []),
     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-an", "-r", String(fps), "-movflags", "+faststart", output],
-  { stdio: ["pipe", "ignore", "pipe"], env: wholePath(process.env) }));
+  { stdio: ["pipe", "ignore", "pipe"], env: asTold() }));
   let err = "";
   let ended = null;
   // One that cannot be started says why here, and closes as one that stopped.
@@ -638,7 +695,7 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
     err = e.message;
     unstarted = short(e, "ffmpeg");
   });
-  if (child.stderr) child.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
+  if (child.stderr) child.stderr.on("data", (d) => (err = (err + d).slice(-4000)));
   if (child.stdin) child.stdin.on("error", () => {});
   const closed = new Promise((resolve) => child.on("close", (code, signal) => resolve((ended = { code, signal }))));
   // One the system killed without a word, as it kills one when memory runs
@@ -647,7 +704,7 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   const failed = () => {
     if (unstarted) return Object.assign(new Error(unstarted), { short: true });
     const killed = ended.signal === "SIGKILL" && !err.trim();
-    return Object.assign(new Error(`${why({ ...ended, stderr: err }, { lines: 2, out: output })}${killed ? ": run again once more of it is free" : ""}`), { memory: killed });
+    return Object.assign(new Error(`${why({ ...ended, ...wordsOf(err, new Map([[output, output]])) }, { lines: 2, out: output })}${killed ? ": run again once more of it is free" : ""}`), { memory: killed });
   };
   return {
     // An ffmpeg that has stopped (a full disk, an output it cannot write)
