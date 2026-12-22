@@ -1133,10 +1133,9 @@ function alive(pid) {
 }
 
 // ─── Chrome's profiles ─────────────────────────────────────────────────────
-// The processes that use a Chrome profile: Chrome names it in the command
-// line of each of them, its helpers' too. Read from /proc, so on Linux only.
-function usersOf(profile) {
-  const flag = `--user-data-dir=${profile}`;
+// The processes, this one aside, whose command line `uses` takes. Read from
+// /proc, so on Linux only.
+function processesOf(uses) {
   const pids = [];
   let names = [];
   try {
@@ -1147,14 +1146,40 @@ function usersOf(profile) {
   for (const name of names) {
     if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
     try {
-      const cmd = fs.readFileSync(`/proc/${name}/cmdline`, "utf8");
-      const at = cmd.indexOf(flag);
-      if (at >= 0 && /^[\0 ]?$/.test(cmd.charAt(at + flag.length))) pids.push(Number(name));
+      if (uses(fs.readFileSync(`/proc/${name}/cmdline`, "utf8"))) pids.push(Number(name));
     } catch {
       // Gone meanwhile.
     }
   }
   return pids;
+}
+
+// Ends the processes `pids`, and waits up to a second until they are gone.
+function endAndWait(pids) {
+  for (const pid of pids) kill(pid);
+  for (let i = 0; i < 100 && pids.some(alive); i++) pause(10);
+}
+
+// The processes that use a Chrome profile: Chrome names it in the command
+// line of each of them, its helpers' too.
+function usersOf(profile) {
+  const flag = `--user-data-dir=${profile}`;
+  return processesOf((cmd) => {
+    const at = cmd.indexOf(flag);
+    return at >= 0 && /^[\0 ]?$/.test(cmd.charAt(at + flag.length));
+  });
+}
+
+// Run just before the temp folder a program of the run's was given for its
+// own files is removed, as easybrandkit's is (brand.js): what is left of a
+// Chrome that program started is ended first. Its helpers, still closing,
+// and its crash handler, which ends a tenth of a second after the Chrome
+// it watches was killed, made their folders there again once they were
+// removed, and so left the temp folder behind, empty. The first name their
+// profile in it on their command line, and the crash handler its reports'.
+function closeFolder(folder) {
+  const flags = ["--user-data-dir=", "--database="].map((flag) => `${flag}${folder}${path.sep}`);
+  endAndWait(processesOf((cmd) => flags.some((flag) => cmd.includes(flag))));
 }
 
 // Whether a folder is right in the system's temp folder, or in a temp folder
@@ -1213,9 +1238,7 @@ function fetching(dir = os.tmpdir()) {
 // user's that came since go too, with what is in them. Another Chrome that
 // fetched a component there at that moment loses only that download.
 function closeProfile(profile, socket = null, fetched = null) {
-  const pids = usersOf(profile);
-  for (const pid of pids) kill(pid);
-  for (let i = 0; i < 100 && pids.some(alive); i++) pause(10);
+  endAndWait(usersOf(profile));
   const folder = socket || socketFolder(profile);
   if (folder) remove(folder);
   const now = fetched && fetching(fetched.dir);
@@ -1530,4 +1553,4 @@ function noticed() {
 }
 
 module.exports = { begin, within, heldBackIn, shown, said, say, aftermath, noticed, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
-  socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };
+  socketFolder, closeProfile, closeFolder, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };

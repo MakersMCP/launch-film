@@ -1195,6 +1195,51 @@ const wait = setInterval(() => {
   }
 });
 
+// A Chrome killed outright, as the stand-in above kills it, leaves its
+// helpers closing and its crash handler watching it for a moment longer,
+// and one of them made its folder there again once the run had removed it:
+// an empty launch-film-brand- folder stayed in the temp folder about once in
+// 45 runs of the test above. Two processes that name a folder of theirs in
+// it as Chrome's do, and make it again whenever it is gone, stand in for
+// them here.
+test("what easybrandkit's Chrome leaves running in the run's temp folder is ended before that folder is removed, so nothing of it stays, on Linux", { skip: process.platform !== "linux" && "/proc is Linux's", timeout: 60_000 }, async () => {
+  const dir = tmp();
+  const pids = path.join(dir, "pids");
+  const left = path.join(dir, "left.js");
+  fs.writeFileSync(left, `const fs = require("fs"); const at = process.argv[2].slice(process.argv[2].indexOf("=") + 1);
+fs.appendFileSync(${JSON.stringify(pids)}, process.pid + "\\n");
+setInterval(() => fs.mkdirSync(at, { recursive: true }), 5);
+setTimeout(() => process.exit(), 30000);`);
+  const fake = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(fake, `${EASYBRANDKIT_START}const fs = require("fs"); const os = require("os"); const path = require("path");
+for (const word of ["--user-data-dir=" + path.join(os.tmpdir(), "easybrandkit-chrome-1"), "--database=" + path.join(os.tmpdir(), "config", "google-chrome", "Crash Reports")])
+  require("child_process").spawn(process.execPath, [${JSON.stringify(left)}, word], { detached: true, stdio: "ignore" }).unref();
+const wait = setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(pids)}) || fs.readFileSync(${JSON.stringify(pids)}, "utf8").split("\\n").length < 3) return;
+  clearInterval(wait);
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(out + "/brand.json", "{}");
+}, 10);`);
+  const temp = shortTmp();
+  const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
+  try {
+    const r = require("child_process").spawnSync(process.execPath, ["-e", `require(${brand}).runEasybrandkit(process.argv[1], process.argv[2], { command: process.argv[3] }).then(() => console.log("ran"), (e) => console.log(e.message))`,
+      "http://127.0.0.1:9/", path.join(dir, "out"), fake], { encoding: "utf8", timeout: 50_000, env: { ...process.env, TMPDIR: temp } });
+    assert.equal(r.stdout.trim(), "ran", r.stderr);
+    // Long enough for one still there to have made its folder again.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(fs.readdirSync(temp), []);
+  } finally {
+    for (const pid of fs.existsSync(pids) ? fs.readFileSync(pids, "utf8").split("\n").filter(Boolean) : []) {
+      try {
+        process.kill(Number(pid), "SIGKILL");
+      } catch {
+        // Ended by the run.
+      }
+    }
+  }
+});
+
 // easybrandkit's Chrome reads the site, and on a Linux desktop would hand a
 // mailto: address to the desktop's portal over the session bus, which opens
 // the mail program, past the stand-ins on PATH. easybrandkit is given a bus

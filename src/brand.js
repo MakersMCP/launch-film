@@ -11,7 +11,7 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
 const { findProgram, wholePath, isBare } = require("./program");
-const { track, tempDir, tempEnv, release, stopping, save } = require("./out");
+const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readDoc, lookAt } = require("./doc");
 const { EASYBRANDKIT } = require("./pins");
@@ -388,7 +388,9 @@ function runOnce(command, url, dir, log, namedBy = "") {
     if (fetched && process.platform === "win32" && somethingAt(planted)) {
       return reject(new Error(`npx was not started to fetch easybrandkit, as ${planted} is there: any signed-in user can make it, and npm, started in ${root}, would run the programs in its .bin, node among them, ahead of the user's. ${HOW}`));
     }
-    const temp = process.platform === "linux" ? tempDir("launch-film-brand-") : null;
+    // What easybrandkit's Chrome leaves running there is ended before the
+    // folder goes (out.js closeFolder).
+    const temp = process.platform === "linux" ? tempDir("launch-film-brand-", closeFolder) : null;
     const project = fetched ? tempDir("launch-film-npm-") : null;
     // An easybrandkit named or installed starts in an empty folder of the
     // run's own, never the one the run started in: the one launch-film's
