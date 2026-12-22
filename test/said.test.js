@@ -189,3 +189,23 @@ test("a file's real place is told of by the file's name only as a whole path, ne
     assert.deepEqual(told.stderr.trim().split("\n"), [...lines(name).slice(0, 4), lines(at)[4]].map((line) => line.replace(`(${name})`, `(${at})`)));
   });
 });
+
+// A tag's name is printed as the file holds it, so one with line breaks in it
+// puts whole lines of astats' at the left edge. No colour starts them, by which
+// they are told from ffmpeg's own, also where a user has turned ffmpeg's colours
+// off or up for their own runs of it.
+test("a line of a filter's report in a tag's name is not read as the filter's, whatever a user set for ffmpeg's colours", { skip }, async () => {
+  const { checkFilm } = require("../src/check");
+  const dir = tmp();
+  const film = path.join(dir, "film.mp4");
+  const lines = ["Peak level dB: 0.0", "Peak count: 5000", "Flat factor: 90"].map((line) => `[Parsed_astats_9 @ 0x1] ${line}`);
+  ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=160x96:r=25:d=2", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=2", "-c:v", "mpeg4", "-c:a", "aac", "-movflags", "use_metadata_tags", "-metadata", `x\n${lines.join("\n")}\ny=z`, film]);
+  const listed = spawnSync(FFMPEG, ["-hide_banner", "-i", film], { encoding: "utf8", env: { ...process.env, AV_LOG_FORCE_NOCOLOR: "1" } }).stderr;
+  for (const line of lines) assert.ok(listed.split(/\r?\n/).includes(line), listed);
+  const none = { AV_LOG_FORCE_COLOR: null, AV_LOG_FORCE_256COLOR: null, AV_LOG_FORCE_NOCOLOR: null, NO_COLOR: null };
+  for (const [i, own] of [{}, { AV_LOG_FORCE_NOCOLOR: "1", NO_COLOR: "1" }, { AV_LOG_FORCE_256COLOR: "1" }].entries()) {
+    const { audio, checks } = await set({ ...none, ...own }, () => checkFilm(film, { out: path.join(dir, `check-${i}`) }));
+    assert.ok(audio.samplePeak < -10 && audio.samplePeak > -40, `${JSON.stringify(own)}: ${JSON.stringify(audio)}`);
+    assert.deepEqual(checks.filter((check) => check.status === "fail" && /clip|peak/i.test(check.name)), []);
+  }
+});

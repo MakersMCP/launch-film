@@ -12,6 +12,8 @@ const { loadFilm, checkMusic, pagePicture } = require("../src/film");
 const { readBrand } = require("../src/brand");
 const { readDoc, copyRead } = require("../src/doc");
 const { tell, tellPicture } = require("../src/media");
+const { available, probe } = require("../src/ffmpeg");
+const { outside, placeOf } = require("../src/confine");
 const { tmp } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
@@ -176,3 +178,62 @@ for (const proc of [true, false]) {
     });
   });
 }
+
+// A name where nothing was at the look was opened by its name later, wherever a
+// link that had come to it since led.
+test("with LAUNCH_FILM_CONFINE set, a name where nothing was as it was looked at is held to the folder all the same", { skip: links }, async () => {
+  const { film, private_ } = folders();
+  const late = path.join(film, "late.png");
+  const copy = path.join(tmp(), "copy.png");
+  await confined("1", () => {
+    assert.equal(outside(film, "late.png", "film.json"), NONE("film.json"));
+    fs.symlinkSync(path.join(private_, "shot.png"), late);
+    for (const open of [() => placeOf(late), () => copyRead(late, copy)]) assert.throws(open, { message: `${late} ${NONE("film.json")}` });
+    assert.ok(!fs.existsSync(copy));
+    // A file that comes to it is the folder's own.
+    fs.rmSync(late);
+    fs.copyFileSync(path.join(film, "shot.png"), late);
+    assert.equal(copyRead(late, copy), true);
+  });
+});
+
+// The system goes up from the folder a link leads to, and path.resolve() from
+// the one the link is in: media/../shot.png is the film's own shot.png to
+// launch-film, whichever way media leads. It is judged by that path and opened
+// by it, so the file beside the folder media leads to is never read.
+test("a name with a .. after a link is judged and opened as the one file its path reads as, with LAUNCH_FILM_CONFINE set and without it", { skip: links || (!available() && "ffmpeg not found") }, async () => {
+  const { film, private_, write } = folders();
+  fs.mkdirSync(path.join(private_, "sub"));
+  fs.symlinkSync("../private/sub", path.join(film, "media"));
+  // What the system finds by the name itself.
+  assert.equal(fs.realpathSync.native(`${film}/media/../shot.png`), fs.realpathSync.native(path.join(private_, "shot.png")));
+  const names = ["brand.json", "track.wav", "shot.png"].map((name) => `media/../${name}`);
+  fs.writeFileSync(path.join(film, "brand.json"), JSON.stringify({ name: "film", logos: [{ file: names[2] }] }));
+  const film_ = { brand: names[0], music: names[1], clips: [{ kind: "screen", seconds: 2.5, image: names[2] }, { kind: "logo", seconds: 2.5, icon: names[2] }] };
+  const width = (file) => probe(file, { picture: true }).width;
+  assert.notEqual(width(path.join(film, "shot.png")), width(path.join(private_, "shot.png")));
+  fs.appendFileSync(path.join(film, "track.wav"), "the film's own");
+  const copy = path.join(tmp(), "copy");
+  for (const value of ["1", ""]) {
+    await confined(value, () => {
+      const loaded = loadFilm(write(film_));
+      assert.deepEqual([loaded.problems, loaded.brand.name], [[], "film"]);
+      const pictures = [loaded.clips[0].imageFile, loaded.clips[1].iconFile, loaded.brand.logos[0].file];
+      assert.deepEqual([loaded.music.track, ...pictures], [path.join(film, "track.wav"), ...pictures.map(() => path.join(film, "shot.png"))]);
+      // What is opened, by ffprobe and by launch-film.
+      assert.equal(width(pictures[0]), width(path.join(film, "shot.png")));
+      for (const file of [loaded.music.track, pictures[0]]) {
+        fs.rmSync(copy, { force: true });
+        copyRead(file, copy);
+        assert.deepEqual(fs.readFileSync(copy), fs.readFileSync(file));
+      }
+    });
+  }
+  // With none of that name in the film's folder there is none.
+  for (const name of ["brand.json", "track.wav", "shot.png"]) fs.rmSync(path.join(film, name));
+  await confined("1", async () => {
+    const loaded = loadFilm(write(film_));
+    assert.deepEqual(loaded.problems, [`"brand" "${names[0]}" ${NONE("film.json")}, ${RULE}`, `clips[0].image "${names[2]}" ${NONE("film.json")}, ${RULE}`, `clips[1].icon "${names[2]}" ${NONE("film.json")}, ${RULE}`]);
+    assert.ok((await checkMusic(loaded)).problems[0].startsWith(`"music" "${names[1]}" ${NONE("film.json")}, ${RULE}`));
+  });
+});

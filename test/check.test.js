@@ -549,7 +549,7 @@ test("the sound is read for its peaks first, then measured at 48 kHz on every ff
   const log = path.join(dir, "args.log");
   const r = cli(["check", file, "--out", path.join(dir, "c")], { LAUNCH_FILM_FFMPEG: standIn(tmp(), `case "$*" in *ebur128*) echo "$*" >> ${sh(log)};; esac`) });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(fs.readFileSync(log, "utf8"), /-af astats=[^,]*Peak_level[^,]*,aresample=48000,ebur128=/);
+  assert.match(fs.readFileSync(log, "utf8"), /-af ametadata=mode=delete,astats=[^,]*Peak_level[^,]*,aresample=48000,ebur128=/);
 });
 
 test("an ffprobe killed outright says so", { skip: noShell }, async () => {
