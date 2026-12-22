@@ -443,12 +443,13 @@ function build(r, start = null) {
   // The one-go film from the parameters reads the site's address, which a
   // command line with no word gives as the help.
   if (command === "make" && !rest.length) throw new ArgumentError(`give the site's address, ${example(r.from, "", '{"url": "example.com"}')}`);
-  // What the command reads, where it has to be given.
+  // What the command reads, where it has to be given: an empty name, which
+  // leads to the folder the run started in, is no film.
   const missing = { render: ["give the film.json to render", "launch-film render film/acme/film.json", '{"command": "render", "film": "film/acme/film.json"}'],
     frames: ["give the film's MP4", "launch-film frames film/acme/film.mp4", '{"command": "frames", "film": "film/acme/film.mp4"}'],
     check: ["give the film's MP4 to check", "launch-film check film/acme/film.mp4", '{"command": "check", "film": "film/acme/film.mp4"}'],
     stills: ["give the site's address or a film.json", "launch-film stills example.com --for ph,og", '{"command": "stills", "source": "example.com", "for": "ph,og"}'] }[command];
-  if (missing && !rest.length) throw new ArgumentError(command === "stills" || r.from === "params" ? `${missing[0]}, ${example(r.from, missing[1], missing[2])}` : missing[0]);
+  if (missing && (command === "stills" ? !rest.length : !rest[0])) throw new ArgumentError(command === "stills" || r.from === "params" ? `${missing[0]}, ${example(r.from, missing[1], missing[2])}` : missing[0]);
   // Every value held to its bound before anything reads it.
   const raw = r.raw;
   const bytes = (value) => Buffer.byteLength(String(value));

@@ -375,6 +375,11 @@ test("a refusal's example run comes as the parameters' object after a run with t
     [{ command: "render" }, ["render"], ["give the film.json to render", ', for example {"command": "render", "film": "film/acme/film.json"}', ""]],
     [{ command: "frames" }, ["frames"], ["give the film's MP4", ', for example {"command": "frames", "film": "film/acme/film.mp4"}', ""]],
     [{ command: "check" }, ["check"], ["give the film's MP4 to check", ', for example {"command": "check", "film": "film/acme/film.mp4"}', ""]],
+    // An empty name is no film either: it was read as the folder the run
+    // started in, which the refusal then blamed.
+    [{ command: "render", film: "" }, ["render", ""], ["give the film.json to render", ', for example {"command": "render", "film": "film/acme/film.json"}', ""]],
+    [{ command: "frames", film: "" }, ["frames", ""], ["give the film's MP4", ', for example {"command": "frames", "film": "film/acme/film.mp4"}', ""]],
+    [{ command: "check", film: "" }, ["check", ""], ["give the film's MP4 to check", ', for example {"command": "check", "film": "film/acme/film.mp4"}', ""]],
     [{ command: "stills" }, ["stills"], ["give the site's address or a film.json", ', for example {"command": "stills", "source": "example.com", "for": "ph,og"}', ", e.g. launch-film stills example.com --for ph,og"]],
     [{ command: "plan" }, ["plan"], ["give the site's address", ', for example {"command": "plan", "url": "example.com"}', ", e.g. launch-film plan example.com"]],
     [{ url: "acme" }, ["acme"], ['"acme" is not a command or an address', '. Give the site\'s address, for example {"url": "example.com"}.', ". Run launch-film --help."]],

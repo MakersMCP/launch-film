@@ -1261,11 +1261,12 @@ test("a render refuses an --output it could not write the film to before any Chr
   for (const [name, said] of [
     [".launch-film-x.mp4", `--output ${out(".launch-film-x.mp4")}: a name that starts with .launch-film- is one of launch-film's own: give another`],
     // A folder by its name alone, which has no extension, is refused for
-    // that with the other values given, before any work; one whose name
-    // ends as a film's, once launch-film looks at it.
-    ["adir", `--output ${out("adir")} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`],
+    // that with the other values given, before any work and in words that
+    // fit a folder too; one whose name ends as a film's, once launch-film
+    // looks at it.
+    ["adir", `--output ${out("adir")} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4, as ${path.join("adir", "film.mp4")} where adir is a folder`],
     ["adir.mp4", `--output ${out("adir.mp4")} is a folder: give the film's file in it, such as ${path.join(out("adir.mp4"), "film.mp4")}`],
-    ["noext", `--output ${out("noext")} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`],
+    ["noext", `--output ${out("noext")} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4, as ${path.join("noext", "film.mp4")} where noext is a folder`],
     ["film.webm", `--output ${out("film.webm")}: ffmpeg cannot write the film as a .webm file (H.264 video and AAC sound): give a name that ends in .mp4, .mov or .mkv`],
     // A kind that is no one file of a film, refused by its name: ffmpeg
     // wrote .m3u8 as a playlist and segments beside it, which the run's

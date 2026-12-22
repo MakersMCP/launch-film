@@ -567,12 +567,16 @@ const ONE_FILE = new Set([...FILM_KINDS, ".webm", ".avi", ".ts", ".m2ts", ".mts"
 // alone, or null: one of launch-film's own, a name with no extension, or
 // one of a kind that is no one file of a film. The command line and the
 // parameters are refused so before any work (bin/launch-film.js, build),
-// a --params-once file left as it was with them.
+// a --params-once file left as it was with them. A folder's name has no
+// extension as a rule, and nothing is looked at here, so the words fit one.
 function outputNamed(out) {
   const named = `--output ${out}`;
   if (path.basename(out).startsWith(".launch-film-")) return `${named}: a name that starts with .launch-film- is one of launch-film's own: give another`;
   const kind = path.extname(out).toLowerCase();
-  if (!kind) return `${named} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4`;
+  if (!kind) {
+    const name = path.basename(out) || out;
+    return `${named} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4, as ${path.join(name, "film.mp4")} where ${name} is a folder`;
+  }
   if (!ONE_FILE.has(kind)) return `${named}: ${kind} is no kind of film file launch-film writes as one file, as a playlist with its segments or a picture is not: give a name that ends in .mp4, .mov or .mkv`;
   return null;
 }
