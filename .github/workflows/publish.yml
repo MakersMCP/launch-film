@@ -36,9 +36,10 @@ jobs:
       - name: Let Chrome start
         run: if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
 
-      # It takes half a minute, and apt-get has hung for 15 minutes.
+      # It takes half a minute, and took 15 in a run that ended well, as
+      # Ubuntu's servers can be slow.
       - name: Install ffmpeg
-        timeout-minutes: 10
+        timeout-minutes: 30
         run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
 
       - name: Test
