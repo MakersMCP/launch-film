@@ -317,14 +317,19 @@ test("a failure written to a stderr nobody reads ends the process once the pipe 
     const started = Date.now();
     const child = spawn(process.execPath, [CLI, "plan", "https://acme-notes.example", "--words", words, "--out", path.join(dir, `stuck-out-${name}`), ...more],
       { cwd: dir, env: { ...process.env, LAUNCH_FILM_CONFINE: "1" }, stdio: ["ignore", "ignore", "pipe"] });
-    // Never read: the pipe fills and stays full.
+    // Never read: the pipe fills and stays full. The signal comes once the
+    // failure is being written, which a "readable" listener tells, as it has
+    // Node take what it keeps for one and no more: sent 2 s after the start,
+    // it came before the failure on a machine at work, and the run stopped.
     child.stderr.pause();
-    if (signal) setTimeout(() => child.kill(signal), 2000).unref();
+    let sent = null;
+    if (signal) child.stderr.once("readable", () => setTimeout(() => (sent = child.kill(signal)), 500).unref());
     const ended = await Promise.race([new Promise((resolve) => child.on("exit", (code, sig) => resolve({ code, sig }))), new Promise((resolve) => setTimeout(() => resolve(null), 30000))]);
     const took = Date.now() - started;
     if (!ended) child.kill("SIGKILL");
     child.stderr.destroy();
     assert.ok(ended, `${name}: the process still ran after ${took} ms`);
+    assert.equal(sent, signal && true, `${name}: the signal was sent`);
     assert.ok(took < 20000, `${name}: it took ${took} ms`);
     assert.ok(took >= 9000, `${name}: it gave up after ${took} ms, before the reader had taken nothing for 10 s`);
     assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
