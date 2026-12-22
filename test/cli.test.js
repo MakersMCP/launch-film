@@ -1682,6 +1682,32 @@ test("doctor starts Chrome, and fails with what to do when Chrome cannot start i
   }
 });
 
+// A host with a label of broken punycode is read by no kit (address.js,
+// brokenPunycode), and the URL parsers of Node 22 and 24 differ on such
+// hosts: up to 0.4.0 build took xn---l8h.com on both and xn--a.com on 24, so
+// the call was good, a --params-once file was gone, and the run then said
+// "it is not an address launch-film can read". A text with no scheme and a
+// user's name in it is no web address either: mailto:a@acme.com was read as
+// the user mailto at acme.com, and the film made of that site.
+test("an address whose host is broken punycode, and one of mail, is refused with the call, on each Node alike, and a name in good punycode is taken", () => {
+  const { readObject, build } = require("../bin/launch-film");
+  const refused = { plan: "give the site's address, for example {\"command\": \"plan\", \"url\": \"example.com\"}", make: (url) => `"${url}" is not a command or an address. Give the site's address, for example {"url": "example.com"}.`, stills: (url) => `"${url}" is not an address or a film.json` };
+  const judge = (object) => build(readObject(object));
+  for (const url of ["https://xn---l8h.com/", "xn---l8h.com", "https://xn--a.com/", "http://XN--A.com", "https://a.xn--zz.com/x", "mailto:a@acme.com", "a@acme.com", "ann:secret@acme.com/x"]) {
+    assert.throws(() => judge({ command: "plan", url }), { message: refused.plan }, url);
+    assert.throws(() => judge({ url }), { message: refused.make(url) }, url);
+    assert.throws(() => judge({ command: "stills", source: url }), { message: refused.stills(url) }, url);
+  }
+  for (const url of ["https://xn--bcher-kva.example/", "xn--bcher-kva.example", "https://www.xn--80ak6aa92e.com/", "https://b\u00fccher.example/", "acme.com:8443", "https://ann@acme.com/"]) assert.equal(judge({ command: "plan", url }).rest[0], url, url);
+  // The command line says the same, and a --params-once file stays.
+  assert.equal(cli("plan", "https://xn---l8h.com/").stderr, "launch-film: give the site's address, e.g. launch-film plan example.com\n");
+  const file = path.join(tmp(), "params.json");
+  fs.writeFileSync(file, JSON.stringify({ command: "plan", url: "https://xn---l8h.com/" }));
+  const r = cli("--params-once", file);
+  assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${refused.plan}, and ${file} was left as it was\n`]);
+  assert.ok(fs.existsSync(file));
+});
+
 // localhost and [::1] are no address a run takes, as no host without a dot
 // is: the refusal says what to give in their place, a name under localhost
 // for a server that listens on ::1 alone, as one started on localhost can.

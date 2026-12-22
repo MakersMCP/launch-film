@@ -21,6 +21,7 @@ const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, remove
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, fromStart } = require("../src/confine");
+const { readUrl } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
@@ -786,16 +787,17 @@ const isLink = (file) => {
   }
 };
 
+// The web address a text gives, or null. One whose host has a label of broken
+// punycode is none, on every Node.js alike (src/address.js readUrl), and so is
+// a text with no scheme and a user's name in it: mailto:a@acme.com and
+// a@acme.com were read as a user at acme.com.
 function normaliseUrl(raw) {
-  let s = String(raw || "").trim();
+  const s = String(raw || "").trim();
   if (!s) return null;
-  if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
-  try {
-    const u = new URL(s);
-    return /^[a-z0-9.-]+$/i.test(u.hostname) && u.hostname.includes(".") ? u.href : null;
-  } catch {
-    return null;
-  }
+  const whole = /^https?:\/\//i.test(s);
+  const u = readUrl(whole ? s : `https://${s}`);
+  if (!u || (!whole && u.username)) return null;
+  return /^[a-z0-9.-]+$/i.test(u.hostname) && u.hostname.includes(".") ? u.href : null;
 }
 
 // What to give for an address at localhost or [::1], which a run refuses
