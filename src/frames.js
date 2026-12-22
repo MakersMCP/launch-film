@@ -11,7 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { opening, writePicture, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
+const { opening, writePicture, writePictures, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
 const draw = require("./draw");
 const { saidPath } = require("./confine");
 const { within, reason } = require("./out");
@@ -243,17 +243,40 @@ const shotsOf = (cuts, duration) => cuts.map((c, i) => ({ index: c.index, start:
 // A shot's settled moment: once its entrance has played.
 const settled = (shot) => shot.start + Math.min(shot.seconds * 0.55, 2.4);
 
+// The kinds of film with no list of where their key frames lie. ffmpeg's seek
+// in one goes by its clock alone, to a place between two key frames, and draws
+// from there on: up to 0.4.1 a still of an MPEG-TS, an MPEG-PS or a WTV could be
+// the picture of a later moment or a broken one, with nothing said, or there was
+// none, as in a film of ten seconds from x264, which has one key frame. So its
+// stills are taken in one read from its start, AT_ONCE of them at a time.
+const UNLISTED = new Set(["mpegts", "mpeg", "wtv"]);
+const AT_ONCE = 16;
+
 // Saves a frame at each moment, none past `last` (stillSpan): [{ at, name }]
 // in, [{ file, at, label }] out.
 async function grabFrames(film, moments, dir, { last, ext = "jpg" }) {
-  const stills = [];
-  for (const m of moments) {
+  const stills = moments.map((m) => {
     const at = Math.max(0, Math.min(last, m.at));
-    const file = path.join(dir, `${m.name}.${ext}`);
-    await writePicture(["-ss", at.toFixed(3), ...opening(film), "-frames:v", "1", "-q:v", "3"], file, "saving a still", { none: `${saidPath(film)} has no picture at ${at.toFixed(2)} s` });
-    stills.push({ file, at: +at.toFixed(2), label: m.label || "" });
+    return { file: path.join(dir, `${m.name}.${ext}`), at: +at.toFixed(2), label: m.label || "", seek: ["-ss", at.toFixed(3)], none: `${saidPath(film)} has no picture at ${at.toFixed(2)} s` };
+  });
+  const one = ["-frames:v", "1", "-q:v", "3"];
+  const read = (some) => writePictures(opening(film), some.map(({ file, seek, none }) => ({ file, none, args: [...seek, ...one] })), "saving a still");
+  const open = opening(film);
+  if (UNLISTED.has(open[open.indexOf("-f") + 1])) {
+    for (let i = 0; i < stills.length; i += AT_ONCE) await read(stills.slice(i, i + AT_ONCE));
+  } else {
+    for (const s of stills) {
+      try {
+        await writePicture([...s.seek, ...opening(film), ...one], s.file, "saving a still", { none: s.none });
+      } catch (err) {
+        // A film of another kind can have a list with one key frame in it, or
+        // none, as a RealMedia: read from its start it has the picture.
+        if (!err.none) throw err;
+        await read([s]);
+      }
+    }
   }
-  return stills;
+  return stills.map(({ file, at, label }) => ({ file, at, label }));
 }
 
 // A contact sheet: the stills four a row, each with its number, time and

@@ -147,15 +147,15 @@ const PICTURE_PATH_MOST = 1023;
 // alone written back as that file's whole path, and done(), once it has ended.
 // ffmpeg starts in
 // `cwd` where one is given, a folder its filters write their notes in by
-// name. The picture a command writes, after -update 1 (picture), and the
-// one image2 reads, after -f image2 and -i (pictureInput), are each
+// name. The pictures a command writes, each after -update 1 (picture), and
+// the one image2 reads, after -f image2 and -i (pictureInput), are each
 // named whole where their path takes at most PICTURE_PATH_MOST bytes, and
 // else by their name alone, ./<name>, ffmpeg started in their folder;
 // every other file a command names, a video, a sound or a picture read by
 // its kind, it names by a whole path, which the folder it starts in does
-// not change. A command writes one picture at most, and is then given no
-// folder to start in, and reads one at most through image2: the one
-// written sets the folder first, and one read through image2 from another
+// not change. The pictures a command writes are all of one folder, and it is
+// then given none to start in, and it reads one at most through image2: those
+// written set the folder first, and one read through image2 from another
 // folder, as a picture of the user's read in the work folder of a render,
 // is copied first into the folder ffmpeg starts in, under a name of the
 // run's own, .launch-film-read-<pid>-<n> and its extension, which image2
@@ -206,7 +206,6 @@ function forFfmpeg(args, cwd = null) {
     list[i] = `./${name}`;
   };
   // -update 1 <file> (picture), and -f image2 ... -i <file> (image2).
-  const update = list.lastIndexOf("-update");
   const image2 = list.findIndex((arg, i) => arg === "image2" && list[i - 1] === "-f");
   const read = image2 >= 0 ? list.indexOf("-i", image2) + 1 : 0;
   for (let i = list.indexOf("-i") + 1; i; i = list.indexOf("-i", i) + 1) {
@@ -220,7 +219,7 @@ function forFfmpeg(args, cwd = null) {
   };
   given();
   try {
-    if (update >= 0) shorten(update + 2);
+    for (let i = list.indexOf("-update"); i >= 0; i = list.indexOf("-update", i + 1)) shorten(i + 2);
     if (read) shorten(read);
   } catch (err) {
     done();
@@ -230,7 +229,7 @@ function forFfmpeg(args, cwd = null) {
   // reads, its last argument where that is a path.
   const names = new Map();
   list.forEach((name, i) => {
-    if ((list[i - 1] === "-i" || i === list.length - 1) && /[\\/]/.test(name)) names.set(name, name === args[i] ? name : path.resolve(args[i]));
+    if ((list[i - 1] === "-i" || list[i - 2] === "-update" || i === list.length - 1) && /[\\/]/.test(name)) names.set(name, name === args[i] ? name : path.resolve(args[i]));
   });
   return { args: list, cwd: at, asGiven: given, words: (text) => wordsOf(text, names), done };
 }
@@ -315,20 +314,28 @@ function whole(file) {
 // builds fail, and either was told of as a disk that is full or in ffmpeg's
 // own words. The file is cleared first, so that one left there is never
 // taken for the new one.
-async function writePicture(args, file, what, { none = null, ...opts } = {}) {
-  still(file);
-  try {
-    fs.rmSync(through(file), { force: true });
-  } catch (err) {
-    throw new Error(`${what}: ${reason(err)}`);
+const writePicture = (args, file, what, { none = null, ...opts } = {}) => writePictures(args, [{ file, none, args: [] }], what, opts);
+
+// The same of several pictures of one folder, { file, none, args }, made in one
+// read of what `args` opens, each with the options of its own (`args`) before
+// its file.
+async function writePictures(args, pictures, what, opts = {}) {
+  for (const { file } of pictures) {
+    still(file);
+    try {
+      fs.rmSync(through(file), { force: true });
+    } catch (err) {
+      throw new Error(`${what}: ${reason(err)}`);
+    }
   }
-  const r = await run([...args, ...picture(file)], opts);
+  const r = await run([...args, ...pictures.flatMap((one) => [...one.args, ...picture(one.file)])], opts);
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
-  const nothing = !fs.existsSync(file) && (r.code === 0 || r.own.some((line) => /Nothing was written into output file|Output file is empty/.test(line)));
-  if (nothing && none) throw new Error(`${what}: ${none}`);
-  if (r.code !== 0) throw new Error(`${what}: ${why(r, { out: file })}`);
+  const missing = pictures.find(({ file }) => !fs.existsSync(file));
+  const nothing = missing && (r.code === 0 || r.own.some((line) => /Nothing was written into output file|Output file is empty/.test(line)));
+  if (nothing && missing.none) throw Object.assign(new Error(`${what}: ${missing.none}`), { none: true });
+  if (r.code !== 0) throw new Error(`${what}: ${why(r, { out: pictures[0].file })}`);
   if (nothing) throw new Error(`${what}: ffmpeg wrote no picture`);
-  if (!whole(file)) throw new Error(`${what}: the picture was cut short, most often because the disk is full`);
+  if (!pictures.every(({ file }) => whole(file))) throw new Error(`${what}: the picture was cut short, most often because the disk is full`);
   return r;
 }
 
@@ -746,4 +753,4 @@ module.exports = {
   },
   ffmpegPath,
   ffprobePath,
-  available, opening, pictureInput, picture, whole, writePicture, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+  available, opening, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };

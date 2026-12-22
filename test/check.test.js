@@ -6,15 +6,15 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { available, mustRun, probe, readPixels } = require("../src/ffmpeg");
+const { available, FFMPEG, mustRun, probe, readPixels } = require("../src/ffmpeg");
 const { checkFilm, parseExpect, parseSeconds, parseAllow, judgeStretches } = require("../src/check");
 const { readCues } = require("../src/cues");
-const { detectCuts, givenCuts, readTimeline, saveFrames } = require("../src/frames");
+const { detectCuts, givenCuts, readTimeline, saveFrames, grabFrames } = require("../src/frames");
 const draw = require("../src/draw");
 const { cut } = require("../src/params");
 
 const skip = !available() ? "ffmpeg not found" : false;
-const { tmp, preload, sh } = require("./tmp");
+const { tmp, longFolder, preload, sh } = require("./tmp");
 const status = (r, name) => (r.checks.find((c) => c.name === name) || {}).status;
 const root = path.join(__dirname, "..");
 
@@ -781,6 +781,32 @@ test("frames and check of a film whose sound runs on past its picture take their
   for (const command of ["frames", "check"]) {
     const r = cli([command, file, "--out", path.join(dir, `${command}-cut`)]);
     assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+  }
+});
+
+// ffmpeg's seek in an MPEG-TS, an MPEG-PS or a WTV goes by its clock alone: up to
+// 0.4.1 a still of one showed a later moment or a broken picture, and a film with
+// one key frame had none. The brightness of these films tells their moment, and
+// the folder's path is one ffmpeg is given pictures in by their names alone.
+test("the stills of a film with no list of its key frames show the moments they name, more of them than one read takes, and a film with a single key frame has them all", { skip }, async (t) => {
+  const dir = tmp();
+  const deep = longFolder(tmp(), 1100);
+  const moments = Array.from({ length: 20 }, (_, i) => ({ at: 0.2 + i * 0.6, name: `s${i + 1}` }));
+  for (const [name, kind, gop] of [["one.ts", "mpeg2video", 600], ["many.ts", "mpeg2video", 25], ["many.mpg", "mpeg2video", 25], ["many.wtv", "mpeg2video", 25], ["one.rm", "rv20", 600], ["one.mp4", "mpeg4", 600]]) {
+    const film = path.join(dir, name);
+    const made = spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=black:s=176x144:r=25:d=12", "-vf", "geq=lum='16+18*T':cb=128:cr=128", "-c:v", kind, "-g", String(gop), "-q:v", "2", film], { encoding: "utf8" });
+    if (made.status !== 0) {
+      t.diagnostic(`this ffmpeg makes no ${name}: ${made.stderr.trim().split("\n").pop()}`);
+      continue;
+    }
+    const some = /^one\.ts|\.mpg$/.test(name) ? moments : moments.filter((_, i) => i % 5 === 2);
+    const stills = await grabFrames(film, some, deep, { last: 11.96 });
+    assert.deepEqual(stills.map(({ file, at }) => [path.dirname(file), path.basename(file), at]), some.map((m) => [deep, `${m.name}.jpg`, +m.at.toFixed(2)]), name);
+    for (const { file, at } of stills) {
+      // Full range: 18 of the 219 steps of a video's brightness are a second.
+      const seen = readPixels(file).data[0] / ((18 * 255) / 219);
+      assert.ok(Math.abs(seen - at) < 0.2, `${name}: the still of ${at} s is of ${seen.toFixed(2)} s`);
+    }
   }
 });
 
