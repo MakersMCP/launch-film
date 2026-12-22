@@ -137,6 +137,7 @@ the public internet, <address>, and with one ...": have the machine answer
 that name with the address meant alone, as a line in its hosts file does.
 MAKERSMCP_REFUSE_ADDRESSES, a comma list of IP addresses and ranges such
 as 10.0.0.0/8, names more addresses to refuse, the address given included.
+An address given with a user name or a password in it is refused.
 Everything renders on this machine with Chrome and ffmpeg. No account or key.
 `;
 
@@ -410,7 +411,7 @@ function notTaken(given, command) {
 function oneTooMany(takes, rest) {
   const extra = rest[ARGUMENTS[takes] === "no arguments" ? 0 : 1];
   if (extra === undefined || (takes === "<url>" && !normaliseUrl(rest[0]))) return null;
-  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(extra)}" would not be read.`;
+  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(/address/.test(ARGUMENTS[takes]) ? unsigned(extra) : extra)}" would not be read.`;
 }
 
 // An example run as the run itself came: a command line after flags, the
@@ -480,7 +481,7 @@ function build(r, start = null) {
   // for a file is refused as that, whatever its parts take, as a signed one
   // has a part longer than any name.
   const readable = (value, what, give) => {
-    if (/^https?:\/\//i.test(value)) throw new ArgumentError(`${what} ${cut(value)} is a web address, and launch-film reads a file there: save it to a file and give the file's path`);
+    if (WEB.test(value)) throw new ArgumentError(`${what} ${cut(unsigned(value))} is a web address, and launch-film reads a file there: save it to a file and give the file's path`);
     named(value, what);
     if (knows(value) && bytes(at(value)) > PATH_MOST) throw new ArgumentError(`${what} ${cut(value)} is ${bytes(at(value))} bytes as a whole path, longer than the ${PATH_MOST} a path may have: give ${give} whose whole path takes at most ${PATH_MOST} bytes`);
   };
@@ -616,8 +617,11 @@ function build(r, start = null) {
 // asks for one, stills for one or a film.json, and the film in one go, whose
 // command line holds the address where a command's name stands, says it is
 // neither. An address at localhost or [::1] is told what to give instead.
-function noAddress(command, given, from) {
-  const hint = loopbackHint(given);
+// What a refusal says back of one leaves out the part before an @ (unsigned).
+function noAddress(command, text, from) {
+  if (signed(text)) return "launch-film opens no address with a user name or a password in it: give it without them";
+  const hint = loopbackHint(text);
+  const given = unsigned(text);
   if (command === "plan") return `give the site's address, ${example(from, "launch-film plan example.com", '{"command": "plan", "url": "example.com"}')}${hint}`;
   if (command === "stills") return `"${cut(given)}" is not an address or a film.json${hint}`;
   if (hint) return `"${cut(given)}" is not a command or an address${hint}`;
@@ -802,16 +806,28 @@ const isLink = (file) => {
   }
 };
 
+const WEB = /^https?:\/\//i;
+// Whether a text is a web address with a user name or a password in it.
+function signed(raw) {
+  const u = WEB.test(String(raw).trim()) ? readUrl(String(raw).trim()) : null;
+  return Boolean(u && (u.username || u.password));
+}
+// A text given for an address as a refusal says it back: up to its last @ it can
+// hold a user name and a password, which a log of the run would keep, so of that
+// part its scheme alone is said.
+const unsigned = (text) => String(text).replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)?[^]*@/i, "$1...@");
+
 // The web address a text gives, or null. One whose host has a label of broken
 // punycode is none, on every Node.js alike (src/address.js readUrl), and so is
-// a text with no scheme and a user's name in it: mailto:a@acme.com and
-// a@acme.com were read as a user at acme.com.
+// one with a user name or a password in it: launch-film's own requests go to
+// none (src/web.js, get), so a plan read the page by Chrome alone and gave the
+// address, password and all, in its note of why. mailto:a@acme.com and
+// a@acme.com read as a user at acme.com.
 function normaliseUrl(raw) {
   const s = String(raw || "").trim();
   if (!s) return null;
-  const whole = /^https?:\/\//i.test(s);
-  const u = readUrl(whole ? s : `https://${s}`);
-  if (!u || (!whole && u.username)) return null;
+  const u = readUrl(WEB.test(s) ? s : `https://${s}`);
+  if (!u || u.username || u.password) return null;
   return /^[a-z0-9.-]+$/i.test(u.hostname) && u.hostname.includes(".") ? u.href : null;
 }
 
@@ -823,7 +839,7 @@ function loopbackHint(raw) {
   const s = String(raw || "").trim();
   let u;
   try {
-    u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+    u = new URL(WEB.test(s) ? s : `http://${s}`);
   } catch {
     return "";
   }

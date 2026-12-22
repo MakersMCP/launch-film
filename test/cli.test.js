@@ -1899,10 +1899,12 @@ test("an address whose host is broken punycode, and one of mail, is refused with
   const judge = (object) => build(readObject(object));
   for (const url of ["https://xn---l8h.com/", "xn---l8h.com", "https://xn--a.com/", "http://XN--A.com", "https://a.xn--zz.com/x", "mailto:a@acme.com", "a@acme.com", "ann:secret@acme.com/x"]) {
     assert.throws(() => judge({ command: "plan", url }), { message: refused.plan }, url);
-    assert.throws(() => judge({ url }), { message: refused.make(url) }, url);
-    assert.throws(() => judge({ command: "stills", source: url }), { message: refused.stills(url) }, url);
+    // What stands before an @ is said back by no refusal (params.test.js).
+    const said = url.replace(/^.*@/, "...@");
+    assert.throws(() => judge({ url }), { message: refused.make(said) }, url);
+    assert.throws(() => judge({ command: "stills", source: url }), { message: refused.stills(said) }, url);
   }
-  for (const url of ["https://xn--bcher-kva.example/", "xn--bcher-kva.example", "https://www.xn--80ak6aa92e.com/", "https://b\u00fccher.example/", "acme.com:8443", "https://ann@acme.com/"]) assert.equal(judge({ command: "plan", url }).rest[0], url, url);
+  for (const url of ["https://xn--bcher-kva.example/", "xn--bcher-kva.example", "https://www.xn--80ak6aa92e.com/", "https://b\u00fccher.example/", "acme.com:8443"]) assert.equal(judge({ command: "plan", url }).rest[0], url, url);
   // The command line says the same, and a --params-once file stays.
   assert.equal(cli("plan", "https://xn---l8h.com/").stderr, "launch-film: give the site's address, e.g. launch-film plan example.com\n");
   const file = path.join(tmp(), "params.json");
