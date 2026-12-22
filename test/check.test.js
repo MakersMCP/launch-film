@@ -220,6 +220,21 @@ test("a cues file or a file of cuts larger than its bound is refused by the boun
   assert.deepEqual(pipeAndDevice("frames", "readTimeline", timeline, path.join(dir, "film.mp4")).map((said) => said.gave), [null, null]);
 });
 
+// A path the system opens no file by, as one with a name too long for the
+// disk, was told as one that is not there is. A long list of seconds with a
+// slip in it is such a path too, so the words fit both.
+test("a cuts text that is no list of seconds is told as too long for a file's path where it is that, and as neither a list nor a file elsewhere", { skip: process.platform === "win32" && "Windows gives such a path another code" }, () => {
+  const { cut } = require("../src/params");
+  const dir = fs.realpathSync.native(tmp());
+  const name = path.join(dir, `${"c".repeat(300)}.json`);
+  const whole = path.join(dir, ...Array(30).fill("c".repeat(200)), "cuts.json");
+  const slip = `${Array.from({ length: 80 }, (none, i) => (i * 1.5).toFixed(1)).join(",")},12O.5`;
+  for (const long of [name, whole, slip]) {
+    assert.throws(() => givenCuts(long), { message: `--cuts "${cut(long)}" is not a list of seconds, and as a file's path it is longer than the system takes: give seconds such as 3.2,7.5, or a file with a shorter path` });
+  }
+  for (const other of [path.join(dir, "no.json"), "3.2,7,5s"]) assert.throws(() => givenCuts(other), { message: `--cuts "${other}" is not a list of seconds or a file` });
+});
+
 // --cuts is read as a file only where a regular file has its name, links
 // followed, as 0.3.4 read it and makersmcp's kit file for check_video says
 // (readsFirst "file"), and as seconds otherwise: 0.3.5 read anything of that

@@ -181,7 +181,15 @@ function givenCuts(given) {
     return seconds;
   }
   const seconds = text.split(",").map((s) => s.trim()).filter(Boolean).map(Number);
-  if (!seconds.length || seconds.some((s) => !Number.isFinite(s) || s < 0)) throw new Error(`--cuts "${cut(text)}" is not a list of seconds or a file`);
+  if (!seconds.length || seconds.some((s) => !Number.isFinite(s) || s < 0)) {
+    let code = null;
+    try {
+      fs.statSync(text);
+    } catch (err) {
+      code = err.code;
+    }
+    throw new Error(`--cuts "${cut(text)}" is not a list of seconds${code === "ENAMETOOLONG" ? ", and as a file's path it is longer than the system takes: give seconds such as 3.2,7.5, or a file with a shorter path" : " or a file"}`);
+  }
   return seconds;
 }
 
