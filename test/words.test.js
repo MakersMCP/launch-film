@@ -312,6 +312,47 @@ for (let i = 0; i < 10; i++) window.open(${JSON.stringify(long)} + i);
   }
 });
 
+// Why Chrome could not read a page can hold what the page made up: the
+// address it says it is at, read in its own world, and the words of an error
+// it threw. A plan wrote both as they came, so a page could move the cursor,
+// name the terminal's window and add lines that read as launch-film's own.
+test("what a page made up of its address or an error it threw is told by a plan on one line, its controls escaped and a long error cut", { skip: (!findChrome() && "Chrome not found") || noChromeHere, timeout: 120_000 }, async () => {
+  const pages = {
+    "/address": String.raw`Object.defineProperty(document, "URL", { get: () => "x:\x1b]0;T11\x07\x1b[2J\u202e\nlaunch-film: FORGED LINE" });`,
+    "/error": String.raw`Element.prototype.closest = () => { throw new Error("\x1b[31mT11\x07 forged\r\u202e" + "x".repeat(5000)); };`,
+  };
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html><html lang="en"><title>Acme Notes</title><p>Write once and find it anywhere.</p><script>${pages[req.url] || ""}</script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const said = {};
+    for (const at of Object.keys(pages)) {
+      const address = `http://127.0.0.1:${server.address().port}${at}`;
+      const kit = path.join(tmp(), "kit");
+      fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
+      const brandFile = path.join(kit, "brand.json");
+      fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: address }));
+      const plan = await new Promise((resolve) => {
+        const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", address, "--brand", kit, "--out", tmp()], { stdio: ["ignore", "pipe", "pipe"] });
+        let text = "";
+        child.stderr.on("data", (d) => (text += d));
+        child.on("close", (code) => resolve({ code, text }));
+      });
+      assert.equal(plan.code, 0, plan.text);
+      assert.doesNotMatch(plan.text, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202e]/, JSON.stringify(plan.text));
+      said[at] = plan.text.split("\n").filter((line) => /forged/i.test(line));
+    }
+    assert.deepEqual(said["/address"], [String.raw`Chrome could not read the page (it went on to x:\u001b]0;T11\u0007\u001b[2J\u202e\nlaunch-film: FORGED LINE, which is not a web page).`]);
+    // The first 200 characters of the page's own words, and no more.
+    const error = String.raw`Error: \u001b[31mT11\u0007 forged\r\u202e`;
+    assert.deepEqual(said["/error"], [`Chrome could not read the page (the page failed: ${error}${"x".repeat(200 - "Error: \x1b[31mT11\x07 forged\r\u202e".length)}...).`]);
+  } finally {
+    server.close();
+  }
+});
+
 // A Chrome with network access fetches a component in its first seconds,
 // into folders it makes in its TMPDIR, and the one that reads this page for
 // a plan was often asked to close before that was done. Under a TMPDIR of

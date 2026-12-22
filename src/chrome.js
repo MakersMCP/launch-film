@@ -1096,6 +1096,8 @@ const CLOCK = String.raw`(() => {
 
 // Runs `expression` in the page. Chrome ends a script that runs on past
 // `timeout` with no word but "Internal error", which is said here as that.
+// An error the page's own script throws is as long as the page likes, so no
+// more than the first 200 characters of its first line are told.
 async function evaluate(page, expression, timeout = 20_000) {
   const started = Date.now();
   const r = await page.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, timeout }).catch((err) => {
@@ -1103,7 +1105,8 @@ async function evaluate(page, expression, timeout = 20_000) {
   });
   if (r.exceptionDetails) {
     const d = r.exceptionDetails;
-    throw new Error(`the page failed: ${((d.exception && d.exception.description) || d.text || "error").split("\n")[0]}`);
+    const words = ((d.exception && d.exception.description) || d.text || "error").split("\n", 1)[0];
+    throw new Error(`the page failed: ${words.length > 200 ? `${words.slice(0, 200)}...` : words}`);
   }
   return r.result ? r.result.value : undefined;
 }

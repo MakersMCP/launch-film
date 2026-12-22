@@ -837,7 +837,7 @@ async function readWords(url, { log = () => {}, guard = null, notes = null } = {
       if (seen && (!words || seen.headings.length > words.headings.length)) words = { ...(words || {}), ...seen, jsonld: (words && words.jsonld) || [] };
     } catch (err) {
       if (err.unread) why = err.message;
-      log(`Chrome could not read the page (${err.message.replace(/\.$/, "")}).\n`);
+      log(`Chrome could not read the page (${err.message.replace(/(?<!\.)\.$/, "")}).\n`);
     }
   }
   if (!words) throw new Error(`the page ${url} could not be read (${why}): check the address and the network, or give a words.json with --words`);

@@ -713,8 +713,9 @@ const fated = (text) => (ran.taken ? removedWords(String(text), ran.form) : Stri
 // easybrandkit 0.5.0's line naming its folder carried a U+202E as it was.
 const passedOn = (text) => shown(text).replace(/\r\n/g, "\n").split("\n").map(oneLine).join("\n");
 // A line of launch-film's own that names what came from outside, as a store
-// listing's site or easybrandkit's last words (store.js): on one line, its
-// controls written as their escapes.
+// listing's site, easybrandkit's last words (store.js) or why Chrome could
+// not read a page, which the page has a say in (words.js): on one line, its
+// controls written as their escapes. Every part of a run logs through it.
 const sayLine = (text) => say(`${oneLine(shown(String(text).replace(/\n$/, "")))}\n`);
 // A message as the line that says it: after "launch-film: ", unless it names
 // launch-film itself first, as "launch-film needs ffmpeg, and ..." does.
@@ -950,7 +951,7 @@ async function makePlan(url, flags, run, inputs) {
       throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(brand.url, 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
     }
     say(`Reading the words on the page...\n`);
-    words = await readWords(brand.url || url, { log: say, guard: require("../src/web").run(), notes: unreached });
+    words = await readWords(brand.url || url, { log: sayLine, guard: require("../src/web").run(), notes: unreached });
   }
   // words.json holds no more than a plan given it with --words reads, and
   // the film is planned from what it holds (words.js, wordsText).
@@ -989,7 +990,7 @@ async function render(filmFile, flags) {
     output: flags.output || null,
     jobs: Math.max(1, Math.min(4, Number(flags.jobs) || 2)),
     keep: Boolean(flags.keep),
-    log: say,
+    log: sayLine,
   });
   for (const note of result.notes) say(`note: ${oneLine(shown(note))}\n`);
   say(`Rendered ${result.seconds.toFixed(1)} s in ${((Date.now() - started) / 1000).toFixed(0)} s: ${oneLine(shown(result.output))}\n`);
@@ -1188,7 +1189,7 @@ async function main() {
       const filmFile = path.resolve(rest[0]);
       if (!fs.existsSync(filmFile)) return fail(`${cut(rest[0])} is not a file`);
       ready();
-      r = await makeStills(filmFile, { targets: flags.for, log: say });
+      r = await makeStills(filmFile, { targets: flags.for, log: sayLine });
     } else {
       // An address, as build found it: one that is none was refused there.
       const url = normaliseUrl(rest[0]);
@@ -1204,7 +1205,7 @@ async function main() {
         // its earlier ones are looked at once the plan is made.
         const held = heldBackIn(path.join(run.dir, "stills"), stillsMade(flags.for, film.clips));
         if (held) throw new Error(held);
-        return makeStills(filmFile, { targets: flags.for, log: say });
+        return makeStills(filmFile, { targets: flags.for, log: sayLine });
       });
     }
     for (const note of r.notes) say(`note: ${oneLine(shown(note))}\n`);
