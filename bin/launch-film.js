@@ -708,7 +708,10 @@ function startedIn() {
   try {
     return process.cwd();
   } catch (err) {
-    throw new Error(`the folder launch-film runs in cannot be named (${err.code || err.message}), and a relative path is read from it: run it from another folder, or give whole paths`);
+    const why = err.code === "ENOENT" ? "The folder launch-film was started in is not there any more: run it from one that is there"
+      : ["ENOBUFS", "ERANGE", "ENAMETOOLONG"].includes(err.code) ? "The folder launch-film was started in has a path longer than the system takes: run it from a folder nearer the root"
+        : `The system does not give the path of the folder launch-film was started in (${err.code || err.message}): run it from another folder`;
+    throw new Error(`${why}, or give whole paths`);
   }
 }
 

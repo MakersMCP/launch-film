@@ -347,7 +347,7 @@ const gone = (...argv) => goneWith({}, ...argv);
 test("a relative path given from a folder that is gone is refused in launch-film's words, a --params-once file left as it was, and whole paths need no folder", { skip: linux || noFfmpeg }, () => {
   const jobs = fs.realpathSync.native(tmp());
   const job = path.join(jobs, "job.json");
-  const said = "launch-film: the folder launch-film runs in cannot be named (ENOENT), and a relative path is read from it: run it from another folder, or give whole paths";
+  const said = "launch-film: The folder launch-film was started in is not there any more: run it from one that is there, or give whole paths";
   const flags = gone("check", "film.mp4", "--out", "/no-folder/o");
   assert.deepEqual([flags.status, flags.stderr], [1, `${said}\n`]);
   fs.writeFileSync(job, JSON.stringify({ command: "check", film: "/no.mp4", out: "o" }));
@@ -359,6 +359,12 @@ test("a relative path given from a folder that is gone is refused in launch-film
   assert.deepEqual([plan.status, plan.stderr], [1, `${said}\n`]);
   for (const argv of [["check", "/no.mp4"], ["check", "/no.mp4", "--out", "/no-folder/o"]]) assert.equal(gone(...argv).stderr, "launch-film: /no.mp4 is not a file\n");
   assert.equal(gone("--version").status, 0);
+  // Any other reason the system gives, as macOS does where a terminal may
+  // not read the folder, by its code.
+  const stub = path.join(jobs, "no-start.js");
+  fs.writeFileSync(stub, 'process.cwd = () => { throw Object.assign(new Error("EPERM: operation not permitted, uv_cwd"), { code: "EPERM" }); };');
+  const r = spawnSync(process.execPath, ["--require", stub, CLI, "check", "film.mp4"], { encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual([r.status, r.stderr], [1, "launch-film: The system does not give the path of the folder launch-film was started in (EPERM): run it from another folder, or give whole paths\n"]);
 });
 
 // A folder deeper than any path can name is there all the same, and what
@@ -387,7 +393,7 @@ test("a relative path given from a folder whose own path is longer than the syst
     return JSON.parse(r.stdout);
   };
   const check = deep("check", "film.mp4");
-  assert.deepEqual([check.status, check.stderr], [1, "launch-film: the folder launch-film runs in cannot be named (ERANGE), and a relative path is read from it: run it from another folder, or give whole paths\n"]);
+  assert.deepEqual([check.status, check.stderr], [1, "launch-film: The folder launch-film was started in has a path longer than the system takes: run it from a folder nearer the root, or give whole paths\n"]);
   assert.equal(deep("check", "/no.mp4").stderr, "launch-film: /no.mp4 is not a file\n");
   assert.deepEqual(fs.readdirSync(base), []);
 });
