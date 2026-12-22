@@ -1079,8 +1079,9 @@ console.log("Read " + out + "/BRAND.md for the details.");`);
 
 // Where easybrandkit cannot read an App Store listing, launch-film makes the
 // kit itself in the folder easybrandkit had: what is left of easybrandkit's
-// would be part of it. Node 24's removal can leave a folder and say nothing,
-// as the one of a file loaded first does here.
+// would be part of it. A file loaded first leaves one there at each of the six
+// tries a removal gets (out.js remove) and says nothing, as where something
+// still writes in that folder, and then lets the run take its own files away.
 test("a plan of an App Store listing whose easybrandkit fails, and leaves files that cannot be removed, says so and makes no kit among them", { skip: noChromeHere }, () => {
   const dir = path.join(tmp(), "film");
   const kit = path.join(tmp(), "easybrandkit.js");
@@ -1092,7 +1093,8 @@ process.exit(1);`);
   const silent = path.join(tmp(), "silent.js");
   fs.writeFileSync(silent, `const fs = require("fs");
 const real = fs.rmSync;
-fs.rmSync = (at, options) => (require("path").basename(String(at)) === "brand" ? undefined : real(at, options));`);
+let tries = 0;
+fs.rmSync = (at, options) => (require("path").basename(String(at)) === "logo-01.png" && ++tries <= 6 ? undefined : real(at, options));`);
   const r = cliWith({ NODE_OPTIONS: preload(silent) }, "plan", "https://apps.apple.com/us/app/acme-notes/id1234567", "--out", dir, "--easybrandkit", kit);
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /reading it from the App Store instead\.\n/);
