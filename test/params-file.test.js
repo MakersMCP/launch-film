@@ -78,20 +78,61 @@ const HOW = 'give the parameters as one JSON object, like {"command": "plan", "u
 const REFUSAL_PASSES = 12;
 const HANG_MS = 60000;
 
+// What `measure` gives, { ms, pass }, held to that bound. What else the host
+// does only ever adds to a time, and can fall on the work and not on the
+// pass after it: in a container on a host at a load of 40, one such refusal
+// took 15.2 passes, and two of nine of easybrandkit's 15.7 and 21.7. So one
+// past the bound is measured again, five times at most, and the least time
+// of the work is held to the least of the passes. With each measure both
+// come nearer to what they are on a quiet machine, where a refusal takes
+// about 3 passes and a parse 26 or more. As easybrandkit's test has it.
+const MEASURES = 5;
+function heldToPasses(name, measure) {
+  const taken = [];
+  for (let [ms, pass] = [Infinity, Infinity]; ; ) {
+    const now = measure();
+    ms = Math.min(ms, now.ms);
+    pass = Math.min(pass, now.pass);
+    taken.push(`${Math.round(now.ms)} ms, ${(now.ms / now.pass).toFixed(1)} plain passes of ${Math.round(now.pass)} ms`);
+    if (ms < Math.min(HANG_MS, REFUSAL_PASSES * pass)) return;
+    assert.ok(taken.length < MEASURES, `${name}: ${taken.join("; ")}`);
+  }
+}
+
 // launch-film given `length` characters of parameters it refuses with exit
 // code 1, in a process of its own with a heap of 256 MB, held to
 // REFUSAL_PASSES and to 512 MB of memory in all. Gives the run back.
 function refusedInTime(name, length, argv, options = {}) {
   const log = path.join(dir, "used.json");
-  fs.rmSync(log, { force: true });
-  const r = kit(argv, { ...options, node: ["--max-old-space-size=256", "--require", path.join(__dirname, "fixtures", "used.js")], env: { ...process.env, USED_LOG: log, USED_LENGTH: String(length) } });
-  assert.equal(r.signal, null, `${name}\n${r.stderr.slice(0, 600)}`);
-  assert.equal(r.status, 1, `${name}\n${r.stderr.slice(0, 600)}`);
-  const { ms, rss, pass } = JSON.parse(fs.readFileSync(log, "utf8"));
-  assert.ok(ms < Math.min(HANG_MS, REFUSAL_PASSES * pass), `${name}: ${Math.round(ms)} ms, ${(ms / pass).toFixed(1)} plain passes of ${Math.round(pass)} ms`);
-  assert.ok(rss < 512 * 1048576, `${name}: ${rss} bytes`);
+  let r;
+  heldToPasses(name, () => {
+    fs.rmSync(log, { force: true });
+    r = kit(argv, { ...options, node: ["--max-old-space-size=256", "--require", path.join(__dirname, "fixtures", "used.js")], env: { ...process.env, USED_LOG: log, USED_LENGTH: String(length) } });
+    assert.equal(r.signal, null, `${name}\n${r.stderr.slice(0, 600)}`);
+    assert.equal(r.status, 1, `${name}\n${r.stderr.slice(0, 600)}`);
+    const { ms, rss, pass } = JSON.parse(fs.readFileSync(log, "utf8"));
+    assert.ok(rss < 512 * 1048576, `${name}: ${rss} bytes`);
+    return { ms, pass };
+  });
   return r;
 }
+
+test("a time past the bound of plain passes is measured again, and the least time of the work held to the least of the passes, so one that another's work on the host lengthened passes and one that takes as long each time fails", () => {
+  const run = (...taken) => {
+    let at = 0;
+    heldToPasses("the work", () => taken[at++]);
+    return at;
+  };
+  const quiet = { ms: 500, pass: 170 };
+  assert.equal(run(quiet), 1);
+  // The one the container gave, then one with the work let alone.
+  assert.equal(run({ ms: 2516, pass: 166 }, quiet), 2);
+  assert.equal(run({ ms: 4524, pass: 209 }, { ms: 5000, pass: 170 }, { ms: 900, pass: 400 }), 3);
+  // JSON.parse's 26 passes, its host busy or not: the pass that was
+  // lengthened helps it at the first measure alone.
+  const parse = { ms: 4420, pass: 170 };
+  assert.throws(() => run(parse, parse, { ms: 4420, pass: 400 }, { ms: 9000, pass: 420 }, parse), /^AssertionError.*: the work: 4420 ms, 26\.0 plain passes of 170 ms; 4420 ms, 26\.0 plain passes of 170 ms; 4420 ms, 11\.1 plain passes of 400 ms; 9000 ms, 21\.4 plain passes of 420 ms; 4420 ms, 26\.0 plain passes of 170 ms$/);
+});
 
 // Parameters launch-film takes and acts on at once, with no work: the looks.
 const LOOKS = { command: "looks" };
@@ -449,11 +490,11 @@ test("anything but an object at the top of the parameters is refused at once, an
   // machine, and the pass is held to the same number of plain passes as a
   // refusal, of which it takes about one.
   const quotes = `{"command": "check", "film": "${'\\"'.repeat(30e6)}"}`;
-  const before = ownMs();
-  assert.equal(outOfBounds(quotes), null);
-  const spent = ownMs() - before;
-  const pass = plainPass(quotes.length);
-  assert.ok(spent < REFUSAL_PASSES * pass, `the pass over the quotes: ${Math.round(spent)} ms, ${(spent / pass).toFixed(1)} plain passes`);
+  heldToPasses("the pass over the quotes", () => {
+    const before = ownMs();
+    assert.equal(outOfBounds(quotes), null);
+    return { ms: ownMs() - before, pass: plainPass(quotes.length) };
+  });
   const { indexOf } = String.prototype;
   let calls = 0;
   String.prototype.indexOf = function (...args) {
