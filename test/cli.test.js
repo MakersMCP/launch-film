@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { tmp, shortTmp, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, shortTmp, farLink, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { available, FFMPEG } = require("../src/ffmpeg");
 const { cut } = require("../src/params");
 
@@ -648,6 +648,82 @@ test("a plan refuses a kit with a link that leads out of it, given with --brand 
     }
   }
   assert.deepEqual(snap(outside), theirs);
+});
+
+// The system follows a link name by name, and a .. after a link in it climbs
+// from where that one leads. Node's own realpathSync takes the .. out of the
+// link's text instead: a link through another one and up again was judged by
+// what has its name in the kit or in the film's folder, while what it leads
+// to, outside, was copied and drawn. One whose text so read names itself had
+// it look for good.
+test("a link that goes through another link and up again is judged by where the system follows it, in a kit, as the folder's own brand/ and in a film.json", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
+  const home = tmp();
+  // A folder and a file of each name, the user's own in `home`, and in a kit
+  // or a film's folder what the links' text alone names there.
+  const put = (dir, text) => ["private", "real"].forEach((name) => {
+    fs.mkdirSync(path.join(dir, name), { recursive: true });
+    fs.writeFileSync(path.join(dir, name, "plan.md"), text);
+  });
+  put(home, "the user's own");
+  fs.mkdirSync(path.join(home, "Documents"));
+  for (const name of ["shot.png", "loop.png"]) fs.copyFileSync(path.join(fixture, "screenshot-1.png"), path.join(home, name));
+  // The links of a kit, each through a link out of it with a name a copy
+  // passes over, or through one to the kit itself, which stays in it.
+  const kits = [["notes.md", ".launch-film-x", "private/plan.md", "file"], ["pages", ".launch-film-x", "real", "folder"], ["more", "self", "real", "folder"], ["loop.png", ".launch-film-x", "loop.png", "file"]].map(([name, by, to, what], i) => {
+    const kit = path.join(home, `kit-${i}`);
+    fs.cpSync(fixture, kit, { recursive: true });
+    put(kit, "the kit's own");
+    fs.symlinkSync(by === "self" ? "." : path.join(home, "Documents"), path.join(kit, by));
+    fs.symlinkSync(`${by}/../${to}`, path.join(kit, name));
+    return [kit, name, what];
+  });
+  const theirs = snap(home, { links: true });
+  const words = ["--words", path.join(fixture, "words.json")];
+  for (const confine of ["", "1"]) {
+    const plan = (...args) => cliWith({ LAUNCH_FILM_CONFINE: confine }, "plan", "https://acme-notes.example", ...args, ...words);
+    for (const [kit, name, what] of kits) {
+      const film = filmFolder();
+      const before = snap(film);
+      const r = plan("--out", film, "--brand", kit);
+      assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${path.join(kit, name)} leads out of the kit's folder through a link: put the ${what} itself there\nlaunch-film: ${film} is as it was.\n`]);
+      assert.deepEqual(snap(film), before);
+    }
+    // The folder's own brand/ is such a link, and one the system follows and
+    // cannot say the end of, which a tar archive can bring (farLink).
+    for (const far of process.platform === "linux" ? [false, true] : [false]) {
+      const base = tmp();
+      const film = path.join(base, "film");
+      put(film, "the film's own");
+      fs.symlinkSync(path.join(home, "Documents"), path.join(film, "L"));
+      const apart = far ? farLink(base, "way", path.join(home, "real")) : () => {};
+      try {
+        fs.symlinkSync(far ? path.join(base, "way") : "L/../real", path.join(film, "brand"));
+        const before = snap(film, { links: true });
+        const r = plan("--out", film, "--easybrandkit", failingEasybrandkit(tmp()));
+        assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${path.join(film, "brand")} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand\n`]);
+        assert.deepEqual(snap(film, { links: true }), before);
+      } finally {
+        apart();
+      }
+    }
+  }
+  // The pictures a film.json names, where it may name only files in its
+  // folder.
+  const film = filmFolder();
+  fs.symlinkSync(path.join(home, "Documents"), path.join(film, "L"));
+  fs.copyFileSync(path.join(fixture, "screenshot-1.png"), path.join(film, "shot.png"));
+  fs.symlinkSync("L/../shot.png", path.join(film, "drawn.png"));
+  fs.symlinkSync("L/../loop.png", path.join(film, "loop.png"));
+  const chrome = noteChrome();
+  for (const image of ["drawn.png", "loop.png"]) {
+    fs.writeFileSync(path.join(film, "film.json"), JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: [{ kind: "screen", seconds: 2.5, image }] }));
+    for (const command of ["render", "stills"]) {
+      const r = cliWith({ LAUNCH_FILM_CONFINE: "1", LAUNCH_FILM_CHROME: chrome.chrome }, command, path.join(film, "film.json"));
+      assert.deepEqual([r.status, r.stderr], [1, `launch-film: film.json has problems:\n  - clips[0].image "${image}" leads out of film.json's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it\n`], command);
+    }
+  }
+  assert.ok(!chrome.started(), "a Chrome was started");
+  assert.deepEqual(snap(home, { links: true }), theirs);
 });
 
 // brand/ is looked at as the plan begins and again right before it is copied,

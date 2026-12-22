@@ -75,7 +75,7 @@ function noexecMount(file) {
   }
   let at = file;
   try {
-    at = fs.realpathSync(file);
+    at = fs.realpathSync.native(file);
   } catch {
     // As it is named.
   }
@@ -239,7 +239,7 @@ function look(file, depth = 0) {
     const next = depth < 8 && exists(to) ? look(to, depth + 1) : null;
     return { trouble: next && next.trouble ? `is a link to ${to}, which ${next.trouble}` : `is a link to ${to}, where there is nothing`, skip: true };
   }
-  if (stat.isDirectory()) return { folder: true, trouble: link.isSymbolicLink() ? `is a link to the folder ${fs.realpathSync(file)}, not a program` : "is a folder, not a program", skip: true };
+  if (stat.isDirectory()) return { folder: true, trouble: link.isSymbolicLink() ? `is a link to the folder ${fs.realpathSync.native(file)}, not a program` : "is a folder, not a program", skip: true };
   if (!stat.isFile()) return { trouble: `is ${stat.isFIFO() ? "a pipe" : stat.isSocket() ? "a socket" : "a device"}, not a program`, skip: true };
   if (!WINDOWS) {
     try {

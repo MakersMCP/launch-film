@@ -10,7 +10,7 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const out = require("../src/out");
 
-const { tmp, longFolder, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, preload, noChromeHere } = require("./tmp");
+const { tmp, longFolder, farLink, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, preload, noChromeHere } = require("./tmp");
 const noSignals = process.platform === "win32" && "POSIX signals";
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -954,6 +954,38 @@ test("a copy refuses a link that leads out of the folder before anything is copi
     assert.ok(!fs.existsSync(into), "nothing is copied");
     fs.rmSync(path.join(from, rel));
   }
+  // One the system follows and cannot say the place of, as it is past
+  // folders whose whole path is longer than it takes.
+  if (process.platform !== "linux") return;
+  const apart = farLink(base, "way", elsewhere);
+  try {
+    for (const [name, target, folder] of [["logo-03.png", "way/secret.png", false], ["pages", "way/folder", true]]) {
+      fs.symlinkSync(path.join(base, target), path.join(from, name));
+      assert.equal(fs.statSync(path.join(from, name)).isDirectory(), folder);
+      const into = path.join(base, `copy-${name}`);
+      assert.throws(() => out.copyPlain(from, into), (err) => err.held === name && err.folder === folder && err.message === `${path.join(from, name)} leads out of ${from} through a link`);
+      assert.ok(!fs.existsSync(into), "nothing is copied");
+      fs.rmSync(path.join(from, name));
+    }
+  } finally {
+    apart();
+  }
+});
+
+// Where a link leads is the system's to say (src/confine.js, leadsOut), and
+// Node's own realpathSync answers otherwise: it reads a .. in a link's text
+// as text. No source asks that one.
+test("no source asks Node's own realpathSync where a link leads", () => {
+  const found = [];
+  const root = path.join(__dirname, "..");
+  for (const dir of ["src", "bin"]) {
+    for (const name of fs.readdirSync(path.join(root, dir), { recursive: true }).filter((one) => /\.[cm]?js$/.test(one))) {
+      fs.readFileSync(path.join(root, dir, name), "utf8").split("\n").forEach((line, i) => {
+        if (!/^\s*\/\//.test(line) && /\brealpath(?:Sync)?\b(?!\.native\b)/.test(line)) found.push(`${dir}/${name}:${i + 1}: ${line.trim()}`);
+      });
+    }
+  }
+  assert.deepEqual(found, []);
 });
 
 // Every link is looked at before anything is copied, and again as its file

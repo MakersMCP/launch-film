@@ -183,6 +183,24 @@ function longFolder(dir, bytes) {
   return at;
 }
 
+// A link in `dir`, `name`, to `to` by way of folders whose whole path is
+// longer than Linux takes, 4096 bytes, though each link's own text is not:
+// the system opens what it leads to and cannot say where that is, as it makes
+// the whole path for it. Returns what takes the folders apart again, which no
+// removal by a whole path can.
+function farLink(dir, name, to) {
+  const way = path.join(...Array(10).fill("d".repeat(210)));
+  const first = path.join(dir, "far", way);
+  const on = path.join(dir, "far-on");
+  fs.mkdirSync(first, { recursive: true });
+  fs.mkdirSync(path.join(on, way), { recursive: true });
+  fs.symlinkSync(to, path.join(on, way, "out"));
+  fs.renameSync(on, path.join(first, "on"));
+  fs.symlinkSync(path.join("on", way, "out"), path.join(first, "out"));
+  fs.symlinkSync(path.join("far", way, "out"), path.join(dir, name));
+  return () => fs.renameSync(path.join(first, "on"), on);
+}
+
 // A new folder whose path is short enough to hold a temp folder of a run's
 // with Chrome's socket under it (out.js, tempEnv), for a test to give as
 // TMPDIR. It goes when the tests have run too.
@@ -290,4 +308,4 @@ function noisePicture(dir, name, W, H, { alpha = false } = {}) {
 // of its script, as process.argv held the address and the folder before.
 const EASYBRANDKIT_START = 'if (process.argv.includes("--version")) { process.stdout.write("0.5.0\\n"); process.exit(0); } const params = JSON.parse(require("fs").readFileSync(0, "utf8")); const out = params.out;\n';
 
-module.exports = { tmp, root, longFolder, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };
+module.exports = { tmp, root, longFolder, farLink, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };

@@ -14,7 +14,7 @@ const { MUSICFIT } = require("../src/pins");
 const { MOODS, Bus, SR, writeWav } = require("../src/audio");
 const { available } = require("../src/ffmpeg");
 const { SOUNDS } = require("../src/media");
-const { tmp } = require("./tmp");
+const { tmp, farLink } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
 const words = JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8"));
@@ -430,6 +430,29 @@ test("with LAUNCH_FILM_CONFINE set, a film.json or brand.json that names a file 
   } finally {
     if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
     else process.env.LAUNCH_FILM_CONFINE = saved;
+  }
+});
+
+// A link to a file the system opens and cannot say the place of, as its
+// whole path is longer than it takes, passed for one that is not there.
+test("with LAUNCH_FILM_CONFINE set, a link to a file whose real place the system does not say is refused", { skip: process.platform !== "linux" && "the longest path is another there" }, () => {
+  const { dir } = filmWithMusic();
+  const elsewhere = path.join(tmp(), "private.png");
+  fs.copyFileSync(path.join(fixture, "screenshot-1.png"), elsewhere);
+  const apart = farLink(dir, "way.png", elsewhere);
+  const saved = process.env.LAUNCH_FILM_CONFINE;
+  try {
+    const file = path.join(dir, "film.json");
+    fs.writeFileSync(file, JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: [{ kind: "screen", seconds: 2.5, image: "way.png" }, { kind: "screen", seconds: 2.5, image: "gone.png" }] }));
+    fs.symlinkSync(path.join(dir, "nowhere.png"), path.join(dir, "gone.png"));
+    process.env.LAUNCH_FILM_CONFINE = "";
+    assert.deepEqual(loadFilm(file).problems, ['clips[1].image "gone.png" is not a file']);
+    process.env.LAUNCH_FILM_CONFINE = "1";
+    assert.deepEqual(loadFilm(file).problems, ['clips[0].image "way.png" leads out of film.json\'s folder through a link, and LAUNCH_FILM_CONFINE allows only files in it', 'clips[1].image "gone.png" is not a file']);
+  } finally {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
+    else process.env.LAUNCH_FILM_CONFINE = saved;
+    apart();
   }
 });
 

@@ -36,17 +36,27 @@ function outside(folder, name, of) {
 }
 
 // Whether what is at `at`, a path in `folder`, is outside it, every link on
-// the way followed, whatever LAUNCH_FILM_CONFINE says.
+// the way followed, whatever LAUNCH_FILM_CONFINE says. Where a path leads is
+// the system's to say (fs.realpathSync.native), here and all over
+// launch-film: a file is opened by its own name, and the system follows the
+// links in it name by name, a .. after a link climbing from where that one
+// leads. Node's own realpathSync, in JavaScript, joins a link's text to the
+// folder the link is in and takes each .. out of it there, so notes.md, a
+// link to L/../plan.md where L leads to a folder elsewhere, was read as the
+// plan.md beside it, and what was opened was the one beside that folder.
+// What is there though the system does not say where, as a file past folders
+// whose whole path is longer than it takes, which it opens all the same, is
+// taken for one outside.
 function leadsOut(folder, at) {
   let real;
   try {
-    real = fs.realpathSync(at);
+    real = fs.realpathSync.native(at);
   } catch {
-    return false;
+    return fs.existsSync(at);
   }
   let base = folder;
   try {
-    base = fs.realpathSync(folder);
+    base = fs.realpathSync.native(folder);
   } catch {
     // The folder as it is named.
   }
