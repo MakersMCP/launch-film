@@ -47,15 +47,21 @@ function outside(folder, name, of) {
   return inside(base, real) ? null : `leads out of ${of}'s folder through a link`;
 }
 
+// The characters that act on a terminal, start a line of their own, turn
+// what follows around or show nothing, one set for a message (oneLine), a
+// report (md) and JSON (json.js, toJson): the controls, the line and
+// paragraph separators, the format characters, as the bidi controls, the
+// zero-width ones and the tags are, the others Unicode has a reader pass
+// over, as the Hangul fillers and the selectors of a character's variants
+// are, and half a character (kit lessons 3.18).
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\p{Default_Ignorable_Code_Point}]/gu;
+
 // A name as a message shows it, on one line: a line break or another
-// control character in it is written escaped, as a line of its own could
-// pass for one of launch-film's, and so is a format character, a bidi
-// control, a zero-width one or a tag character (U+E0000 to U+E007F), which
-// shows nothing or turns what follows around, as text a reader does not see
-// could pass for none. Each is written by its code point, past U+FFFF as
-// \u{...}. A film.json, a brand.json or a cues.json can name anything.
-const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
-const oneLine = (name) => String(name).replace(new RegExp(CONTROL.source, "gu"), (c) => {
+// character of HIDDEN in it is written escaped, as a line of its own could
+// pass for one of launch-film's, and text a reader does not see for none.
+// Each is written by its code point, past U+FFFF as \u{...}. A film.json, a
+// brand.json or a cues.json can name anything.
+const oneLine = (name) => String(name).replace(HIDDEN, (c) => {
   const plain = { "\n": "\\n", "\r": "\\r", "\t": "\\t" }[c];
   if (plain) return plain;
   const code = c.codePointAt(0);
@@ -92,17 +98,28 @@ function fromStart(file) {
 // A name from outside, as a film's file name, a timeline's labels or a
 // font's name, for a Markdown report (CHECK.md, STILLS.md): as it is when it
 // is plain, letters, digits, _, . and - but not first; else on one line,
-// each character that acts on a terminal or hides in text as ?, and each
-// that Markdown reads as code, emphasis, a link, HTML, a heading or a table
-// cell after a backslash, so it adds no line, heading or link of its own to
-// a report agents read (kit lessons 3.18; reframekit's lib/text.js md). A
-// film named with an escape and U+202E put both into CHECK.md's heading as
-// they were.
+// each character of HIDDEN as ? but one a word or an emoji needs (needed),
+// and each that Markdown reads as code, emphasis, a link, HTML, a heading or
+// a table cell after a backslash, so it adds no line, heading or link of its
+// own to a report agents read (kit lessons 3.18; reframekit's lib/text.js
+// md). A film named with an escape and U+202E put both into CHECK.md's
+// heading as they were.
 const PLAIN = /^\w[\w.-]*$/;
-const HIDDEN = /[\p{Cc}\u2028\u2029\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}\p{Cs}]/gu;
 const md = (name) => {
   const text = String(name);
-  return PLAIN.test(text) ? text : text.replace(HIDDEN, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
+  return PLAIN.test(text) ? text : text.replace(HIDDEN, (c, at) => (needed(c, text.slice(Math.max(0, at - 2), at)) ? c : "?")).replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
 };
 
-module.exports = { confined, outside, said, saidPath, fromStart, oneLine, md, CONTROL };
+// Whether the text before `c` needs it: a joiner after a letter outside
+// ASCII, a mark, an emoji or its skin tone, as Persian, the scripts of India
+// and emoji have them, and a selector after a character that has variants.
+// As easycaptionkit's lib/text.js keptHidden reads it.
+function needed(c, before) {
+  const last = Array.from(before).pop() || "";
+  if (/[\u200c\u200d]/.test(c)) return last > "\u007f" && /[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]/u.test(last);
+  if (/[\ufe0e\ufe0f]/.test(c)) return /[\p{Extended_Pictographic}\p{Ideographic}#*0-9]/u.test(last);
+  if (/[\ufe00-\ufe0d\u{e0100}-\u{e01ef}]/u.test(c)) return /\p{Ideographic}/u.test(last);
+  return /[\u180b-\u180f]/.test(c) && /(?=\p{L})\p{Script=Mongolian}/u.test(last);
+}
+
+module.exports = { confined, outside, said, saidPath, fromStart, oneLine, md, HIDDEN };

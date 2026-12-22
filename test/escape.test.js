@@ -104,6 +104,32 @@ function hostileWords(dir) {
   return file;
 }
 
+// One set of characters for all that launch-film writes: a message, a report
+// (CHECK.md, STILLS.md) and JSON each had one of its own, and the report's
+// and JSON's let a Hangul filler, a soft hyphen or a selector of a font's
+// variants past, which show nothing and can carry a text no reader sees
+// (kit lessons 3.18). A joiner and a selector stay in a report where a word
+// or an emoji needs them.
+test("a character that shows nothing or acts on a terminal is a ? in a report, but a joiner or a selector where a word or an emoji needs it, and written by its code point in a message and in JSON", () => {
+  const { md, oneLine } = require("../src/confine");
+  const { toJson } = require("../src/json");
+  const hidden = ["\u00ad", "\u034f", "\u061c", "\u115f", "\u1160", "\u17b4", "\u180b", "\u200b", "\u200c", "\u200d", "\u200e", "\u202e", "\u2028", "\u2060", "\u2066", "\u3164", "\ufe0f", "\ufeff", "\uffa0", "\ufffb", "\u{13430}", "\u{1d173}", "\u{e0041}", "\u{e0141}", "\u0085", "\u007f", "\u001b", "\ud800"];
+  for (const c of hidden) {
+    const code = c.codePointAt(0).toString(16);
+    const name = `a${c}b.mp4`;
+    assert.equal(md(name), "a?b.mp4", code);
+    assert.equal(oneLine(name), `a${c.codePointAt(0) > 0xffff ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`}b.mp4`, code);
+    const written = toJson({ name }, 2);
+    assert.match(written, /^\{\n {2}"name": "a(?:\\u[0-9a-f]{4}){1,2}b\.mp4"\n\}$/, code);
+    assert.deepEqual(JSON.parse(written), { name }, code);
+  }
+  assert.equal(md("clip\u3164\u{e0141}\u00ad.mp4"), "clip???.mp4");
+  // A heart, a family, a Persian word, a keycap and an ideograph's variant
+  // are as they were written; two joiners, or one after a plain letter, hide.
+  for (const name of ["\u2764\ufe0f.mp4", "\u{1f469}\u{1f3fd}\u200d\u{1f467}.mp4", "\u0622\u0647\u0646\u06af\u200c\u0647\u0627.mp4", "1\ufe0f\u20e3.mp4", "\u845b\u{e0100}.mp4"]) assert.equal(md(name), name);
+  assert.equal(md("\u0622\u200c\u200c\u0647 a\u200cb \u0622\ufe0f.mp4"), "\u0622\u200c?\u0647 a?b \u0622?.mp4");
+});
+
 const skip = (!available() && "ffmpeg not found") || (process.platform === "win32" && "a file's name here holds characters Windows refuses");
 
 test("a plan writes film.json and words.json with a kit's name, its notes, its App Store listing and a page's words escaped, and prints them escaped, into a folder whose name holds the same", { skip }, () => {

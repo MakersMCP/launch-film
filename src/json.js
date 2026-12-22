@@ -9,6 +9,8 @@
 // bytes printed in launch-film 0.3.5's refusal, as a file of cuts that held
 // a token printed "token=SECRE" (kit lessons 3.25).
 
+const { HIDDEN } = require("./confine");
+
 const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const HEX = /^[0-9a-fA-F]$/;
 
@@ -139,15 +141,15 @@ function whereItBreaks(text) {
 }
 
 // JSON as launch-film writes it, to a file or to stdout: every character
-// that acts on a terminal or hides in text, which JSON.stringify writes as
-// it is past C0, written as a \u escape, as JSON's own rules allow, so the
-// value reads back the same and a name or a page's words in it turn no text
-// around and set no title for one who reads the file in a terminal (kit
-// lessons 3.18). film.json, words.json, check.json, a kit's brand.json and
+// that acts on a terminal or shows nothing (confine.js, HIDDEN), which
+// JSON.stringify writes as it is past C0, written as a \u escape, as JSON's
+// own rules allow, so the value reads back the same and a name or a page's
+// words in it turn no text around and set no title for one who reads the
+// file in a terminal (kit lessons 3.18). Its own line breaks, between two
+// members, stay. film.json, words.json, check.json, a kit's brand.json and
 // the film's timeline are written so; a page's title and texts, a listing's
 // description, a kit's name and a film's file name reached them with C1
 // controls, DEL, NEL and U+202E as they were.
-const HIDES = /[\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]|\udb40[\udc00-\udc7f]/g;
-const toJson = (value, space) => JSON.stringify(value, null, space).replace(HIDES, (c) => Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join(""));
+const toJson = (value, space) => JSON.stringify(value, null, space).replace(HIDDEN, (c) => (c === "\n" ? c : Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join("")));
 
 module.exports = { jsonBreak, whereItBreaks, toJson };
