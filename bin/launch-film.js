@@ -692,7 +692,7 @@ function startedIn() {
   try {
     return process.cwd();
   } catch (err) {
-    throw new Error(`the folder launch-film runs in cannot be named (${err.code || err.message}), and a relative path is read from it: run it from a folder that is there, or give whole paths`);
+    throw new Error(`the folder launch-film runs in cannot be named (${err.code || err.message}), and a relative path is read from it: run it from another folder, or give whole paths`);
   }
 }
 

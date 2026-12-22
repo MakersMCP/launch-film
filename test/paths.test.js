@@ -331,7 +331,7 @@ function gone(...argv) {
 test("a relative path given from a folder that is gone is refused in launch-film's words, a --params-once file left as it was, and whole paths need no folder", { skip: linux || noFfmpeg }, () => {
   const jobs = fs.realpathSync.native(tmp());
   const job = path.join(jobs, "job.json");
-  const said = "launch-film: the folder launch-film runs in cannot be named (ENOENT), and a relative path is read from it: run it from a folder that is there, or give whole paths";
+  const said = "launch-film: the folder launch-film runs in cannot be named (ENOENT), and a relative path is read from it: run it from another folder, or give whole paths";
   const flags = gone("check", "film.mp4", "--out", "/no-folder/o");
   assert.deepEqual([flags.status, flags.stderr], [1, `${said}\n`]);
   fs.writeFileSync(job, JSON.stringify({ command: "check", film: "/no.mp4", out: "o" }));
@@ -343,6 +343,37 @@ test("a relative path given from a folder that is gone is refused in launch-film
   assert.deepEqual([plan.status, plan.stderr], [1, `${said}\n`]);
   for (const argv of [["check", "/no.mp4"], ["check", "/no.mp4", "--out", "/no-folder/o"]]) assert.equal(gone(...argv).stderr, "launch-film: /no.mp4 is not a file\n");
   assert.equal(gone("--version").status, 0);
+});
+
+// A folder deeper than any path can name is there all the same, and what
+// launch-film is given whole it reads and writes from there.
+const DEEP = `
+  const fs = require("fs");
+  const name = "d".repeat(200);
+  const [base, ...command] = process.argv.slice(1);
+  process.chdir(base);
+  for (let i = 0; i < 21; i++) {
+    fs.mkdirSync(name);
+    process.chdir(name);
+  }
+  const { status, stdout, stderr } = require("child_process").spawnSync(command[0], command.slice(1), { encoding: "utf8", timeout: 120_000 });
+  for (let i = 0; i < 21; i++) {
+    process.chdir("..");
+    fs.rmdirSync(name);
+  }
+  console.log(JSON.stringify({ status, stdout, stderr }));`;
+
+test("a relative path given from a folder whose own path is longer than the system takes is refused with what to do, and whole paths need none of it", { skip: linux || noFfmpeg }, () => {
+  const base = fs.realpathSync.native(tmp());
+  const deep = (...argv) => {
+    const r = spawnSync(process.execPath, ["-e", DEEP, base, process.execPath, CLI, ...argv], { encoding: "utf8", timeout: 150_000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const check = deep("check", "film.mp4");
+  assert.deepEqual([check.status, check.stderr], [1, "launch-film: the folder launch-film runs in cannot be named (ERANGE), and a relative path is read from it: run it from another folder, or give whole paths\n"]);
+  assert.equal(deep("check", "/no.mp4").stderr, "launch-film: /no.mp4 is not a file\n");
+  assert.deepEqual(fs.readdirSync(base), []);
 });
 
 // A path a run prints, and one in the parameters it gives for musicfit, is
