@@ -471,7 +471,7 @@ setTimeout(() => {
 test("a site behind a password prompt is planned from its address with the user name and the password in it, and neither the run's lines nor its film.json and words.json hold them", { skip: noChromeHere, timeout: 120_000 }, async (t) => {
   const answers = [];
   const server = http.createServer((req, res) => {
-    const inside = req.headers.authorization === `Basic ${Buffer.from("ann:s3cret").toString("base64")}`;
+    const inside = req.headers.authorization === `Basic ${Buffer.from("ann:s3 crét").toString("base64")}`;
     if (req.url === "/") answers.push(inside);
     if (inside) return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(PAGE);
     res.writeHead(401, { "WWW-Authenticate": 'Basic realm="Acme"' }).end("A password is needed");
@@ -484,14 +484,18 @@ test("a site behind a password prompt is planned from its address with the user 
   fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
 fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true, force: true });
 fs.writeFileSync(out + "/brand.json", JSON.stringify({ ...JSON.parse(fs.readFileSync(out + "/brand.json", "utf8")), url: params.url }));
-// In one piece, and cut in the middle of the password.
+// As it was given, decoded and in capitals, and cut in the middle of the
+// password.
 console.log("Reading " + params.url);
-const line = "Drew " + params.url + "!\\n", half = line.indexOf("cret");
+console.log("Read " + decodeURIComponent(params.url) + " and " + params.url.toUpperCase());
+const line = "Drew " + params.url + "!\\n", half = line.indexOf("cr");
 process.stderr.write(line.slice(0, half));
-setTimeout(() => process.stderr.write(line.slice(half)), 300);`);
+setTimeout(() => process.stderr.write(line.slice(half)), 300);
+// The last line has no end of its own.
+process.stdout.write("Done with " + params.url);`);
   const out = path.join(dir, "film");
   const plan = await new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://ann:s3cret@${at}`, "--easybrandkit", kit, "--out", out, "--verbose"], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://ann:s3 crét@${at}`, "--easybrandkit", kit, "--out", out, "--verbose"], { stdio: ["ignore", "pipe", "pipe"] });
     let said = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (said += d));
     child.on("close", (code) => resolve({ code, said }));
@@ -499,20 +503,21 @@ setTimeout(() => process.stderr.write(line.slice(half)), 300);`);
   assert.equal(plan.code, 0, plan.said);
   assert.ok(answers.includes(true), "the page was read with the password");
   const lines = plan.said.split("\n");
-  for (const line of [`Reading the brand of http://${at} with easybrandkit...`, `Reading http://${at}`, `Drew http://${at}!`, "The page could not be fetched (its address has a user name or a password in it); reading it in Chrome."]) assert.ok(lines.includes(line), `${line}\n${plan.said}`);
+  for (const line of [`Reading the brand of http://${at} with easybrandkit...`, `Reading http://${at}`, `Read http://${at} and HTTP://${at}`, `Drew http://${at}!`, "The page could not be fetched (its address has a user name or a password in it); reading it in Chrome."]) assert.ok(lines.includes(line), `${line}\n${plan.said}`);
+  assert.ok(plan.said.includes(`\nDone with http://${at}`), plan.said);
   const read = (name) => fs.readFileSync(path.join(out, name), "utf8");
-  for (const text of [plan.said, read("film.json"), read("words.json")]) assert.doesNotMatch(text, /ann[:@]|s3cret/);
+  for (const text of [plan.said, read("film.json"), read("words.json")]) assert.doesNotMatch(text, /ann[:@]|s3(?: |%20)cr/i);
   assert.equal(JSON.parse(read("film.json")).url, `http://${at}`);
   assert.equal(JSON.parse(read("words.json")).headings[0].text, "Notes that think with you");
   // The kit's own files hold the address as it was given, as the README says.
-  assert.equal(JSON.parse(read("brand/brand.json")).url, `http://ann:s3cret@${at}`);
+  assert.equal(JSON.parse(read("brand/brand.json")).url, new URL(`http://ann:s3 crét@${at}`).href);
   // A page that is not read is told of without them too.
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
   const said = [];
-  await assert.rejects(readWords(`http://ann:s3cret@${at}`, { log: (text) => said.push(text) }), (err) => {
+  await assert.rejects(readWords(`http://ann:s3 crét@${at}`, { log: (text) => said.push(text) }), (err) => {
     assert.ok(err.message.startsWith(`the page http://${at} could not be read (`), err.message);
-    assert.doesNotMatch(`${err.message}${said.join("")}`, /ann[:@]|s3cret/);
+    assert.doesNotMatch(`${err.message}${said.join("")}`, /ann[:@]|s3(?: |%20)cr/i);
     return true;
   });
 });

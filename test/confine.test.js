@@ -8,6 +8,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { loadFilm, checkMusic, pagePicture } = require("../src/film");
 const { readBrand } = require("../src/brand");
 const { readDoc, copyRead } = require("../src/doc");
@@ -178,6 +179,48 @@ for (const proc of [true, false]) {
     });
   });
 }
+
+// A run reads each file it is given once more, to know it again (given.js). It
+// did so before the name was held to the folder in one state of 0.4.2, and a
+// file outside it was read there, though no picture or line showed it. Tried in
+// a process of its own, as doc.js keeps the files for one run.
+test("with LAUNCH_FILM_CONFINE set, a run opens nothing and looks at nothing by a name that leads out of the folder by then", { skip: links || (!available() && "ffmpeg not found") }, () => {
+  const { film, private_ } = folders();
+  const script = `const fs = require("fs"), path = require("path");
+const src = (name) => require(path.join(${JSON.stringify(path.join(__dirname, "..", "src"))}, name));
+const doc = src("doc"), media = src("media"), ffmpeg = src("ffmpeg"), { outside } = src("confine");
+const [film, other, copy] = process.argv.slice(1);
+const reads = {
+  "track.wav told": media.tell,
+  "track.wav given to ffmpeg": async (at) => { throw new Error((await ffmpeg.run(["-i", at, "-f", "null", "-"])).stderr); },
+  "shot.png told": media.tellPicture,
+  "shot.png read": (at) => doc.readBytes(at, 1024 * 1024),
+  "shot.png copied": (at) => doc.copyRead(at, copy),
+  "brand.json read": (at) => doc.readGiven(at, 1024 * 1024),
+};
+(async () => {
+  doc.keepsGiven();
+  const met = [];
+  for (const call of ["openSync", "statSync"]) { const real = fs[call]; fs[call] = (at, ...rest) => { met.push([call, at]); return real(at, ...rest); }; }
+  const said = {};
+  for (const [what, read] of Object.entries(reads)) {
+    const name = what.split(" ")[0], at = path.join(film, name);
+    const out = outside(film, name, "film.json");
+    fs.renameSync(at, at + ".was");
+    fs.symlinkSync(path.join(other, name), at);
+    met.length = 0;
+    const message = await Promise.resolve().then(() => read(at)).then(() => "read", (err) => err.message);
+    said[what] = [out, message, met.filter(([, one]) => one === at).map(([call]) => call)];
+    fs.renameSync(at + ".was", at);
+  }
+  process.stdout.write(JSON.stringify(said));
+})();`;
+  const r = spawnSync(process.execPath, ["-e", script, film, private_, path.join(tmp(), "copy.png")], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_CONFINE: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  const said = Object.entries(JSON.parse(r.stdout));
+  assert.equal(said.length, 6);
+  for (const [what, got] of said) assert.deepEqual(got, [null, `${path.join(film, what.split(" ")[0])} ${NONE("film.json")}`, []], what);
+});
 
 // A name where nothing was at the look was opened by its name later, wherever a
 // link that had come to it since led.

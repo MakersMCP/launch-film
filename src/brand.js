@@ -15,7 +15,6 @@ const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = requir
 const confine = require("./confine");
 const { readGiven, lookAt } = require("./doc");
 const { ofFile } = require("./given");
-const { readUrl } = require("./address");
 const { whereItBreaks } = require("./json");
 const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
@@ -454,17 +453,13 @@ function runOnce(command, url, dir, log, namedBy = "") {
     child.stdin.on("error", () => {});
     child.stdin.end(`${JSON.stringify({ url, out: dir, ...(namedBy ? { "named-by": namedBy } : {}) })}\n`);
     const kept = lastLines();
-    // What it says names the address it was given, here without the user name
-    // and the password that one may have (address.js withoutUser).
-    const { username, password } = readUrl(url) || {};
-    const user = username || password ? `//${username}${password ? `:${password}` : ""}@` : "";
     const heard = (text) => {
       if (!text) return;
       kept.add(text);
       log(text);
     };
     const streams = [child.stdout, child.stderr].map((from) => {
-      const plain = without(user, "//");
+      const plain = unsigned(url);
       from.setEncoding("utf8");
       from.on("data", (text) => heard(plain.add(text)));
       return plain;
@@ -488,21 +483,31 @@ function runOnce(command, url, dir, log, namedBy = "") {
   });
 }
 
-// What a program writes, `word` in it given as `instead`, also where it comes in
-// two pieces: add(text) gives a piece but for an end that may be the start of
-// `word`, which waits for the next one, and rest() what waits at the end.
-function without(word, instead) {
+// What a program that was given the address `url` writes, by whole lines, as it
+// can come in pieces: add(text) gives those that ended, and rest() what is left.
+// They go to a run's log, or say why it failed, so the user name and the password
+// an address may have are taken out of them: as `url` has them or decoded, where
+// they can hold a space, and those of any other address, in whichever spelling
+// (confine.js). A line longer than LINE_HELD is given as it comes.
+function unsigned(url) {
+  const [, given] = /^[^/?#]*\/\/([^/?#]*@)/.exec(url) || [];
+  const spelt = given ? [given] : [];
+  try {
+    if (given) spelt.push(decodeURIComponent(given));
+  } catch {
+    // It holds a % that encodes nothing.
+  }
+  const plain = (text) => confine.unsigned(spelt.reduce((all, one) => all.replaceAll(`//${one}`, "//"), text));
   let held = "";
   return {
     add(text) {
-      const all = word ? (held + text).replaceAll(word, instead) : text;
-      let n = Math.min(Math.max(word.length - 1, 0), all.length);
-      while (n && !word.startsWith(all.slice(all.length - n))) n -= 1;
-      held = all.slice(all.length - n);
-      return all.slice(0, all.length - n);
+      const all = held + text;
+      const end = all.length > LINE_HELD ? all.length : all.lastIndexOf("\n") + 1;
+      held = all.slice(end);
+      return plain(all.slice(0, end));
     },
     rest() {
-      const last = held;
+      const last = plain(held);
       held = "";
       return last;
     },

@@ -213,7 +213,7 @@ function forFfmpeg(args, cwd = null) {
     const place = confine.placeOf(list[i]);
     if (i !== read || path.extname(place) === path.extname(list[i])) list[i] = place;
   }
-  const given = () => opened.forEach(asGiven);
+  const given = () => opened.forEach((file) => asGiven(file));
   const done = () => {
     for (const copy of copies) fs.rmSync(copy, { force: true });
   };

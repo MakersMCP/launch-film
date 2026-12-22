@@ -186,8 +186,9 @@ const oneLine = (name) => String(name).replace(HIDDEN, (c) => {
 // easybrandkit wrote in a kit, or as a path made from one, is said without the
 // user name and the password it may have (address.js withoutUser).
 const SIGNED = /\b(https?:\/\/?)[^\s/?#]*@/gi;
+const unsigned = (text, instead = "") => text.replace(SIGNED, `$1${instead}`);
 const said = (name, room = 100) => {
-  const text = oneLine(name).replace(SIGNED, "$1...@");
+  const text = unsigned(oneLine(name), "...@");
   const head = Math.round(room / 2);
   return text.length > room ? `${text.slice(0, head)}...${text.slice(-(room - head - 10))}` : text;
 };
@@ -230,4 +231,4 @@ const md = (name) => {
   return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]|&(?=[a-z][a-z0-9]*;)/gi, (c) => REFERENCES[c] || `\\${c}`).replace(/^[-+]/, "\\$&");
 };
 
-module.exports = { confined, inside, outside, missing, placeOf, judge, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };
+module.exports = { confined, inside, outside, missing, placeOf, judge, placeIn, realOf, unsigned, said, saidPath, fromStart, oneLine, md, HIDDEN };
