@@ -348,6 +348,17 @@ function relativeSetting(names) {
   return null;
 }
 
+// The program a setting names, as program.js reads it (programPath), but for
+// a whole path with a ".." in it, which is kept as it is written off Windows:
+// the system goes up from wherever a link before it leads, where
+// path.resolve, by which program.js reads a whole path, works the ".." out
+// by its letters and names another file. Up to 0.3.5 the one was looked at
+// and the other started.
+function programSet(value) {
+  const set = programPath(value, { accept: startable });
+  return set.file && !isBare(value) && process.platform !== "win32" && value.split("/").includes("..") ? { ...set, file: value } : set;
+}
+
 // Where `name` is and what is wrong with it: { file, variable, version } when
 // it can be started, else { problem }, the sentence that names it, says what
 // is wrong and how to point to one that works, and `detail`, the same
@@ -364,7 +375,7 @@ function check(name) {
   // A setting is a whole path, or a name looked up on PATH as the program's
   // own is (program.js); a relative path in it is refused, as it would be
   // read from whatever folder the program starts in.
-  const set = variable ? programPath(value, { accept: startable }) : null;
+  const set = variable ? programSet(value) : null;
   if (set && set.relative) return refuse(relativeWords(variable, value, fix));
   if (name === "chrome") {
     const { findChrome } = require("./chrome");
@@ -420,7 +431,7 @@ function check(name) {
 function programFile(name) {
   const p = PROGRAMS[name];
   const variable = p.variables.find((v) => process.env[v]);
-  const found = programPath(variable ? process.env[variable] : p.bare, { accept: startable });
+  const found = programSet(variable ? process.env[variable] : p.bare);
   if (found.file) return found.file;
   throw new Error(check(name).problem || `launch-film needs ${name}, and none was found`);
 }
@@ -441,4 +452,4 @@ function unstartable(names) {
   return null;
 }
 
-module.exports = { check, unstartable, relativeSetting, short, look, startable, programFile, PROGRAMS, ASK };
+module.exports = { check, unstartable, relativeSetting, short, look, startable, programSet, programFile, PROGRAMS, ASK };

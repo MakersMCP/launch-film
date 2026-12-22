@@ -365,6 +365,45 @@ test("a plan, the one-go command and stills refuse a relative CHROME_PATH or LAU
 
 // Chrome is found on PATH the same way: a google-chrome folder first on PATH
 // was taken for Chrome, while the system starts the next one.
+// A setting's whole path may go through a link and up again with "..": the
+// system goes up from where the link leads, while path.resolve, by which
+// program.js reads a whole path, works the ".." out by its letters and so
+// names a file beside the link. 0.3.5 looked at that one and started the
+// other, so it refused the setting where only the program the system goes to
+// is there, and where both are, looked at one and started the other.
+test("a setting whose whole path goes through a link and up again names the program the system goes to, for ffmpeg, ffprobe and Chrome", { skip: skip || noChromeHere }, () => {
+  const { film, folder } = where();
+  const base = fs.realpathSync.native(tmp());
+  const ran = path.join(base, "ran");
+  for (const dir of ["beside/bin", "led/real", "led/bin"]) fs.mkdirSync(path.join(base, dir), { recursive: true });
+  fs.symlinkSync(path.join(base, "led", "real"), path.join(base, "beside", "link"));
+  const PROGRAM = { ffmpeg: `exec ${sh(ffmpeg)} "$@"`, ffprobe: `exec ${sh(ffprobe)} "$@"`, chrome: "exit 3" };
+  const put = (side) => {
+    for (const [name, does] of Object.entries(PROGRAM)) fs.writeFileSync(path.join(base, side, "bin", name), `#!/bin/sh\necho "${side} ${name}" >> ${sh(ran)}\n${does}\n`, { mode: 0o755 });
+  };
+  const through = (name) => `${base}/beside/link/../bin/${name}`;
+  const cli = (env, ...args) => {
+    fs.rmSync(ran, { force: true });
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_CHROME: "", CHROME_PATH: "", ...env } });
+    return { ...r, ran: fs.existsSync(ran) ? [...new Set(fs.readFileSync(ran, "utf8").trim().split("\n"))].sort() : [] };
+  };
+  for (const sides of [["led"], ["beside", "led"]]) {
+    sides.forEach(put);
+    const frames = cli({ LAUNCH_FILM_FFMPEG: through("ffmpeg"), LAUNCH_FILM_FFPROBE: through("ffprobe") }, "frames", film, "--out", path.join(base, "frames"));
+    assert.equal(frames.status, 0, frames.stderr);
+    assert.deepEqual(frames.ran, ["led ffmpeg", "led ffprobe"]);
+    for (const variable of ["LAUNCH_FILM_CHROME", "CHROME_PATH"]) {
+      const render = cli({ [variable]: through("chrome") }, "render", path.join(folder, "film.json"));
+      assert.equal(render.status, 1, render.stderr);
+      assert.match(render.stderr, /Chrome stopped \(exit 3\)/, variable);
+      assert.deepEqual(render.ran, ["led chrome"], variable);
+    }
+  }
+  // One that is not there is named as it was written.
+  fs.rmSync(path.join(base, "led", "bin"), { recursive: true });
+  assert.equal(cli({ LAUNCH_FILM_FFMPEG: through("ffmpeg") }, "check", film).stderr, `${LEAD.ffmpeg}LAUNCH_FILM_FFMPEG points to ${through("ffmpeg")}, which is not there. ${SET.ffmpeg}\n`);
+});
+
 test("on PATH the Chrome found is the one the system would start, past a folder and a file it may not run", { skip: (asUser) || noChromeHere }, () => {
   const folder = tmp();
   fs.mkdirSync(path.join(folder, "google-chrome"));

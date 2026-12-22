@@ -40,7 +40,7 @@ const confine = require("./confine");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
 const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, fetching, SOCKET_ROOM, PID_MOST } = require("./out");
-const { findProgram, programPath, placesOf, wholePath } = require("./program");
+const { findProgram, placesOf, wholePath } = require("./program");
 
 // A wait on Chrome that ran out, said with what to do: a machine too busy for
 // Chrome is what made it this slow in the runs seen. A render of more than
@@ -82,7 +82,7 @@ function findChrome() {
   // relative path, which programs.js refuses in its words, finds none. On
   // Windows a path without .exe is the .exe, as spawn starts it.
   if (given) {
-    const { file } = programPath(given, { accept: require("./programs").startable });
+    const { file } = require("./programs").programSet(given);
     return file && fs.existsSync(file) ? file : null;
   }
   const mac = [
