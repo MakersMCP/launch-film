@@ -100,7 +100,7 @@ const HEADS = {
   mov: [Buffer.concat([box("ftyp", latin("isom\0\0\0\0")), box("moov", Buffer.alloc(8))]), box("wide"), box("skip", Buffer.alloc(4)), Buffer.concat([box("abcd", Buffer.alloc(4)), box("moov")]), Buffer.concat([box("styp", latin("msdh\0\0\0\0")), box("moof")]),
     Buffer.concat([u32(1), latin("mdat"), Buffer.from([0, 0, 0, 0, 0, 0, 0, 24]), Buffer.alloc(8)])],
   mpegts: [packetsOf(188), packetsOf(192, 4), packetsOf(204)],
-  mpeg: [Buffer.from([0, 0, 1, 0xba, 0x44])],
+  mpeg: [Buffer.from([0, 0, 1, 0xba, 0x44]), latin("RIFF\0\0\0\0CDXAfmt ")],
   mpegvideo: [Buffer.from([0, 0, 1, 0xb3, 0x14, 0]), Buffer.concat([Buffer.alloc(40), Buffer.from([0, 0, 1, 0xb3, 0x14, 0])])],
   m4v: [Buffer.from([0, 0, 1, 0xb0, 1, 0]), Buffer.from([0, 0, 1, 0, 0, 0, 1, 0x20, 0, 0xc4, 0, 0, 1, 0xb6, 0x10]), Buffer.from([0, 0, 0, 1, 0x20, 0, 0xc4, 0, 0, 1, 0xb6, 0x10])],
   obu: [Buffer.from([0x12, 0, 0x0a, 0x0b])],
@@ -332,6 +332,33 @@ test("a file of each kind whose encoder this ffmpeg has is read as its own kind 
     read.add(format);
   }
   for (const format of ["mov", "matroska", "avi", "mpegts", "mpeg", "wav", "flac", "aac", "gif"]) assert.ok(read.has(format), [...read].join(" "));
+});
+
+// A Video CD's file holds its MPEG-PS in the sectors of the disc, 2352 bytes
+// each, 2324 of them the film's, which ffmpeg's demuxer finds between them.
+test("a Video CD's file is read as the film on it, by check and by frames", { skip: !available() && "ffmpeg not found" }, () => {
+  const dir = tmp();
+  const [bare, disc] = ["disc.mpg", "AVSEQ01.DAT"].map((name) => path.join(dir, name));
+  ffmpeg("-f", "lavfi", "-i", "testsrc2=s=352x288:r=25:d=4", "-f", "lavfi", "-i", "sine=d=4:r=44100", "-target", "pal-vcd", bare);
+  const film = fs.readFileSync(bare);
+  const sector = (n) => {
+    const all = Buffer.alloc(2352);
+    Buffer.from([0, ...Array(10).fill(0xff), 0, 0, 2, n % 75, 2, 1, 1, 0x62, 0x0f, 1, 1, 0x62, 0x0f]).copy(all);
+    film.copy(all, 24, n * 2324, (n + 1) * 2324);
+    return all;
+  };
+  const head = latin("RIFF\0\0\0\0CDXAfmt \x10\0\0\0\0\0\0\0\x11\x11XA\0\0\0\0\0\0data\0\0\0\0");
+  fs.writeFileSync(disc, Buffer.concat([head, ...Array.from({ length: Math.ceil(film.length / 2324) }, (_, n) => sector(n))]));
+  const looked = [bare, disc].map((file) => {
+    const { duration, width, height, audio, failed } = probe(file);
+    assert.equal(failed, null, file);
+    const out = path.join(dir, `out of ${path.basename(file)}`);
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "frames", file, "--out", out], { encoding: "utf8", timeout: 120_000 });
+    assert.equal(r.status, 0, r.stderr);
+    return { duration: Math.round(duration * 10), width, height, audio, stills: fs.readdirSync(out).length };
+  });
+  assert.deepEqual(looked[1], looked[0]);
+  assert.deepEqual([looked[1].width, looked[1].height, looked[1].audio], [352, 288, true]);
 });
 
 test("the README names every kind of file a track and a film can be, as the refusals name them, and SKILL.md says what the refusals of the others mean", () => {

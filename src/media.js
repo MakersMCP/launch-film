@@ -28,7 +28,7 @@ const kinds = require("./kinds");
 // here.
 const KINDS = new Set([
   ...["wav", "w64", "aiff", "caf", "au", "flac", "ogg", "wv", "ape", "tta", "tak", "mpc", "mpc8", "dsf", "iff", "amr", "truehd", "mlp", "dts", "ac3", "eac3", "mp3", "aac"],
-  ...["mov", "matroska", "asf", "avi", "flv", "mpegts", "mpeg", "mpeg_in_mov", "mxf", "dv", "ivf", "yuv4mpegpipe", "nut", "rm", "swf", "wtv", "mpegvideo", "m4v", "obu", "gif", "apng", "webp_anim"],
+  ...["mov", "matroska", "asf", "avi", "flv", "mpegts", "mpeg", "vcd", "mpeg_in_mov", "mxf", "dv", "ivf", "yuv4mpegpipe", "nut", "rm", "swf", "wtv", "mpegvideo", "m4v", "obu", "gif", "apng", "webp_anim"],
   ...["png_pipe", "jpeg_pipe", "webp_pipe", "bmp_pipe", "tiff_pipe", "heif"],
 ]);
 // The -f of each kind, once.
@@ -95,8 +95,8 @@ function looked(file, look) {
     if (kind) throw refused(file, `is ${kind}, not a file`, { kind });
     if (!stat.size) throw refused(file, "is empty", { empty: true });
   };
-  asGiven(file);
   const at = confine.placeOf(file);
+  asGiven(file);
   no(fs.statSync(at));
   const fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
   try {

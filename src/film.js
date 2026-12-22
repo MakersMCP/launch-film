@@ -445,8 +445,11 @@ function topColour(file) {
 
 // The kinds of picture, as media.js tells them, that Chrome does not draw,
 // and null, one its first bytes do not tell, as a TGA. An SVG it would, but
-// not as the JPEG or PNG a page names each picture by.
+// not as the JPEG or PNG a page names each picture by. Nor does it draw a JPEG
+// with bytes before its own start, as a line end a server's program sent before
+// the picture, which ffmpeg reads past.
 const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
+const drawn = (bytes, format) => format !== "jpeg_pipe" || (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff);
 
 // The bytes a page is given for a picture the film names: the file as it is,
 // or, when it is of a kind Chrome does not draw (UNDRAWN), which left the
@@ -460,8 +463,9 @@ const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
 // it fits, its size going with its pixels; `named` says which picture of the
 // film's it is, should none fit.
 async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = confine.saidPath(file) }) {
-  const own = UNDRAWN.has(tellPicture(file)) ? null : readBytes(file, PAGE_FILE_MAX);
-  if (own) return own;
+  const format = tellPicture(file);
+  const own = UNDRAWN.has(format) ? null : readBytes(file, PAGE_FILE_MAX);
+  if (own && drawn(own, format)) return own;
   const info = pictureSize(file);
   const shown = part ? part(info.width, info.height) : { x: 0, y: 0, w: info.width, h: info.height };
   const crop = part ? `crop=${shown.w}:${shown.h}:${shown.x}:${shown.y},` : "";

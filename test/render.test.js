@@ -459,10 +459,11 @@ test("a picture larger than Chrome takes in one file goes to the page as a copy 
 });
 
 // Chrome draws neither a TGA nor a TIFF: a screen or shots clip that named
-// one was an empty window, and the render ended well.
+// one was an empty window, and the render ended well. Nor does it draw a JPEG
+// behind a line end, as a server's program can send one.
 test("a picture of a kind Chrome does not draw goes to the page as a copy of a kind it does, in its own size and colours, and one of a kind it draws as it is", { skip: !available() && "ffmpeg not found", timeout: 120_000 }, async () => {
   const { loadFilm, buildClip, brandColours } = require("../src/film");
-  const kinds = ["tga", "tif", "ppm", "bmp", "gif", "jpg"];
+  const kinds = ["tga", "tif", "ppm", "bmp", "gif", "jpg", "jpeg"];
   const dir = filmFolder({ clips: [
     ...kinds.map((kind) => ({ kind: "screen", seconds: 2.5, image: `shot.${kind}`, mode: "pan" })),
     { kind: "shots", seconds: 2.5, images: ["shot.tga", "shot.tif", "shot.bmp"] },
@@ -472,6 +473,8 @@ test("a picture of a kind Chrome does not draw goes to the page as a copy of a k
     const made = spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=c=0x2060C0:s=640x400,drawbox=x=0:y=0:w=320:h=400:c=0xE0A020:t=fill", "-frames:v", "1", "-update", "1", path.join(dir, `shot.${kind}`)], { encoding: "utf8" });
     assert.equal(made.status, 0, made.stderr);
   }
+  const late = path.join(dir, "shot.jpeg");
+  fs.writeFileSync(late, Buffer.concat([Buffer.from("\r\n"), fs.readFileSync(late)]));
   const loaded = loadFilm(path.join(dir, "film.json"));
   assert.deepEqual(loaded.problems, []);
   const fonts = { css: "", head: "Inter", body: "Inter", label: "JetBrains Mono", weight: { head: 700, body: 500 } };
