@@ -498,7 +498,7 @@ function build(r, start = null) {
   const reads = rest[0];
   if (reads !== undefined) {
     const address = command === "make" || command === "plan" || (command === "stills" && takes === "stills");
-    if (address && bytes(reads) > ADDRESS_MOST) throw new ArgumentError(`The address given is ${bytes(reads)} bytes, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(reads)}`);
+    if (address && bytes(reads) > ADDRESS_MOST) throw new ArgumentError(`The address given is ${bytes(reads)} bytes, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(unsigned(reads))}`);
     const what = takes === "stills <film.json>" || command === "render" ? "film.json" : "film";
     if (!address && command !== "icons" && bytes(reads) > PATH_MOST) throw new ArgumentError(`The ${what} given is ${bytes(reads)} bytes, longer than any file's path: ${cut(reads)}`);
     if (!address && command !== "icons") readable(reads, `The ${what}`, "one");
@@ -822,8 +822,14 @@ function signed(raw) {
 }
 // A text given for an address as a refusal says it back: up to its last @ it can
 // hold a user name and a password, which a log of the run would keep, so of that
-// part its scheme alone is said.
-const unsigned = (text) => String(text).replace(/^(\s*[a-z][a-z0-9+.-]*:\/\/)?[^]*@/i, "$1...@");
+// part its scheme alone is said. It is not read as an address for that, as it
+// can be one of megabytes (ADDRESS_MOST).
+function unsigned(text) {
+  const at = String(text).lastIndexOf("@");
+  if (at < 0) return text;
+  const [scheme] = /^\s*[a-z][a-z0-9+.-]*:\/\//i.exec(text) || [""];
+  return `${scheme}...${text.slice(at)}`;
+}
 
 // The web address a text gives, or null. One whose host has a label of broken
 // punycode is none, on every Node.js alike (src/address.js readUrl), and so is

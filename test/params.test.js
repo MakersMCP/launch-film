@@ -897,6 +897,11 @@ test("an address with a user name or a password in it is refused before any work
       }
     }
   }
+  // One longer than launch-film reads, which is told of before its form is.
+  const long = "x".repeat(9000);
+  for (const [address, said] of [["https://ann:s3cret@acme.example/", "https://...@acme.example/"], ["ann:s3cret@acme.example/", "...@acme.example/"]]) {
+    assert.throws(() => build(readArgv(["plan", address + long])), { message: `The address given is ${address.length + 9000} bytes, longer than the 8192 launch-film reads: ${`${said}${long}`.slice(0, 100)}...` });
+  }
   // One too many, and ones given for a file.
   assert.throws(() => build(readArgv(["plan", "acme.example", "https://ann:s3cret@acme.example/"])), { message: 'launch-film plan takes one address, so "https://...@acme.example/" would not be read.' });
   const asFile = "https://...@acme.example/film.json is a web address, and launch-film reads a file there: save it to a file and give the file's path";
