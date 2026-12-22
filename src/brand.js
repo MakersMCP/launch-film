@@ -14,6 +14,7 @@ const { findProgram, wholePath, isBare } = require("./program");
 const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readDoc, lookAt } = require("./doc");
+const { whereItBreaks } = require("./json");
 const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
 
@@ -548,10 +549,18 @@ function unreachedNote(note) {
 // missing are left out with a note. With LAUNCH_FILM_CONFINE set, a file
 // named outside the kit's folder makes the kit one that cannot be read
 // (confine.js). A brand.json that is no file, or that is larger than
-// BRAND_MOST, cannot be read either (brandText).
+// BRAND_MOST, cannot be read either (brandText), nor can one that is no
+// JSON, which is told of by where it breaks, quoting none of it: a film.json
+// can name any file of the machine as its brand (frames.js, givenCuts).
 function readBrand(file) {
   const dir = path.dirname(path.resolve(file));
-  const raw = JSON.parse(brandText(file));
+  const text = brandText(file);
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`${path.basename(file)} is not JSON: ${whereItBreaks(text)}`);
+  }
   // One that holds null ended the plan in Node's own words, and one that
   // holds a list was planned as a brand with nothing in it.
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${path.basename(file)} must hold an object, as easybrandkit's brand.json does`);

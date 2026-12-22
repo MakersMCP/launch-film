@@ -403,10 +403,56 @@ test("a kit that cannot be copied is named, with the new folder and the reason",
 });
 
 test("a plan given a kit that cannot be read leaves the folder's kit as it was", { skip: noChromeHere }, () => {
-  planFails(["--brand", otherKit("{ this is not JSON")], /JSON/);
+  planFails(["--brand", otherKit("{ this is not JSON")], /^launch-film: brand\.json is not JSON: it breaks at line 1, column 3\n/);
   // A brand.json that holds no object ended the plan in Node's own words, or
   // was planned as a brand with nothing in it.
   for (const text of ["null", "[1, 2]", "3"]) planFails(["--brand", otherKit(text)], /^launch-film: brand\.json must hold an object, as easybrandkit's brand\.json does\n/);
+});
+
+// JSON.parse's own words quote the text where it broke, a short one whole.
+// film.json, which can come from someone else, names its brand, and a file
+// itself can be a link, so any small text file of the machine's named so had
+// its first words told in the refusal (kit lessons 3.25).
+test("a film.json, a brand.json and a --words file that are no JSON are refused by the place they break, quoting nothing they hold", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+  const outside = tmp();
+  const short = path.join(outside, "short.txt");
+  const long = path.join(outside, "long.txt");
+  fs.writeFileSync(short, "PLAIN-MARK-ONE");
+  fs.writeFileSync(long, "PLAIN-MARK-TWO, which goes on for a good while\n");
+  const dir = tmp();
+  const film = path.join(dir, "film.json");
+  const words = path.join(fixture, "words.json");
+  const linked = otherKit();
+  fs.rmSync(path.join(linked, "brand.json"));
+  fs.symlinkSync(short, path.join(linked, "brand.json"));
+  const plan = ["plan", "https://acme-notes.example", "--out", path.join(dir, "new")];
+  const names = (brand) => fs.writeFileSync(film, JSON.stringify({ look: "launch", brand, clips: [{ kind: "scene", bars: 2, scene: { type: "opener", title: "Notes" } }] }));
+  const said = {};
+  for (const [name, args, before] of [
+    ["film.json's brand", ["render", film], () => names(path.relative(dir, long))],
+    ["film.json's brand, a short one", ["stills", film], () => names(short)],
+    ["film.json", ["render", film], () => (fs.rmSync(film), fs.symlinkSync(short, film))],
+    ["--brand", [...plan, "--brand", linked, "--words", words], () => {}],
+    ["--words", [...plan, "--brand", fixture, "--words", short], () => {}],
+    ["--words that ends too soon", [...plan, "--brand", fixture, "--words", path.join(dir, "cut.json")], () => fs.writeFileSync(path.join(dir, "cut.json"), '{"title": "PLAIN')],
+  ]) {
+    before();
+    const r = cli(...args);
+    assert.equal(r.status, 1, r.stderr);
+    said[name] = r.stderr;
+  }
+  assert.deepEqual(said, {
+    "film.json's brand": `launch-film: film.json has problems:\n  - the brand could not be read from ${path.relative(dir, long)}: long.txt is not JSON: it breaks at line 1, column 1\n`,
+    "film.json's brand, a short one": `launch-film: film.json has problems:\n  - the brand could not be read from ${short}: short.txt is not JSON: it breaks at line 1, column 1\n`,
+    "film.json": `launch-film: film.json has problems:\n  - ${film} is not valid JSON: it breaks at line 1, column 1\n`,
+    "--brand": `launch-film: ${path.join(linked, "brand.json")} leads out of the kit's folder through a link: put the file itself there\nlaunch-film: ${path.join(dir, "new")} was not made.\n`,
+    "--words": `launch-film: --words ${short} is not JSON: it breaks at line 1, column 1\n`,
+    "--words that ends too soon": `launch-film: --words ${path.join(dir, "cut.json")} is not JSON: it ends before its JSON does\n`,
+  });
+  // One that is not there is told in the system's words, as before.
+  fs.rmSync(film);
+  assert.match(cli("render", film).stderr, /film\.json/);
+  assert.match(cli(...plan, "--brand", fixture, "--words", path.join(dir, "none.json")).stderr, /^launch-film: --words .*none\.json: no such file\n/);
 });
 
 // A plan given a kit and no words reads the words on the page. Offline it

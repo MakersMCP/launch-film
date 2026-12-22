@@ -21,7 +21,7 @@ const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, remove
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, fromStart } = require("../src/confine");
-const { toJson } = require("../src/json");
+const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
 
@@ -836,9 +836,12 @@ function planArgs(flags, url, outputs) {
   if (flags.words) {
     const { readDoc } = require("../src/doc");
     const { WORDS_MOST } = require("../src/words");
+    let read = null;
     try {
-      words = JSON.parse(readDoc(path.resolve(flags.words), WORDS_MOST, `--words ${flags.words}`));
+      read = readDoc(path.resolve(flags.words), WORDS_MOST, `--words ${flags.words}`);
+      words = JSON.parse(read);
     } catch (err) {
+      if (read !== null) throw new Error(`--words ${flags.words} is not JSON: ${whereItBreaks(read)}`);
       throw new Error(err.refused ? err.message : `--words ${flags.words}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
     }
   }

@@ -19,7 +19,7 @@ const { readBrand } = require("./brand");
 const audio = require("./audio");
 const { within, heldBackIn, tempDir, release, save, reason, linkEnd } = require("./out");
 const confine = require("./confine");
-const { toJson } = require("./json");
+const { toJson, whereItBreaks } = require("./json");
 const { readDoc, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
 const { MUSICFIT } = require("./pins");
@@ -72,15 +72,18 @@ const CONFINED = "and LAUNCH_FILM_CONFINE allows only files in film.json's folde
 
 // Reads and checks a film.json; returns { film, dir, brand, clips, problems }.
 // One that is no file, as a pipe or a device, or that is larger than
-// FILM_MOST, is refused as that before it is read (doc.js), and one that is
-// not there, or is no JSON, as before.
+// FILM_MOST, is refused as that before it is read (doc.js), one that is not
+// there as before, and one that is no JSON by where it breaks, quoting none
+// of it (frames.js, givenCuts).
 function loadFilm(file) {
   const dir = path.dirname(path.resolve(file));
   let film;
+  let read = null;
   try {
-    film = JSON.parse(readDoc(file, FILM_MOST));
+    read = readDoc(file, FILM_MOST);
+    film = JSON.parse(read);
   } catch (err) {
-    return { problems: [err.refused ? err.message : `${file} is not valid JSON: ${err.message}`] };
+    return { problems: [err.refused ? err.message : `${file} is not valid JSON: ${read === null ? err.message : whereItBreaks(read)}`] };
   }
   if (!film || typeof film !== "object" || Array.isArray(film)) return { problems: [`${file} must hold an object, such as { "look": "launch", "clips": [] }`] };
   const problems = [];
