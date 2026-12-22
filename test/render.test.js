@@ -458,6 +458,46 @@ test("a picture larger than Chrome takes in one file goes to the page as a copy 
   assert.ok(small.files["capture.png"].equals(fs.readFileSync(path.join(dir, "brand", "screenshot-1.png"))));
 });
 
+// Chrome draws neither a TGA nor a TIFF: a screen or shots clip that named
+// one was an empty window, and the render ended well.
+test("a picture of a kind Chrome does not draw goes to the page as a copy of a kind it does, in its own size and colours, and one of a kind it draws as it is", { skip: !available() && "ffmpeg not found", timeout: 120_000 }, async () => {
+  const { loadFilm, buildClip, brandColours } = require("../src/film");
+  const kinds = ["tga", "tif", "ppm", "bmp", "gif", "jpg"];
+  const dir = filmFolder({ clips: [
+    ...kinds.map((kind) => ({ kind: "screen", seconds: 2.5, image: `shot.${kind}`, mode: "pan" })),
+    { kind: "shots", seconds: 2.5, images: ["shot.tga", "shot.tif", "shot.bmp"] },
+    { kind: "logo", seconds: 2.5, logo: "brand/logo-header.png" },
+  ] });
+  for (const kind of kinds) {
+    const made = spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=c=0x2060C0:s=640x400,drawbox=x=0:y=0:w=320:h=400:c=0xE0A020:t=fill", "-frames:v", "1", "-update", "1", path.join(dir, `shot.${kind}`)], { encoding: "utf8" });
+    assert.equal(made.status, 0, made.stderr);
+  }
+  const loaded = loadFilm(path.join(dir, "film.json"));
+  assert.deepEqual(loaded.problems, []);
+  const fonts = { css: "", head: "Inter", body: "Inter", label: "JetBrains Mono", weight: { head: 700, body: 500 } };
+  const ctx = { look: "launch", port: false, fonts, colours: brandColours(loaded.brand), work: tmp(), lang: "", brand: loaded.brand, notes: [] };
+  const given = {};
+  for (const [i, clip] of loaded.clips.slice(0, -1).entries()) {
+    clip.render = clip.seconds;
+    const { files } = await buildClip(clip, ctx);
+    if (clip.kind === "screen") given[kinds[i]] = files["capture.jpg"];
+    else ["tga in shots", "tif in shots", "bmp in shots"].forEach((name, k) => (given[name] = files[`shot-${k}.jpg`]));
+  }
+  for (const [name, data] of Object.entries(given)) {
+    const file = path.join(dir, `shot.${name.split(" ")[0]}`);
+    if (/^(bmp|gif|jpg)/.test(name)) {
+      assert.ok(data.equals(fs.readFileSync(file)), `${name}: given as it is`);
+      continue;
+    }
+    assert.equal(data.toString("hex", 0, 3), "ffd8ff", name);
+    const copy = path.join(tmp(), "copy.jpg");
+    fs.writeFileSync(copy, data);
+    const [was, now] = [file, copy].map((at) => readPixels(at, 64));
+    assert.deepEqual([now.sourceWidth, now.sourceHeight], [640, 400], name);
+    for (const at of [4 * (20 * 64 + 10), 4 * (20 * 64 + 50)]) for (let c = 0; c < 3; c++) assert.ok(Math.abs(was.data[at + c] - now.data[at + c]) < 12, `${name}: ${[...now.data.subarray(at, at + 3)]} for ${[...was.data.subarray(at, at + 3)]}`);
+  }
+});
+
 // A zoom onto a small box draws the capture up to about 4 times the
 // window's width, so a detailed picture of 5900 px was copied as it was, and
 // the copy, still 68 MB, failed the clip in the page's own name for it.

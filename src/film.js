@@ -13,7 +13,7 @@ const motion = require("./motion");
 const { parseScene, resolveFonts, iconSvg } = require("./scene");
 const { renderPage, PAGE_FILE_MAX } = require("./chrome");
 const { pictureInput, picture, whole, writePicture, run, mustRun, pictureSize, readPixels, readSound, loudnessOf, loudnormPass, levelOf } = require("./ffmpeg");
-const { tell, pictureList, listed, SOUNDS } = require("./media");
+const { tell, tellPicture, pictureList, listed, SOUNDS } = require("./media");
 const { prepareLogo, prepareIcon } = require("./logo");
 const { readBrand } = require("./brand");
 const audio = require("./audio");
@@ -405,18 +405,24 @@ function topColour(file) {
   return `#${sum.map((v) => Math.round(v / (rows * p.width)).toString(16).padStart(2, "0")).join("")}`;
 }
 
+// The kinds of picture, as media.js tells them, that Chrome does not draw,
+// and null, one its first bytes do not tell, as a TGA. An SVG it would, but
+// not as the JPEG or PNG a page names each picture by.
+const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
+
 // The bytes a page is given for a picture the film names: the file as it is,
-// or, when it is larger than Chrome takes in one file (chrome.js), a copy of
-// what the page shows of it, `part(width, height)` ({ x, y, w, h }, the whole
-// picture when not given), that fits `maxW` x `maxH`, the most the page draws
-// it at, and is never larger than the picture, written to `out` (a PNG, or a
-// JPEG by its name). A screenshot of 80 MB rendered when pages were opened
+// or, when it is of a kind Chrome does not draw (UNDRAWN), which left the
+// clip's window empty, or larger than Chrome takes in one file (chrome.js), a
+// copy of what the page shows of it, `part(width, height)` ({ x, y, w, h },
+// the whole picture when not given), that fits `maxW` x `maxH`, the most the
+// page draws it at, and is never larger than the picture, written to `out` (a
+// PNG, or a JPEG by its name). A screenshot of 80 MB rendered when pages were opened
 // from the disk, and then failed. A copy that is still too large, as one of a
 // detailed picture a zoom draws nearly at its own size, is made smaller until
 // it fits, its size going with its pixels; `named` says which picture of the
 // film's it is, should none fit.
 async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = file }) {
-  if (fs.statSync(file).size <= PAGE_FILE_MAX) return fs.readFileSync(file);
+  if (fs.statSync(file).size <= PAGE_FILE_MAX && !UNDRAWN.has(tellPicture(file))) return fs.readFileSync(file);
   const info = pictureSize(file);
   const shown = part ? part(info.width, info.height) : { x: 0, y: 0, w: info.width, h: info.height };
   const crop = part ? `crop=${shown.w}:${shown.h}:${shown.x}:${shown.y},` : "";
