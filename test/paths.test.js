@@ -220,7 +220,7 @@ for (const name of ["lstatSync", "statSync"]) {
       [{ command: "check", film: `${base}/${long}.mp4` }, "The film", 260, /\.mp4 is not a file/],
       [{ command: "render", film: `${base}/${long}/film.json` }, "The film.json", 256, /film\.json has problems/],
       [{ command: "stills", source: `${long}.json` }, "The film.json", 261, /^launch-film: \S+ is not a file\n$/],
-      [{ command: "plan", url: "acme.com", words: `no-folder/${long}` }, "--words", 256, /: no such file/],
+      [{ command: "plan", url: "acme.com", words: `${base}/${long}` }, "--words", 256, /: no such file/],
       [{ command: "plan", url: "acme.com", brand: `${base}/${long}` }, "--brand", 256, /no brand\.json at/],
       [{ command: "check", film: "/no.mp4", cues: long }, "--cues", 256, /\/no\.mp4 is not a file/],
       [{ command: "plan", url: "acme.com", easybrandkit: `${base}/${long}/easybrandkit.js` }, "--easybrandkit", 256, null],
