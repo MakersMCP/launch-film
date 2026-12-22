@@ -16,7 +16,7 @@ const { snapshots } = require("./chrome");
 const { probe, pictureSize, coverPng } = require("./ffmpeg");
 const { prepareIcon, prepareLogo } = require("./logo");
 const { markEnd } = require("./plan");
-const { within, reason, save } = require("./out");
+const { within, reason, save, still, through } = require("./out");
 // A name film.json gives, and a path made from one, on one line and cut when
 // long (confine.js).
 const { said, saidPath, md } = require("./confine");
@@ -225,8 +225,9 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   const made = [];
   for (const [i, j] of jobs.entries()) {
     const raw = path.join(work, `${j.name}.raw.png`);
+    still(raw);
     try {
-      fs.writeFileSync(raw, shot[i].png);
+      fs.writeFileSync(through(raw), shot[i].png);
     } catch (err) {
       throw new Error(`making ${path.join(run.part, `${j.name}.png`)}: ${reason(err)}`);
     }

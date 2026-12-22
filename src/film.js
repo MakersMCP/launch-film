@@ -17,7 +17,7 @@ const { tell, tellPicture, pictureList, listed, SOUNDS } = require("./media");
 const { prepareLogo, prepareIcon } = require("./logo");
 const { readBrand } = require("./brand");
 const audio = require("./audio");
-const { within, heldBackIn, tempDir, release, save, reason, linkEnd } = require("./out");
+const { within, heldBackIn, tempDir, release, save, reason, linkEnd, still } = require("./out");
 const confine = require("./confine");
 const { toJson, whereItBreaks } = require("./json");
 const { readDoc, largerThan } = require("./doc");
@@ -677,6 +677,7 @@ async function addSound({ video, wav, out, seconds, tries }) {
     // its ceiling, is as loud as it gets once the gain is at its end.
     if (gain === last.gain && ceiling === last.ceiling) break;
   }
+  still(out);
   fs.renameSync(best.file, out);
   return best.level;
 }

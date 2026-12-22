@@ -151,6 +151,49 @@ function cuts(name) {
 }
 const stills = (args, env) => spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "stills", ...args], { encoding: "utf8", timeout: 200_000, env: { ...process.env, ...env } });
 
+test("what Chrome drew is written in the run's own part folder alone, and nowhere once something else has that folder's name", { skip: process.platform === "win32" ? "links need rights on Windows" : !available() && "ffmpeg not found" }, () => {
+  // Once the pages would be drawn, and, on Linux, as the first picture is
+  // written: elsewhere that step goes by the name.
+  for (const late of process.platform === "linux" ? [false, true] : [false]) {
+    const dir = tmp();
+    fs.cpSync(fixture, path.join(dir, "brand"), { recursive: true });
+    const words = JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8"));
+    const filmFile = path.join(dir, "film.json");
+    fs.writeFileSync(filmFile, JSON.stringify(planFilm(readBrand(path.join(dir, "brand", "brand.json")), words, { filmDir: dir })));
+    const other = path.join(tmp(), ".work", "og.raw.png");
+    fs.mkdirSync(path.dirname(other));
+    fs.writeFileSync(other, "their picture");
+    // In the CLI's own process no page is drawn and no typeface fetched, and
+    // the part folder's name becomes another folder's.
+    const stub = path.join(tmp(), "stub.js");
+    fs.writeFileSync(stub, `const fs = require("fs");
+const path = require("path");
+const [src, dir, other, late] = ${JSON.stringify([path.join(__dirname, "..", "src"), dir, path.dirname(path.dirname(other)), late])};
+const change = () => {
+  const part = path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith(".launch-film-part-")));
+  fs.renameSync(part, path.join(dir, "moved"));
+  fs.symlinkSync(other, part);
+};
+const write = fs.writeFileSync;
+if (late) fs.writeFileSync = (at, ...rest) => {
+  if (path.basename(String(at)) === "og.raw.png") change();
+  return write(at, ...rest);
+};
+require(path.join(src, "fonts")).loadFont = async () => "";
+require(path.join(src, "chrome")).snapshots = async (pages) => {
+  if (!late) change();
+  return pages.map(() => ({ png: Buffer.from("a picture"), errors: [] }));
+};
+`);
+    const r = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "stills", filmFile, "--for", "og"],
+      { encoding: "utf8", timeout: 60_000, env: { ...process.env, NODE_OPTIONS: preload(stub) } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.ok(r.stderr.includes(`something else stands in its place, so nothing is moved or removed through that name; it is ${path.join(dir, "moved")} now`), r.stderr);
+    assert.equal(fs.readFileSync(other, "utf8"), "their picture");
+    assert.ok(!fs.existsSync(path.join(dir, "stills")));
+  }
+});
+
 test("an app icon or a square logo that cannot be written, as on a full disk, fails the stills", { skip: noShell, timeout: 240_000 }, async () => {
   // The app icon, then a brand with no app and a square logo of its own.
   let { dir, filmFile } = plannedFolder();

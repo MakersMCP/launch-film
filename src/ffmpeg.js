@@ -42,7 +42,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { track, full, reason } = require("./out");
+const { track, full, reason, still, through } = require("./out");
 const { short, programFile } = require("./programs");
 const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
@@ -241,7 +241,12 @@ function whole(file) {
 // own words. The file is cleared first, so that one left there is never
 // taken for the new one.
 async function writePicture(args, file, what, { none = null, ...opts } = {}) {
-  fs.rmSync(file, { force: true });
+  still(file);
+  try {
+    fs.rmSync(through(file), { force: true });
+  } catch (err) {
+    throw new Error(`${what}: ${reason(err)}`);
+  }
   const r = await run([...args, ...picture(file)], opts);
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   const nothing = !fs.existsSync(file) && (r.code === 0 || /Nothing was written into output file|Output file is empty/.test(r.stderr));
@@ -301,6 +306,9 @@ function stoppedSync(r, name, what) {
   return Object.assign(new Error(`${what}: ${why({ signal: r.signal }, { name })}`), { signal: r.signal });
 }
 
+// Whether ffmpeg says, on a line of its own, that `file` is there already.
+const taken = (said, file) => `\n${said}`.includes(`\nFile '${file}' already exists. Exiting.`);
+
 // Runs ffmpeg and resolves { code, signal, stderr } (the end of it). A
 // filter's own report (ebur128's summary) needs loglevel "info". Given
 // `cwd`, ffmpeg starts in that folder, so a filter writes a file there by
@@ -314,20 +322,26 @@ function stoppedSync(r, name, what) {
 // is the first thing set, and its pipes are touched only when it has them.
 // Touched as they were, they threw, and the error had no listener, which
 // ended launch-film with Node's stack trace.
+//
+// It writes over no file (-n): one at the name it is given is not the run's
+// own, as where another folder came to the part folder's name since the look
+// at it. ffmpeg 8 says so and ends well (taken), and that is a failure too.
 function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null } = {}) {
   return new Promise((resolve) => {
     // Its pictures named as forFfmpeg names them; a copy it could not make
-    // fails the command as ffmpeg's own failure would.
+    // fails the command as ffmpeg's own failure would, and so does a part
+    // folder it would write in that is not the run's any more (out.js still).
     let p = null;
     let program;
     try {
+      for (const at of [cwd, args[args.length - 1]]) if (at && path.isAbsolute(at)) still(at);
       p = forFfmpeg(args, cwd);
       program = ffmpegPath();
     } catch (err) {
       if (p) p.done();
       return resolve({ code: -1, signal: null, stderr: err.message });
     }
-    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-y", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: wholePath(process.env), ...(p.cwd ? { cwd: p.cwd } : {}) }));
+    const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-n", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: wholePath(process.env), ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
       p.done();
       resolve({ code: -1, signal: null, stderr: err.message, short: short(err, "ffmpeg") });
@@ -347,7 +361,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
     child.on("close", (code, signal) => {
       if (timer) clearTimeout(timer);
       p.done();
-      resolve({ code, signal, stderr: p.said(late ? `${stderr}\nit took longer than ${Math.round(timeout / 1000)} s` : stderr) });
+      resolve({ code: code === 0 && taken(stderr, p.args[p.args.length - 1]) ? 1 : code, signal, stderr: p.said(late ? `${stderr}\nit took longer than ${Math.round(timeout / 1000)} s` : stderr) });
     });
     if (input) {
       child.stdin.on("error", () => {});

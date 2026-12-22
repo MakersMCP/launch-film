@@ -5,7 +5,10 @@
 // inside the folder the files go to when that folder is there, and next to
 // it when the run makes it, so it is on the same disk and gets the same mode
 // and default ACL (it is made with mkdirSync: mkdtemp's 0700 would shut out
-// the others a default ACL lets in). To put the files in place, each earlier
+// the others a default ACL lets in). It has that mode again as it becomes the
+// folder the run makes, and is this user's alone until then (shut), so that
+// all there is in it is the run's own, where others may write in a folder
+// made there as well. To put the files in place, each earlier
 // file or folder the run replaces is moved aside into the part folder, the
 // new one is moved in, and the part folder, with the earlier files in it,
 // is removed last: at no moment are both gone. A run that fails, is refused
@@ -28,6 +31,17 @@
 // aside go in the .old of a part folder that is in the folder they come
 // from, by their paths from it.
 //
+// A run goes back to its part folder by its name, and to the folders in it
+// and to a lock too. In a folder that others may write to as well, another
+// folder or a link can come to stand under such a name while the run works,
+// so each of them is held by the numbers its disk gave it (hold), and looked
+// at right before each step that writes, lists, moves or removes by its name
+// (still). Where it is not the one held any more, the run stops there, says
+// so, and moves and removes nothing through that name. On Linux the steps
+// taken here go by the descriptor that holds the folder (through), so they
+// stay in that folder whatever comes to its name right after the look; ffmpeg,
+// Chrome and easybrandkit are given it by its name.
+//
 // A stop (Ctrl-C, SIGTERM, SIGHUP) passes its signal on to the Chrome,
 // ffmpeg and easybrandkit the runs started, kills those still running after
 // STOP_WAIT, with the Chrome easybrandkit started (watch), removes every
@@ -41,7 +55,9 @@
 // folder is never removed, but kept under a name no run removes, with a
 // note of what is in it (sweep). Only this user's own part folders and temp
 // folders are looked at: in a folder others write to as well (/tmp), what
-// another user left, or put there to look like a run's, is left alone.
+// another user left, or put there to look like a run's, is left alone, and
+// so is a folder of this user's that no run made, which the mark a run
+// leaves in each part folder tells (MARK).
 
 const fs = require("fs");
 const os = require("os");
@@ -52,6 +68,9 @@ const { readDoc } = require("./doc");
 const { writeAll } = require("./params");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
+// The file a run makes first in each part folder, with that folder's own
+// number on its disk in it.
+const MARK = ".launch-film-part";
 const STALE = 15 * 60 * 1000;
 const STOP_WAIT = 400;
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", ...(process.platform === "win32" ? ["SIGBREAK"] : [])];
@@ -86,9 +105,9 @@ let hooked = false;
 let listening = false;
 
 // Undefined when nothing is there, a path through a file included.
-const lstat = (at) => {
+const lstat = (at, options) => {
   try {
-    return fs.lstatSync(at, { throwIfNoEntry: false });
+    return fs.lstatSync(at, { throwIfNoEntry: false, ...options });
   } catch (err) {
     if (err.code === "ENOTDIR") return undefined;
     throw err;
@@ -210,6 +229,194 @@ function mine(at) {
   return Boolean(s) && s.isDirectory() && (uid() === null || s.uid === uid());
 }
 
+// The folders the runs go back to by their names, each with the numbers its
+// disk gave it (dev and ino). Each is held open too where the system opens a
+// folder, and is asked for its numbers as they are now: a disk with no such
+// numbers of its own, as one with FAT, gives a folder that nothing has open
+// another one after a while. They are read whole, as those of some disks on
+// Windows are larger than a number of Node's holds.
+const holding = new Map();
+const numbers = (at) => {
+  const s = lstat(at, { bigint: true });
+  return s && s.isDirectory() ? s : null;
+};
+
+// Holds the folder `at`. False where no folder of its own is there, as where
+// a link is. On Linux `by` is its path by its descriptor.
+function hold(at) {
+  const s = numbers(through(at));
+  if (!s) return false;
+  const one = { dev: s.dev, ino: s.ino, fd: null, by: null };
+  try {
+    if (process.platform !== "win32") one.fd = fs.openSync(through(at), fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    const by = `/proc/self/fd/${one.fd}`;
+    if (process.platform === "linux" && fs.statSync(by).isDirectory()) one.by = by;
+  } catch {
+    // No descriptor is left for it, or no /proc is there: the numbers it has
+    // now tell it, and the steps in it go by its name.
+  }
+  holding.set(at, one);
+  return true;
+}
+
+// The path a step takes to `at`: on Linux by the descriptor of the innermost
+// held folder it is in, and elsewhere `at` itself. A held folder goes by its
+// name in the folder it is in, and is listed by `itself`.
+function through(at) {
+  let over = null;
+  for (const [folder, { by }] of holding) if (by && folder !== at && inside(at, folder) && (!over || inside(folder, over))) over = folder;
+  return over ? path.join(holding.get(over).by, path.relative(over, at)) : at;
+}
+const itself = (at) => (holding.has(at) && holding.get(at).by) || through(at);
+
+// Lets go of the folder `at` and of those in it.
+function drop(at) {
+  for (const [folder, { fd }] of holding) {
+    if (!inside(folder, at)) continue;
+    holding.delete(folder);
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+// Whether what stands at `place` is the folder held as `folder`.
+function standsAt(folder, place = folder) {
+  const s = numbers(place);
+  if (!s) return false;
+  const { fd, by, dev, ino } = holding.get(folder);
+  try {
+    const its = fd === null ? { dev, ino } : fs.fstatSync(fd, { bigint: true });
+    if (s.dev === its.dev && s.ino === its.ino) return true;
+    // A disk can give a folder another number at every look, as some reached
+    // over a network do. Linux tells where the one held is all the same.
+    return Boolean(by) && fs.readlinkSync(by) === fs.realpathSync.native(place);
+  } catch {
+    // Removed on a network disk, by another machine.
+    return false;
+  }
+}
+
+// Where the folder held as `folder` is now: under its name, or another one,
+// in the folder it was made in, wherever that is now. Null where it is not
+// there.
+function nowAt(folder) {
+  const parent = path.dirname(folder);
+  const home = holding.has(parent) ? nowAt(parent) : parent;
+  if (home === null) return null;
+  const at = (name) => path.join(home, name);
+  if (standsAt(folder, at(path.basename(folder)))) return at(path.basename(folder));
+  try {
+    const name = fs.readdirSync(home).find((one) => standsAt(folder, at(one)));
+    return name === undefined ? null : at(name);
+  } catch {
+    return null;
+  }
+}
+
+// The error for the path `at` where a held folder that it is in, or is, does
+// not stand under its name any more, or the system does not let it be looked
+// at, else null. It names the outermost, and where that is now.
+function changed(at) {
+  const over = [...holding.keys()].filter((folder) => inside(at, folder));
+  let folder;
+  let now;
+  try {
+    if (over.every((one) => standsAt(one))) return null;
+    folder = over.find((one) => !standsAt(one)) || over[0];
+    now = nowAt(folder);
+  } catch (err) {
+    return err;
+  }
+  return Object.assign(new Error(`${path.basename(folder)}, a folder a run made in ${shown(path.dirname(folder))}, is not there any more, or something else stands in its place, so nothing is moved or removed through that name${now && now !== folder ? `; it is ${shown(now)} now` : ""}`), { changed: true, at: null });
+}
+
+// Asked right before each step that goes by the path `at`: throws where it
+// leads through a held folder's name to something else.
+function still(at) {
+  const err = changed(at);
+  if (err) throw err;
+}
+
+// Makes the folder `at` of the run's own and holds it. One that has
+// something in it already is not the one just made. What cannot be held goes
+// again, where it is as empty as it was made. A part folder is `shut` before
+// that look, and one that is not the run's gets its mode back.
+function make(at, then = () => {}) {
+  still(at);
+  fs.mkdirSync(through(at));
+  let why = null;
+  try {
+    if (hold(at)) {
+      then(at);
+      if (!fs.readdirSync(itself(at)).length) return;
+    }
+  } catch (err) {
+    why = err;
+  }
+  reopen(at);
+  drop(at);
+  try {
+    fs.rmdirSync(through(at));
+  } catch {
+    // Not the folder it made.
+  }
+  throw why || Object.assign(new Error(`something else came in the place of ${path.basename(at)}, the folder the run had just made in ${shown(path.dirname(at))}`), { changed: true, at: null });
+}
+
+// Makes the folder `at` in a held one, with those on the way to it.
+function makeIn(at) {
+  if (holding.has(at)) return;
+  makeIn(path.dirname(at));
+  make(at);
+}
+
+// Shuts the held folder `at` to everyone but this user, by its descriptor and
+// never by its name. A folder whose files are its group's (setgid) stays one,
+// and a disk that keeps no modes, as one with FAT, may refuse.
+function shut(at) {
+  const one = holding.get(at);
+  if (one.fd === null) return;
+  one.mode = fs.fstatSync(one.fd).mode & 0o7777;
+  chmod(one.fd, (one.mode & 0o7000) | 0o700);
+}
+
+// Gives the folder that was shut the mode it was made with again.
+function reopen(at) {
+  const { fd, mode } = holding.get(at) || {};
+  if (mode !== undefined) chmod(fd, mode);
+}
+function chmod(fd, mode) {
+  try {
+    fs.fchmodSync(fd, mode);
+  } catch {
+    // It stays as that disk has it.
+  }
+}
+
+// Makes the part folder `at`, with MARK in it, by which a later run knows it
+// should this one be killed outright: that run has no numbers of it. The
+// group may not write to the mark, whatever the umask, so what it holds is
+// what the run wrote.
+function makePart(at) {
+  make(at, shut);
+  try {
+    fs.writeFileSync(through(path.join(at, MARK)), String(holding.get(at).ino), { flag: "wx", mode: 0o644 });
+  } catch {
+    // As on a full disk: a later run leaves the folder where it is then.
+  }
+}
+
+// Whether the held folder `at` is a part folder that a run of this user's
+// made: its MARK is this user's own file and holds the folder's number.
+function known(at) {
+  try {
+    const mark = through(path.join(at, MARK));
+    const s = lstat(mark);
+    return s.isFile() && (uid() === null || s.uid === uid()) && readDoc(mark, 32) === String(holding.get(at).ino);
+  } catch {
+    return false;
+  }
+}
+
 // A system error's reason without the call and the path Node adds to it:
 // "no space left on device (ENOSPC)". Node's own message for a write that
 // fails names no file, so what was written is said with it (save). Node 24's
@@ -236,8 +443,9 @@ function full(file) {
 
 // Writes a file, and fails with the file and the reason.
 function save(file, data) {
+  still(file);
   try {
-    fs.writeFileSync(file, data);
+    fs.writeFileSync(through(file), data);
   } catch (err) {
     throw new Error(`writing ${file}: ${reason(err)}${err.code === "ENOSPC" ? `. ${full(file)}` : ""}`);
   }
@@ -296,13 +504,16 @@ function copyPlain(from, to, real = fs.realpathSync.native(from)) {
     return place;
   };
   eachPlain(from, look, [real]);
-  fs.mkdirSync(to, { recursive: true });
+  still(to);
+  fs.mkdirSync(through(to), { recursive: true });
   eachPlain(from, (source, rel, folder) => {
     // Looked at again as it is copied, in case a link changed since, and
     // copied from the place it was found at.
     const place = look(source, rel, folder);
-    if (folder) fs.mkdirSync(path.join(to, rel), { recursive: true });
-    else fs.copyFileSync(place, path.join(to, rel));
+    still(to);
+    const copy = through(path.join(to, rel));
+    if (folder) fs.mkdirSync(copy, { recursive: true });
+    else fs.copyFileSync(place, copy);
   }, [real]);
 }
 
@@ -322,11 +533,16 @@ const plain = (name) => String(name).replace(/[\\\p{Cc}\p{Cf}\u2028\u2029]/gu, (
 // files (of 20 folders of 400 files that another process emptied meanwhile
 // it left 20, and Node 22 none), and its own retries do not wait. A folder
 // still there is removed by the system's own call, which takes an empty one
-// and says why another stays.
+// and says why another stays. What is in a folder that is held goes one entry
+// after another (clearOut).
 const AGAIN = new Set(["EBUSY", "EMFILE", "ENFILE", "ENOENT", "ENOTEMPTY", "EPERM"]);
 function remove(at, why = () => {}) {
   for (let tries = 1; ; tries++) {
     try {
+      if ([...holding.keys()].some((folder) => inside(at, folder))) {
+        clearOut(at);
+        return true;
+      }
       fs.rmSync(at, { recursive: true, force: true });
       const left = lstat(at);
       if (left && left.isDirectory()) fs.rmdirSync(at);
@@ -334,22 +550,46 @@ function remove(at, why = () => {}) {
       return true;
     } catch (err) {
       // Node 24 gives an error it has no words for no code.
-      if (tries > 5 || (err.code && !AGAIN.has(err.code))) {
-        why(err);
+      const other = err.changed ? err : changed(at);
+      if (other || tries > 5 || (err.code && !AGAIN.has(err.code))) {
+        why(other || err);
         return false;
       }
     }
     pause(100 * tries);
   }
 }
-// Removes what is at `at`, a name every run gives, as a lock's, in one go: a
-// run that waits for it makes its own there at once, which a second look
-// would take for this one.
-function removeOnce(at) {
+// Removes what is at `at`, a held folder or in one, with each folder on the
+// way down held while it is gone through, and a look right before each entry:
+// Node 22's fs.rmSync goes through a folder by its name to the end, whatever
+// came to stand there meanwhile. The mark goes last, so a part folder whose
+// removal is cut short is known for one all the same, and one with nothing
+// but its mark in it goes with no descriptor left to read it.
+function clearOut(at) {
+  const s = lstat(through(at));
+  still(at);
+  if (!s) return;
+  if (!s.isDirectory()) {
+    fs.rmSync(through(at), { force: true });
+    return;
+  }
+  const here = !holding.has(at);
+  // A link that came there since is no folder to go through: the next try
+  // takes it as what it is.
+  if (here && !hold(at)) throw new Error(`something else came in the place of ${at}`);
   try {
-    fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  } catch {
-    // Taken over by its age.
+    let names = [MARK];
+    try {
+      names = fs.readdirSync(itself(at)).sort((a, b) => (a === MARK) - (b === MARK));
+    } catch (err) {
+      if (!["EMFILE", "ENFILE"].includes(err.code)) throw err;
+    }
+    for (const name of names) clearOut(path.join(at, name));
+    still(at);
+    fs.rmdirSync(through(at));
+    drop(at);
+  } finally {
+    if (here) drop(at);
   }
 }
 
@@ -435,8 +675,9 @@ function begin(dir) {
   if (lstat(base) && !isDir(base)) throw new Error(`${shown(base)} is a file, not a folder`);
   const part = path.join(home, partName());
   try {
+    still(home);
     makeFolder(home);
-    fs.mkdirSync(part);
+    makePart(part);
   } catch (err) {
     // The folders it made go, and the refusal names the folder it could
     // not write in, not the part folder, which is the run's own business.
@@ -475,6 +716,7 @@ function begin(dir) {
 
 function output(run, name, whole) {
   if (!name || name !== path.basename(name) || name.startsWith(".launch-film-")) throw new Error(`"${name}" cannot be an output's name`);
+  still(run.part);
   run.outputs.set(name, whole || run.outputs.get(name) || false);
   return path.join(run.part, name);
 }
@@ -503,8 +745,10 @@ function ended(run) {
 // is tried again a few times, unless `done()` says there is no point.
 function rename(from, to, done = () => false) {
   for (let tries = 0; ; tries++) {
+    still(from);
+    still(to);
     try {
-      fs.renameSync(from, to);
+      fs.renameSync(through(from), through(to));
       return;
     } catch (err) {
       if (process.platform === "win32" && ["EPERM", "EBUSY", "EACCES"].includes(err.code) && tries < 5 && !done()) {
@@ -516,14 +760,29 @@ function rename(from, to, done = () => false) {
   }
 }
 
-// Moves one entry, and notes the move so it can be undone.
-function move(from, to, moved, rel) {
+// Renames the held folder `from` to `to` and lets go of it. Anything else
+// that came to its name right then goes back there. Only where it is held
+// open: a disk with FAT can give a folder another number with its new name.
+function renameHeld(from, to, done) {
+  rename(from, to, done);
+  if (holding.get(from).fd !== null && !standsAt(from, through(to))) {
+    fs.renameSync(through(to), through(from));
+    rename(from, to);
+  }
+  drop(from);
+}
+
+// Moves one entry, and notes the move so it can be undone. The part folder
+// the earlier files go aside in is in the folder the new ones go to, so a look
+// at it tells of that folder as well.
+function move(ctx, from, to, rel) {
+  still(ctx.old);
   try {
     rename(from, to);
   } catch (err) {
     throw Object.assign(err, { at: rel });
   }
-  moved.push([from, to]);
+  ctx.moved.push([from, to]);
 }
 
 // Puts one output in place: a file, or a folder named whole, replaces the
@@ -542,20 +801,28 @@ function place(ctx, from, to, rel, whole) {
     let source = from;
     if (fs.statSync(to).dev !== fs.statSync(from).dev) {
       source = path.join(to, partName());
-      fs.mkdirSync(source);
+      makePart(source);
       ctx.run.stages.push(source);
-      for (const name of fs.readdirSync(from)) if (!name.startsWith(".")) fs.cpSync(path.join(from, name), path.join(source, name), { recursive: true });
+      for (const name of fs.readdirSync(itself(from))) {
+        if (name.startsWith(".")) continue;
+        still(from);
+        still(source);
+        fs.cpSync(through(path.join(from, name)), through(path.join(source, name)), { recursive: true });
+      }
       into = { ...ctx, old: path.join(source, ".old"), home: to };
-    }
-    for (const name of fs.readdirSync(source)) if (!name.startsWith(".")) place(into, path.join(source, name), path.join(to, name), path.join(rel, name), false);
+    } else if (!hold(source)) throw Object.assign(new Error("something else came in the place of a folder the run made"), { at: rel });
+    // Listed first and looked at after, so the names are the run's own.
+    const names = fs.readdirSync(itself(source));
+    still(source);
+    for (const name of names) if (!name.startsWith(".")) place(into, path.join(source, name), path.join(to, name), path.join(rel, name), false);
     return;
   }
   if (there) {
     const aside = path.join(ctx.old, path.relative(ctx.home, to));
-    fs.mkdirSync(path.dirname(aside), { recursive: true });
-    move(to, aside, ctx.moved, rel);
+    makeIn(path.dirname(aside));
+    move(ctx, to, aside, rel);
   }
-  move(from, to, ctx.moved, rel);
+  move(ctx, from, to, rel);
 }
 
 // A process's fields in /proc/<pid>/stat after its name (Linux), else null:
@@ -594,17 +861,45 @@ function leftBehind(pid, made) {
   return started !== null && started > made + 2000;
 }
 
-// What is in the lock at `at`: the pid it holds (0 when it has none yet) and
-// its stat, null once it is gone. The pid is read as a document is (doc.js),
-// as a run that found a named pipe of that name there waited on it for good.
+// What is in the lock at `at`: the pid it holds (0 when it has none yet), its
+// stat, null once it is gone, and whether it is a run's lock at all, a folder
+// with nothing but a pid in it, or what a network disk keeps of one that is
+// read as it goes. The pid is read as a document is (doc.js), as a run that
+// found a named pipe of that name there waited on it for good.
 function readLock(at) {
   let pid = 0;
+  let names = [];
   try {
-    pid = Number(readDoc(path.join(at, "pid"), PID_MOST)) || 0;
+    names = fs.readdirSync(itself(at));
+    pid = Number(readDoc(through(path.join(at, "pid")), PID_MOST)) || 0;
   } catch {
     // Not written yet, let go meanwhile, or no pid of a run's.
   }
-  return { pid, s: lstat(at) };
+  const s = lstat(at);
+  return { pid, s, ours: Boolean(s) && s.isDirectory() && names.every((name) => name === "pid" || name.startsWith(".nfs")) };
+}
+
+// Removes the lock at `at`: its pid, and then the folder, so one that holds
+// anything else stays, whole. In one go, as its name is one every run gives:
+// a run that waits for it makes its own there at once, which a second look
+// would take for this one.
+function unlock(at) {
+  if (!holding.has(at) && !hold(at)) return;
+  for (let tries = 0; tries < 6; tries++) {
+    try {
+      if (readLock(at).ours) {
+        still(at);
+        fs.rmSync(through(path.join(at, "pid")), { force: true });
+        fs.rmdirSync(through(at));
+      }
+      break;
+    } catch (err) {
+      // Taken over by its age, or, on Windows, held open for a moment.
+      if (err.code === "ENOENT" || !AGAIN.has(err.code)) break;
+    }
+    pause(100);
+  }
+  drop(at);
 }
 
 // Moves aside a lock a run killed outright left. One run at a time does:
@@ -636,10 +931,15 @@ function takeOver(at) {
   const aside = `${at}-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
   let moved = false;
   try {
-    const { pid, s } = readLock(at);
+    const { pid, s, ours } = readLock(at);
     if (!s) return true;
-    if (!leftBehind(pid, s.mtimeMs)) return null;
+    if (!ours || !leftBehind(pid, s.mtimeMs)) return null;
     fs.renameSync(at, aside);
+    // What came to the lock's name right then and is none goes back there.
+    if (!readLock(aside).ours) {
+      fs.renameSync(aside, at);
+      return null;
+    }
     moved = true;
   } catch (err) {
     // Gone meanwhile: the run that held it let go.
@@ -651,7 +951,7 @@ function takeOver(at) {
       // Taken for one left behind: the run that did goes on regardless.
     }
   }
-  if (moved) remove(aside);
+  if (moved) unlock(aside);
   return true;
 }
 
@@ -665,22 +965,26 @@ async function lock(dir, base = dir) {
   const since = Date.now();
   for (;;) {
     if (stopping) throw stoppedError();
+    still(at);
     let made = false;
     try {
-      fs.mkdirSync(at);
+      make(at);
       made = true;
-      fs.writeFileSync(path.join(at, "pid"), String(process.pid));
-      return () => removeOnce(at);
+      fs.writeFileSync(through(path.join(at, "pid")), String(process.pid), { flag: "wx" });
+      return () => unlock(at);
     } catch (err) {
       // Taken over before it got its pid, its run held up for seconds: it
-      // is lost, and the next try is as good as the first.
-      if (!(made && err.code === "ENOENT")) {
+      // is lost, and the next try is as good as the first. So it is where
+      // the other run's pid is there already, or its lock in this one's place.
+      if (!err.changed && err.code !== "EEXIST" && !(made && err.code === "ENOENT")) {
         // One that could not get its pid, as on a full disk, is not left.
-        if (made) removeOnce(at);
-        if (made || err.code !== "EEXIST") throw Object.assign(err, { at: path.relative(base, at) });
+        if (made) unlock(at);
+        throw Object.assign(err, { at: path.relative(base, at) });
       }
+      drop(at);
     }
-    const { pid, s } = readLock(at);
+    const { pid, s, ours } = readLock(at);
+    if (s && !ours) throw Object.assign(new Error(`${shown(at)} stands where a run makes its lock, and is none: move it elsewhere, and run again`), { at: null });
     // Why a lock left behind could not be moved aside. Such a lock is waited
     // for as one another run holds, and then refused.
     let stuck = null;
@@ -790,15 +1094,21 @@ async function commit(run) {
   if (run.ended) return;
   if (stopping) throw stoppedError();
   const { part, dir } = run;
+  // Looked for first, and the folder looked at after, so none of the run's
+  // files is taken for one it did not write.
   const names = [...run.outputs.keys()].filter((name) => lstat(path.join(part, name)));
+  const other = changed(part);
+  if (other) throw failed(run, other, [], []);
   if (!lstat(dir)) {
     // The run makes the folder: its part folder becomes it, less the work
     // files.
-    for (const name of fs.readdirSync(part)) if (!run.outputs.has(name)) remove(path.join(part, name));
+    for (const name of fs.readdirSync(itself(part))) if (!run.outputs.has(name)) remove(path.join(part, name));
     try {
-      rename(part, dir, () => Boolean(lstat(dir)));
+      reopen(part);
+      renameHeld(part, dir, () => Boolean(lstat(dir)));
       return finish(run, names);
     } catch (err) {
+      if (holding.has(part)) shut(part);
       // Made meanwhile by another run: the files go in one by one, below.
       if (!lstat(dir)) throw failed(run, err, [], []);
     }
@@ -842,11 +1152,10 @@ async function commit(run) {
       let aside = part;
       if (path.dirname(part) !== dir) {
         aside = path.join(dir, partName());
-        fs.mkdirSync(aside);
+        makePart(aside);
         run.stages.push(aside);
       }
       ctx.old = path.join(aside, ".old");
-      fs.mkdirSync(ctx.old, { recursive: true });
       for (const name of names) place(ctx, path.join(part, name), path.join(dir, name), name, run.outputs.get(name));
     } catch (err) {
       // Undone in reverse: each new file back to where it came from, each
@@ -856,7 +1165,7 @@ async function commit(run) {
       const left = [];
       for (const [from, to] of ctx.moved.reverse()) {
         try {
-          fs.renameSync(to, from);
+          rename(to, from);
         } catch {
           if (asides.some((a) => inside(to, a))) stuck.push(to);
           else left.push(shown(to));
@@ -887,6 +1196,9 @@ function writtenIn(dir, rel) {
 // reason is the system's.
 function failed(run, err, stuck, left) {
   run.said = true;
+  // Whatever a step said of it, a folder of the run's that is not under its
+  // name any more is why.
+  err = [run.part, ...run.stages].map(changed).find(Boolean) || err;
   const at = shown(path.join(run.dir, err.at || ""));
   const held = process.platform === "win32" && ["EBUSY", "EPERM", "EACCES"].includes(err.code);
   // A message that names its own paths (a lock another run holds) is said
@@ -910,12 +1222,19 @@ function failed(run, err, stuck, left) {
 function keep(run, stuck) {
   ended(run);
   const kept = [];
+  const rest = [];
   for (const folder of [run.part, ...run.stages]) {
-    const mine = stuck.filter((f) => inside(f, path.join(folder, ".old"))).map((f) => path.relative(path.join(folder, ".old"), f));
-    if (mine.length) kept.push(keepFolder(folder, mine, `launch-film could not put these earlier files back in ${shown(path.dirname(folder))}`));
+    const old = path.join(folder, ".old");
+    const mine = stuck.filter((f) => inside(f, old)).map((f) => path.relative(old, f));
+    // Where something else has their folder's name, they are where it is now.
+    const at = mine.length ? nowAt(old) : null;
+    if (!mine.length) rest.push(folder);
+    else if (at === old) kept.push(keepFolder(folder, mine, `launch-film could not put these earlier files back in ${shown(path.dirname(folder))}`));
+    else kept.push(at || `the .old of ${path.basename(folder)}, wherever that is now`);
   }
   // The rest of what the run made goes.
-  for (const folder of [run.part, ...run.stages]) if (lstat(folder) && !kept.includes(folder)) remove(folder);
+  for (const folder of rest) if (holding.has(folder)) remove(folder);
+  for (const folder of [run.part, ...run.stages]) drop(folder);
   // A folder kept under its own name stays where it is: said by that path.
   const at = places.findIndex(([part]) => part === run.part);
   if (at >= 0) places.splice(at, 1);
@@ -934,17 +1253,20 @@ function keep(run, stuck) {
 function keepFolder(folder, files, what) {
   const home = shown(path.dirname(folder));
   try {
-    fs.writeFileSync(path.join(folder, "launch-film-kept.txt"), `${oneLine(what)}:\n${files.map((f) => `  ${plain(f)}`).join("\n")}\n` +
+    still(folder);
+    fs.writeFileSync(through(path.join(folder, "launch-film-kept.txt")), `${oneLine(what)}:\n${files.map((f) => `  ${plain(f)}`).join("\n")}\n` +
       `They are in .old here, each by its path from ${oneLine(home)}. Put back the ones you want, then remove this folder: launch-film leaves it alone.\n`, { flag: "wx" });
   } catch {
     // Kept all the same.
   }
   const name = path.join(path.dirname(folder), path.basename(folder).replace(/^\.launch-film-part-/, "launch-film-kept-"));
   try {
-    fs.renameSync(folder, name);
+    reopen(folder);
+    renameHeld(folder, name);
     return name;
   } catch {
-    return folder;
+    // It has the name it had, or one it was given since.
+    return nowAt(folder) || folder;
   }
 }
 
@@ -952,10 +1274,11 @@ function keepFolder(folder, files, what) {
 // a link. What is not this user's to change stays as it is.
 function makeWritable(folder) {
   try {
+    still(folder);
     const s = lstat(folder);
     if (!s || !s.isDirectory()) return;
-    fs.chmodSync(folder, s.mode | 0o700);
-    for (const name of fs.readdirSync(folder)) makeWritable(path.join(folder, name));
+    fs.chmodSync(through(folder), s.mode | 0o700);
+    for (const name of fs.readdirSync(through(folder))) makeWritable(path.join(folder, name));
   } catch {
     // The removal says why.
   }
@@ -970,8 +1293,13 @@ function makeWritable(folder) {
 function tidy(folder) {
   if (remove(folder)) return;
   makeWritable(path.join(folder, ".old"));
-  let why = "";
-  if (remove(folder, (err) => (why = reason(err)))) return;
+  let err = null;
+  if (remove(folder, (e) => (err = e))) return;
+  const why = reason(err);
+  if (err.changed) {
+    found.push(why);
+    return;
+  }
   const home = shown(path.dirname(folder));
   const files = earlier(folder);
   if (!files.length) {
@@ -984,7 +1312,10 @@ function tidy(folder) {
 
 function finish(run, names) {
   ended(run);
-  for (const folder of [run.part, ...run.stages]) tidy(folder);
+  for (const folder of [run.part, ...run.stages]) {
+    if (holding.has(folder)) tidy(folder);
+    drop(folder);
+  }
   // A run inside another's part folder: its outputs go in with that run's,
   // and what runs killed outright left is seen to once that run has ended
   // well, so a run that fails after it leaves the folder as it was.
@@ -1011,7 +1342,10 @@ function discard(run) {
   const tell = !run.said && ![...open].some((r) => r !== run && inside(run.dir, r.part));
   ended(run);
   const left = [];
-  for (const folder of [run.part, ...run.stages]) remove(folder, (err) => left.push([folder, err]));
+  for (const folder of [run.part, ...run.stages]) {
+    if (holding.has(folder)) remove(folder, (err) => left.push([folder, err]));
+    drop(folder);
+  }
   for (const folder of run.made) {
     try {
       // Empty ones only: another run may be at work in one.
@@ -1020,9 +1354,10 @@ function discard(run) {
       break;
     }
   }
-  if (!tell) return;
-  if (!left.length) told.push(run.existed ? `${shown(run.dir)} is as it was` : `${shown(run.dir)} was not made`);
-  for (const [folder, err] of left) told.push(`${shown(path.dirname(folder))} holds ${path.basename(folder)}, the folder the run made its files in, which could not be removed (${reason(err)}): remove it`);
+  // One that is not under its name any more stays, and is told of whoever
+  // has told of the folder.
+  if (tell && left.every(([, err]) => err.changed)) told.push(run.existed ? `${shown(run.dir)} is as it was` : `${shown(run.dir)} was not made`);
+  for (const [folder, err] of left) if (tell || err.changed) told.push(err.changed ? err.message : `${shown(path.dirname(folder))} holds ${path.basename(folder)}, the folder the run made its files in, which could not be removed (${reason(err)}): remove it`);
 }
 
 // What became of the folders of the runs that failed, said once: the CLI
@@ -1571,11 +1906,13 @@ function earlier(part) {
 }
 
 // Removes the part folders in `folder` that runs killed outright left: this
-// user's own, not a run's of this process that has not ended, nothing in
-// them changed for STALE, and their process gone, or its pid now this
-// process's (in a container every run can have the same pid). One whose
-// .old holds earlier files (the run was killed while it put its files in
-// place) is kept for them instead, and said once the run ends (noticed).
+// user's own, with the mark a run left in them (known), not a run's of this
+// process that has not ended, nothing in them changed for STALE, and their
+// process gone, or its pid now this process's (in a container every run can
+// have the same pid). One without the mark, as 0.4.0 and older left theirs,
+// stays where it is. One whose .old holds earlier files (the run was killed
+// while it put its files in place) is kept for them instead, and said once
+// the run ends (noticed).
 function sweep(folder) {
   let entries = [];
   try {
@@ -1588,17 +1925,18 @@ function sweep(folder) {
     const m = PART.exec(entry.name);
     const at = path.join(folder, entry.name);
     // What a run killed as it took over a lock left next to it.
-    if (LEFT.test(entry.name) && mine(at) && Date.now() - touched(at) >= STALE) removeOnce(at);
+    if (LEFT.test(entry.name) && mine(at) && Date.now() - touched(at) >= STALE) unlock(at);
     if (!m || !entry.isDirectory() || ours.has(at) || !mine(at)) continue;
     const pid = Number(m[1]);
-    if (Date.now() - touched(at) < STALE || (pid !== process.pid && running(pid))) continue;
-    const files = earlier(at);
-    if (!files.length) {
-      remove(at);
-      continue;
-    }
-    const kept = keepFolder(at, files, `A launch-film run (process ${m[1]}) was killed while it put its files in place in ${shown(folder)}, and left these earlier files it had moved aside`);
-    found.push(`a launch-film run killed while it put its files in ${shown(folder)} left earlier files in ${shown(kept)}; launch-film-kept.txt there lists them`);
+    if (Date.now() - touched(at) < STALE || (pid !== process.pid && running(pid)) || !hold(at)) continue;
+    const files = known(at) ? earlier(at) : null;
+    const other = changed(at);
+    if (files && other) found.push(other.message);
+    else if (files && files.length) {
+      const kept = keepFolder(at, files, `A launch-film run (process ${m[1]}) was killed while it put its files in place in ${shown(folder)}, and left these earlier files it had moved aside`);
+      found.push(`a launch-film run killed while it put its files in ${shown(folder)} left earlier files in ${shown(kept)}; launch-film-kept.txt there lists them`);
+    } else if (files) remove(at, (err) => err.changed && found.push(err.message));
+    drop(at);
   }
 }
 
@@ -1610,5 +1948,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, makeFolder, heldBackIn, shown, said, say, aftermath, noticed, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
+module.exports = { begin, within, makeFolder, heldBackIn, shown, said, say, aftermath, noticed, still, through, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, closeFolder, fetching, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };
