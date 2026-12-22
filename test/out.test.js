@@ -2104,17 +2104,18 @@ test("a commit waits for a run that holds the folder, and takes over from one th
   write(dir, { [`${out.LOCK}/pid`]: gone });
   await out.within(dir, async (run) => fs.writeFileSync(run.out("film.mp4"), "new film"));
   assert.deepEqual(snap(dir), { "film.mp4": "new film" });
-  // Held by a process that runs: the commit waits for it to let go.
+  // Held by a process that runs: the commit waits for it to let go, which it
+  // writes down first.
+  const letGo = path.join(tmp(), "let-go");
   const holder = spawn(process.execPath, ["-e", `
 const fs = require("fs");
 fs.mkdirSync(process.argv[1]);
 fs.writeFileSync(process.argv[1] + "/pid", String(process.pid));
 process.stdout.write("held");
-setTimeout(() => { fs.rmSync(process.argv[1], { recursive: true }); process.exit(0); }, 700);`, path.join(dir, out.LOCK)], { stdio: ["ignore", "pipe", "ignore"] });
+setTimeout(() => { fs.writeFileSync(process.argv[2], "let go"); fs.rmSync(process.argv[1], { recursive: true }); process.exit(0); }, 1200);`, path.join(dir, out.LOCK), letGo], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((resolve) => holder.stdout.once("data", resolve));
-  const started = Date.now();
   await out.within(dir, async (run) => fs.writeFileSync(run.out("film.mp4"), "newer film"));
-  assert.ok(Date.now() - started >= 400, `waited ${Date.now() - started} ms`);
+  assert.ok(fs.existsSync(letGo), "the commit waited");
   assert.deepEqual(snap(dir), { "film.mp4": "newer film" });
 });
 

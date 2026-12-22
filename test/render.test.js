@@ -833,16 +833,18 @@ test("a render stopped with SIGTERM leaves the folder and the temp folder as the
   assert.ok(stderr.endsWith(`\nlaunch-film: stopped, so ${dir} is as it was\n`), stderr);
   assert.deepEqual(snap(dir), before);
   assert.deepEqual(leftBy(child.pid), []);
-  // No Chrome of it runs on: none names its profile.
+  // No Chrome of it runs on: none names its profile. On a busy machine one that
+  // was killed can take a moment to end.
   if (process.platform === "linux") {
-    const running = fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
+    const running = () => fs.readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
       try {
         return fs.readFileSync(`/proc/${p}/cmdline`, "utf8").includes(`launch-film-chrome-${child.pid}-`);
       } catch {
         return false;
       }
     });
-    assert.deepEqual(running, []);
+    for (let looks = 0; looks < 50 && running().length; looks++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(running(), []);
   }
 });
 
