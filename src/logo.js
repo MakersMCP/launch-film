@@ -13,12 +13,13 @@ const { readPixels, writePng } = require("./ffmpeg");
 
 const refuse = (why) => Object.assign(new Error(why), { refused: true });
 
-// A capture's pixels: one that ffmpeg cannot read as a picture is refused.
+// A capture's pixels: one that ffmpeg cannot read as a picture is refused, and
+// one written over while the run works ends the run (doc.js, asGiven).
 function pixelsOf(file, max) {
   try {
     return readPixels(file, max);
   } catch (err) {
-    if (err.signal) throw err;
+    if (err.signal || err.given) throw err;
     throw Object.assign(err, { refused: true });
   }
 }

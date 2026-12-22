@@ -173,20 +173,22 @@ test("a film.json that grows past 1 MB between the look and the read is read no 
   assert.deepEqual(loaded.clips.map((c) => [c.kind, c.parsed.type]), [["scene", "opener"]]);
 });
 
-// launch-film parses a film.json as it is, and makersmcp's kit file says so
-// (film and source give no readsBom): one that starts with a byte order mark
-// is no JSON to JSON.parse, and is refused as before. The reader gives a
-// document's text as fs.readFileSync gives it, bytes that are no UTF-8
-// included, and reads a file no further than the size the system gives for
-// it, which for a file of /proc that reads on is 0.
-test("a document is read as the text it holds, so a film.json with a byte order mark is refused as no JSON, as before", () => {
+// Windows PowerShell 5 and Notepad start a file they save as UTF-8 with a byte
+// order mark, which is no JSON to JSON.parse: a film.json saved so was refused
+// as one that "breaks at line 1, column 1", where a --params file with one is
+// read. The reader takes the one at the start off, as a text's reader does, and
+// gives the rest as fs.readFileSync gives it, a second one and bytes that are
+// no UTF-8 included, and reads a file no further than the size the system gives
+// for it, which for a file of /proc that reads on is 0.
+test("a document is read as the text it holds, without the byte order mark one saved on Windows starts with", () => {
   const file = path.join(tmp(), "film.json");
   fs.writeFileSync(file, `\ufeff${filmOf(0)}`);
-  const [problem, ...more] = loadFilm(file).problems;
-  assert.ok(problem.startsWith(`${file} is not valid JSON: `) && !more.length, problem);
+  assert.deepEqual(loadFilm(file).problems, []);
+  fs.writeFileSync(file, `\ufeff\ufeff${filmOf(0)}`);
+  assert.deepEqual(loadFilm(file).problems, [`${file} is not valid JSON: it breaks at line 1, column 1`]);
   fs.writeFileSync(file, Buffer.concat([Buffer.from('\ufeff{"a": "'), Buffer.from([0xe2, 0x82, 0xed, 0xa0, 0x80, 0xf0, 0x9f, 0x98, 0xc0, 0xff]), Buffer.from('"}')]));
-  assert.equal(readDoc(file, MB), fs.readFileSync(file, "utf8"));
-  assert.ok(readDoc(file, MB).startsWith("\ufeff{"));
+  assert.equal(readDoc(file, MB), fs.readFileSync(file, "utf8").slice(1));
+  assert.ok(readDoc(file, MB).startsWith("{"));
   if (process.platform === "linux") assert.equal(readDoc("/proc/self/status", MB), "");
 });
 
@@ -402,7 +404,7 @@ test("with LAUNCH_FILM_CONFINE set, a film.json or brand.json that names a file 
     assert.deepEqual(loadFilm(file).problems, [
       `clips[0].image "${said(long)}" is outside film.json's folder, ${rule}`,
       `clips[1].image "${said(climb)}" is outside film.json's folder, ${rule}`,
-      `clips[2].images[1] "linked/private.png" leads out of film.json's folder through a link, ${rule}`]);
+      `clips[2].images[1] "linked/private.png" is not a file in film.json's folder, or leads out of it through a link, ${rule}`]);
     // The brand and the track, which only a render reads, whether or not a
     // file is there.
     const brand = `${"../".repeat(30)}${path.join(path.dirname(elsewhere), "brand.json").slice(1)}`;
@@ -425,7 +427,7 @@ test("with LAUNCH_FILM_CONFINE set, a film.json or brand.json that names a file 
     raw.stores[0].assets[0].file = long;
     fs.writeFileSync(kit, JSON.stringify(raw));
     assert.throws(() => readBrand(kit), { message: `brand.json names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: logos[0].file "${said(climb)}" is outside brand.json's folder, ` +
-      `screenshots[0].file "shot.png" leads out of brand.json's folder through a link, stores[0].assets[0].file "${said(long)}" is outside brand.json's folder` });
+      `screenshots[0].file "shot.png" is not a file in brand.json's folder, or leads out of it through a link, stores[0].assets[0].file "${said(long)}" is outside brand.json's folder` });
     delete process.env.LAUNCH_FILM_CONFINE;
     assert.equal(readBrand(kit).logos[0].file, elsewhere);
   } finally {
@@ -528,12 +530,12 @@ test("with LAUNCH_FILM_CONFINE set, a picture and a track are judged by where th
     process.env.LAUNCH_FILM_CONFINE = "";
     assert.deepEqual(loadFilm(file).problems, ['clips[1].image "gone.png" is not a file']);
     process.env.LAUNCH_FILM_CONFINE = "1";
-    const rule = "leads out of film.json's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it";
+    const rule = "is not a file in film.json's folder, or leads out of it through a link, and LAUNCH_FILM_CONFINE allows only files in it";
     for (const track of ["way.mp3", "x.mp3"]) {
       assert.ok(fs.statSync(path.join(dir, track)).isFile());
       film(track);
       const loaded = loadFilm(file);
-      assert.deepEqual(loaded.problems, [`clips[0].image "way.png" ${rule}`, 'clips[1].image "gone.png" is not a file']);
+      assert.deepEqual(loaded.problems, [`clips[0].image "way.png" ${rule}`, `clips[1].image "gone.png" ${rule}`]);
       const [said] = (await checkMusic(loaded)).problems;
       assert.ok(said.startsWith(`"music" "${track}" ${rule}: copy the track into that folder`), said);
     }
@@ -588,7 +590,7 @@ test("every refusal of a name film.json or brand.json gives shows it on one line
   try {
     lines((await checkMusic(load(`../${forged}.wav`))).problems);
     const [inside] = lines((await checkMusic(load(`${"./".repeat(2100)}missing.wav`))).problems);
-    assert.match(inside, /^"music" "(\.\/){75}\.\.\.\/(\.\/){64}missing\.wav" is not a file\. It was looked for at /);
+    assert.match(inside, /^"music" "(\.\/){75}\.\.\.\/(\.\/){64}missing\.wav" is not a file in film\.json's folder, or leads out of it through a link, and /);
     const kit = path.join(dir, "brand", "brand.json");
     const raw = JSON.parse(fs.readFileSync(kit, "utf8"));
     raw.logos[0].file = `../${forged}/${"./".repeat(2000)}logo.png`;
@@ -1008,8 +1010,8 @@ test("with LAUNCH_FILM_CONFINE set, a link that comes in the way of a picture or
     assert.deepEqual([shot, plain, loaded.music.track], ["shot.png", "plain.png", "track.wav"].map((name) => path.join(dir, name)), "each by its name");
     assert.equal((await checkMusic(loaded)).problems[0].startsWith('"music" "track.wav" lasts 1.00 s and the film 5.00 s: '), true);
     for (const picture of [shot, plain]) assert.equal(await page(picture), "its own");
-    // A link that changes between the look at a picture and its reading: what
-    // is read is what was looked at.
+    // A link that changes between the look at a picture and its reading is
+    // looked at again: nothing is read through it.
     const leads = (at, to) => {
       fs.rmSync(at);
       fs.symlinkSync(to, at);
@@ -1020,7 +1022,8 @@ test("with LAUNCH_FILM_CONFINE set, a link that comes in the way of a picture or
       closing.mock.restore();
       leads(shot, path.join(elsewhere, "shot.png"));
     });
-    assert.equal(await page(shot), "its own");
+    const out = (at) => ({ message: `${at} is not a file in film.json's folder, or leads out of it through a link` });
+    await assert.rejects(page(shot), out(shot));
     leads(shot, path.join("kept", "shot.png"));
     // The folder a link leads through, and files themselves, give way to links.
     fs.renameSync(path.join(dir, "kept"), path.join(dir, "was"));
@@ -1028,7 +1031,6 @@ test("with LAUNCH_FILM_CONFINE set, a link that comes in the way of a picture or
     leads(plain, path.join(elsewhere, "shot.png"));
     const kit = path.join(dir, "brand", "brand.json");
     leads(kit, path.join(elsewhere, "shot.png"));
-    const out = (at) => ({ message: `${at} leads out of film.json's folder through a link` });
     for (const picture of [shot, plain]) await assert.rejects(page(picture), out(picture));
     assert.throws(() => readDoc(kit, MB), out(kit));
     for (const read of [tell, (track) => readSound(track, { seconds: 1 })]) assert.throws(() => read(loaded.music.track), out(loaded.music.track));

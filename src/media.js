@@ -21,7 +21,7 @@
 
 const fs = require("fs");
 const confine = require("./confine");
-const { kindOf } = require("./doc");
+const { kindOf, asGiven } = require("./doc");
 const { reason } = require("./out");
 
 // How much of a file is read after its ID3v2 tags to tell its kind: each row
@@ -503,19 +503,24 @@ const refused = (file, why, more = {}) => Object.assign(new Error(`${confine.sai
 // opened, as another file can have taken its name meanwhile, and opened
 // without waiting, as a named pipe with nothing writing to it holds an open
 // for good (doc.js reads its documents so). One that is no regular file, or
-// is empty, is refused; the system's error is thrown as it is.
+// is empty, is refused; the system's error is thrown as it is. It is asked
+// about before it is opened, as every file the run was given is (doc.js,
+// asGiven), and what was opened is held to the folders its name is held to
+// (confine.js, judge).
 function looked(file, look) {
   const no = (stat) => {
     const kind = kindOf(stat);
     if (kind) throw refused(file, `is ${kind}, not a file`, { kind });
     if (!stat.size) throw refused(file, "is empty", { empty: true });
   };
+  asGiven(file);
   const at = confine.placeOf(file);
   no(fs.statSync(at));
   const fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
   try {
     const stat = fs.fstatSync(fd);
     no(stat);
+    confine.judge(fd, file);
     return look(fd, stat.size);
   } finally {
     fs.closeSync(fd);

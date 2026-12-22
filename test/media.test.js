@@ -574,8 +574,9 @@ test("every start of ffprobe and ffmpeg that a render and its stills make names 
 
 // The look that tells a file's kind and the open that reads it are two: a
 // list put in the file's place between them was read as what it is. It is
-// read as the kind the look told now, which it is not. The file the list
-// names is a pipe, whose first reader the test would be told of.
+// read as the kind the look told now, which it is not, and a command says that
+// the file changed while it worked. The file the list names is a pipe, whose
+// first reader the test would be told of.
 test("a film or a track replaced by a list of other files between the look at it and the start that opens it is read as the kind it was, so the file the list names is not opened", { skip: posix }, async () => {
   const dir = tmp();
   const at = (name) => path.join(dir, name);
@@ -601,7 +602,7 @@ test("a film or a track replaced by a list of other files between the look at it
             fs.copyFileSync(at("good.mp4"), at(name));
             const r = cli(env, command, at(name), "--out", at("out"));
             assert.equal(r.status, 1, `${said}: ${r.stderr}`);
-            assert.ok(r.stderr.startsWith(program === "ffprobe" ? `launch-film: ${at(name)} could not be read as a video` : "launch-film: reading the picture: ffmpeg failed: "), `${said}: ${r.stderr}`);
+            assert.equal(r.stderr.split("\n")[0], `launch-film: Cannot read ${at(name)}: it changed while the run worked. Run it again once nothing writes to it`, said);
             assert.ok(!fs.existsSync(at("out")), said);
           }
         }

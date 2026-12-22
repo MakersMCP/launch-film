@@ -130,6 +130,32 @@ test("a character that shows nothing or acts on a terminal is a ? in a report, b
   assert.equal(md("\u0622\u200c\u200c\u0647 a\u200cb \u0622\ufe0f.mp4"), "\u0622\u200c?\u0647 a?b \u0622?.mp4");
 });
 
+// The rule on such characters is one file, the same in every kit
+// (src/unseen.js). launch-film's own took a joiner after any letter outside
+// ASCII for one a word needs, so a row of them behind Cyrillic letters or an
+// accented one stayed in CHECK.md, and one of the 240 selectors behind each
+// ideograph could spell a text there; it made a ? of the half space Persian
+// writes after a digit or a Latin name, and of the sign Arabic writes before
+// a number, which shows.
+test("a report keeps a joiner and a selector by the rule every kit has: Persian's after a digit or a Latin name, none behind Cyrillic or accented letters, of an ideograph's selectors the registered ones, and Arabic's number sign, which shows", () => {
+  const { md, oneLine } = require("../src/confine");
+  for (const name of ["\u06f2\u06f0\u200c\u0633\u0627\u0644\u0647.mp4", "PDF\u200c\u0647\u0627.mp4", "\u{10d00}\u200c\u{10d01}.mp4", "\u845b\u{e0101}.mp4", "\u0600\u0661\u0662.mp4"]) assert.equal(md(name), name);
+  assert.equal(md("\u0434\u200c\u0430\u200d.mp4"), "\u0434?\u0430?.mp4");
+  assert.equal(md("caf\u00e9\u200c.mp4"), "caf\u00e9?.mp4");
+  assert.equal(md("\u845b\u{e0141}\u6d77\u{e01ef}\u6d77\ufe09.mp4"), "\u845b?\u6d77?\u6d77?.mp4");
+  // In a message each is written out as before, needed or not.
+  assert.equal(oneLine("\u0600\u0661 PDF\u200c\u0647\u0627"), "\u0600\u0661 PDF\\u200c\u0647\u0627");
+});
+
+// A set of its own in one file misses what the next one knows, as three of
+// launch-film's did.
+test("no file of launch-film's but src/unseen.js has a set of the characters no screen shows", () => {
+  const files = ["src", "src/runtime", "bin"].flatMap((folder) => fs.readdirSync(path.join(root, folder)).filter((name) => name.endsWith(".js")).map((name) => path.join(root, folder, name)));
+  assert.ok(files.length > 30, String(files.length));
+  const own = files.filter((file) => /Default_Ignorable|\\p\{Cf\}|\\u200[b-f]|\\u202[a-e]|\\u206\d|\\ufe0[0-9a-f]|\\u00ad/i.test(fs.readFileSync(file, "utf8")));
+  assert.deepEqual(own.map((file) => path.basename(file)), ["unseen.js"]);
+});
+
 const skip = (!available() && "ffmpeg not found") || (process.platform === "win32" && "a file's name here holds characters Windows refuses");
 
 test("a plan writes film.json and words.json with a kit's name, its notes, its App Store listing and a page's words escaped, and prints them escaped, into a folder whose name holds the same", { skip }, () => {

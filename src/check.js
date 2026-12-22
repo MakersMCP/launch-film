@@ -94,7 +94,8 @@ function parseAllow(text) {
 // measure at the film's own rate. Resampled here on every build, a film has
 // the same numbers on all of them. framelog=verbose keeps ebur128's line for
 // every 100 ms below the info level its summary is read at, and every ffmpeg
-// from 4.4 on takes it.
+// from 4.4 on takes it. What a frame of the film holds in words of its own goes
+// first, as scanVideo has it.
 // The notes go by their name alone into the work folder, which ffmpeg
 // starts in, as scanVideo's do (frames.js).
 async function scanAudio(film, { work, duration }) {
@@ -102,15 +103,17 @@ async function scanAudio(film, { work, duration }) {
   const notes = path.join(work, name);
   try {
     const r = await run([...opening(path.resolve(film)), "-vn", "-af",
-      `astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(name)}`,
+      `ametadata=mode=delete,astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(name)}`,
       "-f", "null", "-"], { loglevel: "info", cwd: work });
     if (r.short) throw Object.assign(new Error(r.short), { short: true });
     if (r.code !== 0) throw new Error(`reading the sound: ${why(r, { lines: 2 })}`);
-    const num = (re) => {
-      const m = re.exec(r.stderr);
+    // Each filter's report in its own lines (ffmpeg.js, wordsOf).
+    const stats = r.own.filter((line) => /^\[Parsed_astats_\d+ @ /.test(line)).join("\n");
+    const num = (re, report = r.summary) => {
+      const m = re.exec(report);
       return m ? (m[1] === "-inf" ? -Infinity : Number(m[1])) : null;
     };
-    const peak = num(/Peak level dB:\s*(-?[\d.]+|-inf)/);
+    const peak = num(/Peak level dB:\s*(-?[\d.]+|-inf)/, stats);
     const summary = {
       integrated: num(/Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf) LUFS/),
       range: num(/Loudness range:\s*\n\s*LRA:\s*(-?[\d.]+) LU/),
@@ -119,8 +122,8 @@ async function scanAudio(film, { work, duration }) {
       truePeak: num(/True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf) dBFS/),
       // How often the sound reached its peak, and how flat it stayed there.
       // Clipped sound sits on its peak, flat, many times over.
-      peakCount: num(/Peak count:\s*([\d.]+)/),
-      flat: num(/Flat factor:\s*(-?[\d.]+)/),
+      peakCount: num(/Peak count:\s*([\d.]+)/, stats),
+      flat: num(/Flat factor:\s*(-?[\d.]+)/, stats),
     };
     const loud = [];
     const silence = [];

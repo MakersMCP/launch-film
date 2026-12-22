@@ -13,6 +13,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { UNSHOWN, unneeded } = require("./unseen");
 
 function confined() {
   const value = process.env.LAUNCH_FILM_CONFINE;
@@ -24,46 +25,106 @@ const inside = (folder, at) => {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
-// The files film.json and brand.json were found to name in their folders, by
-// their whole paths, each with the real place of the folder it is held to and
-// the name of the file that names it (outside, placeOf).
+// The files film.json and brand.json name in their folders, by their whole
+// paths, each with every folder it is held to, by its real place, and the name
+// of the file whose folder that is (outside, placeOf). A name is held before it
+// is looked at: one where nothing was at the look, and that a link had come to
+// by the time it was opened, was opened wherever that link led.
 const held = new Map();
 
-// Why `name`, which `of` names from its folder `folder`, may not be read:
-// "is outside <of>'s folder", "leads out of <of>'s folder through a link",
-// or null when it may be read, as always without LAUNCH_FILM_CONFINE. A
-// name that is not there passes, to be told of as missing.
+// What a name that leads out through a link is told as, and one where nothing
+// is: one sentence for both, as two told whoever wrote the film.json whether a
+// file of the machine is there, which a link they put in the folder leads to
+// (kit lessons 3.4).
+const NONE = (of) => `is not a file in ${of}'s folder, or leads out of it through a link`;
+
+// Why `name`, which `of` names from its folder `folder`, may not be read, in
+// words that follow the name, or null when it may be, as always without
+// LAUNCH_FILM_CONFINE: by its text it is outside, or it is not found in the
+// folder (NONE).
 function outside(folder, name, of) {
   if (!confined()) return null;
   const at = path.resolve(folder, String(name));
   if (!inside(folder, at)) return `is outside ${of}'s folder`;
   const base = realOf(folder);
+  if (!held.has(at)) held.set(at, new Map());
+  held.get(at).set(base, of);
+  return found(base, at) ? null : NONE(of);
+}
+
+// Its real place where that is in `base`, and "" where it is not and where
+// nothing is there, or nothing the system finds.
+function found(base, at) {
   try {
-    if (!placeIn(base, at)) return `leads out of ${of}'s folder through a link`;
+    return placeIn(base, at);
   } catch {
-    return null;
+    return "";
   }
-  held.set(at, { base, of });
-  return null;
+}
+
+// Whether nothing is at `at`, by its text a path in `folder`, and no link
+// stands on its way from there, or from `home`, a folder that one is in: that
+// nothing is there can be said then with LAUNCH_FILM_CONFINE set too, as it
+// tells of the film's own folder alone.
+function missing(folder, at, home = folder) {
+  if (!inside(folder, at)) return false;
+  let way = home;
+  for (const name of path.relative(home, at).split(path.sep)) {
+    way = path.join(way, name);
+    try {
+      if (fs.lstatSync(way).isSymbolicLink()) return false;
+    } catch (err) {
+      return err.code === "ENOENT" || err.code === "ENOTDIR";
+    }
+  }
+  return false;
 }
 
 // The place to open `file` at. With LAUNCH_FILM_CONFINE set, one that a
 // film.json or a brand.json names is looked at again as it is opened, which
-// can be minutes after its film was read, and opened at the place it is
-// found at, so that a link another program put in its way since is not
-// followed out of the folder: it is refused. Any other file is opened by its
-// name, and so is one that is gone, which its opening tells of.
+// can be minutes after its film was read, and opened at the place it is found
+// at, so that a link another program put in its way since is not followed out
+// of a folder it is held to: it is refused. Any other file, which the command
+// itself names, is opened by its name. What launch-film reads itself is judged
+// once more when it is open (judge). ffmpeg and ffprobe open the place by its
+// name, and for them this look is the last one: a link that comes to that place
+// or on its way in the instant between it and their open is followed. Whoever
+// puts one there writes in the film's folder while the run works, and the
+// hosted service's job folders have no such other writer.
 function placeOf(file) {
-  const to = confined() && held.get(file);
-  if (!to) return file;
-  let place;
-  try {
-    place = placeIn(to.base, file);
-  } catch {
-    return file;
-  }
-  if (!place) throw new Error(`${saidPath(file)} leads out of ${to.of}'s folder through a link`);
+  const to = heldTo(file);
+  if (!to.length) return file;
+  const place = found(to[0][0], file);
+  for (const [base, of] of to) if (!place || !inside(base, place)) throw new Error(`${saidPath(file)} ${NONE(of)}`);
   return place;
+}
+const heldTo = (file) => [...((confined() && held.get(file)) || [])];
+
+// Refuses what was opened as `fd` for `file`, a name placeOf() let through,
+// where it is not in every folder the name is held to: a link can come to the
+// name between that look and the open. Linux says by its descriptor where an
+// open file is. Elsewhere, and where /proc is not there, the file opened has to
+// be the one found in the folder now, by its disk and its number.
+function judge(fd, file) {
+  for (const [base, of] of heldTo(file)) if (!openedIn(base, fd, file)) throw new Error(`${saidPath(file)} ${NONE(of)}`);
+}
+function openedIn(base, fd, file) {
+  if (process.platform === "linux") {
+    try {
+      return inside(base, fs.readlinkSync(`/proc/self/fd/${fd}`));
+    } catch {
+      // No /proc, or a path longer than it gives.
+    }
+  }
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true });
+    const now = fs.statSync(found(base, file), { bigint: true });
+    // Windows can give a disk's number in 32 bits for a descriptor and in 64
+    // for a name.
+    return Boolean(opened.ino) && opened.ino === now.ino && BigInt.asUintN(32, opened.dev) === BigInt.asUintN(32, now.dev);
+  } catch {
+    return false;
+  }
 }
 
 // The real place of what is at `at`, every link on the way followed, where
@@ -101,12 +162,11 @@ function realOf(folder) {
 
 // The characters that act on a terminal, start a line of their own, turn
 // what follows around or show nothing, one set for a message (oneLine), a
-// report (md) and JSON (json.js, toJson): the controls, the line and
-// paragraph separators, the format characters, as the bidi controls, the
-// zero-width ones and the tags are, the others Unicode has a reader pass
-// over, as the Hangul fillers and the selectors of a character's variants
-// are, and half a character (kit lessons 3.18).
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\p{Default_Ignorable_Code_Point}]/gu;
+// report (md), JSON (json.js, toJson) and the note a run leaves on files it
+// set aside (out.js): the controls, the line and paragraph separators, half
+// a character, and those no screen shows (unseen.js; kit lessons 3.18).
+const HIDES = String.raw`\p{Cc}\p{Cs}\u2028\u2029${UNSHOWN}`;
+const HIDDEN = new RegExp(`[${HIDES}]`, "gu");
 
 // A name as a message shows it, on one line: a line break or another
 // character of HIDDEN in it is written escaped, as a line of its own could
@@ -150,28 +210,17 @@ function fromStart(file) {
 // A name from outside, as a film's file name, a timeline's labels or a
 // font's name, for a Markdown report (CHECK.md, STILLS.md): as it is when it
 // is plain, letters, digits, _, . and - but not first; else on one line,
-// each character of HIDDEN as ? but one a word or an emoji needs (needed),
-// and each that Markdown reads as code, emphasis, a link, HTML, a heading or
-// a table cell after a backslash, so it adds no line, heading or link of its
-// own to a report agents read (kit lessons 3.18; reframekit's lib/text.js
-// md). A film named with an escape and U+202E put both into CHECK.md's
-// heading as they were.
+// each character of HIDDEN as ? but one a word or an emoji needs, by the
+// rule every kit has (unseen.js, unneeded), and each that Markdown reads as
+// code, emphasis, a link, HTML, a heading or a table cell after a backslash,
+// so it adds no line, heading or link of its own to a report agents read
+// (kit lessons 3.18; reframekit's lib/text.js md). A film named with an
+// escape and U+202E put both into CHECK.md's heading as they were.
 const PLAIN = /^\w[\w.-]*$/;
+const NEEDLESS = unneeded(HIDES);
 const md = (name) => {
   const text = String(name);
-  return PLAIN.test(text) ? text : text.replace(HIDDEN, (c, at) => (needed(c, text.slice(Math.max(0, at - 2), at)) ? c : "?")).replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
+  return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
 };
 
-// Whether the text before `c` needs it: a joiner after a letter outside
-// ASCII, a mark, an emoji or its skin tone, as Persian, the scripts of India
-// and emoji have them, and a selector after a character that has variants.
-// As easycaptionkit's lib/text.js keptHidden reads it.
-function needed(c, before) {
-  const last = Array.from(before).pop() || "";
-  if (/[\u200c\u200d]/.test(c)) return last > "\u007f" && /[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]/u.test(last);
-  if (/[\ufe0e\ufe0f]/.test(c)) return /[\p{Extended_Pictographic}\p{Ideographic}#*0-9]/u.test(last);
-  if (/[\ufe00-\ufe0d\u{e0100}-\u{e01ef}]/u.test(c)) return /\p{Ideographic}/u.test(last);
-  return /[\u180b-\u180f]/.test(c) && /(?=\p{L})\p{Script=Mongolian}/u.test(last);
-}
-
-module.exports = { confined, outside, placeOf, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };
+module.exports = { confined, inside, outside, missing, placeOf, judge, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };

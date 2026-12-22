@@ -1,0 +1,239 @@
+"use strict";
+
+// The files a film.json and a brand.json name, with LAUNCH_FILM_CONFINE set:
+// what is said of one that is not to be read, and what is opened of one that
+// is (src/confine.js, doc.js and media.js).
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const { loadFilm, checkMusic, pagePicture } = require("../src/film");
+const { readBrand } = require("../src/brand");
+const { readDoc, copyRead } = require("../src/doc");
+const { tell, tellPicture } = require("../src/media");
+const { available, probe } = require("../src/ffmpeg");
+const { outside, placeOf } = require("../src/confine");
+const { tmp } = require("./tmp");
+
+const fixture = path.join(__dirname, "fixtures", "acme");
+const links = process.platform === "win32" && "links need rights on Windows";
+const NONE = (of) => `is not a file in ${of}'s folder, or leads out of it through a link`;
+const RULE = "and LAUNCH_FILM_CONFINE allows only files in it";
+
+// Runs `fn` with the setting at `value`, and puts it back.
+async function confined(value, fn) {
+  const saved = process.env.LAUNCH_FILM_CONFINE;
+  process.env.LAUNCH_FILM_CONFINE = value;
+  try {
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
+    else process.env.LAUNCH_FILM_CONFINE = saved;
+  }
+}
+
+// A film's folder, and a folder of the machine beside it with a picture, a
+// track and a kit in it.
+function folders() {
+  const base = tmp();
+  const [film, private_] = ["film", "private"].map((name) => path.join(base, name));
+  for (const at of [film, private_]) {
+    fs.mkdirSync(at);
+    fs.copyFileSync(path.join(fixture, at === film ? "screenshot-1.png" : "appstore-1.png"), path.join(at, "shot.png"));
+    fs.writeFileSync(path.join(at, "track.wav"), Buffer.concat([Buffer.from("RIFF\x24\0\0\0WAVEfmt ", "latin1"), Buffer.alloc(40)]));
+    fs.writeFileSync(path.join(at, "brand.json"), JSON.stringify({ name: path.basename(at), url: "https://acme-notes.example", logos: [{ file: "shot.png" }] }));
+  }
+  const file = path.join(film, "film.json");
+  const write = (film_) => (fs.writeFileSync(file, JSON.stringify({ look: "launch", clips: [{ kind: "screen", seconds: 2.5, image: "shot.png" }], ...film_ })), file);
+  return { base, film, private_, file, write };
+}
+
+// Two sentences told whoever wrote the film.json whether a file of the machine
+// was there: a link they put in the folder, one that led to it, was said to
+// lead out, and one that led to nothing was "not a file".
+test("with LAUNCH_FILM_CONFINE set, a name that leads out through a link and one where nothing is are told of in the same words", { skip: links }, async () => {
+  const { film, private_, write } = folders();
+  const closed = path.join(film, "closed");
+  fs.mkdirSync(closed);
+  const names = { "out.png": path.join(private_, "shot.png"), "out-to-nothing.png": path.join(private_, "none.png"), "nowhere.png": path.join(film, "none.png"), "round.png": "round.png", "folder": private_ };
+  for (const [name, to] of Object.entries(names)) fs.symlinkSync(to, path.join(film, name));
+  fs.symlinkSync(path.join(private_, "shot.png"), path.join(closed, "out.png"));
+  const all = [...Object.keys(names).filter((name) => name !== "folder"), "none.png", "none/none.png", "shot.png/none.png", "folder/shot.png", "folder/none.png", "closed/out.png", "closed/none.png"];
+  fs.chmodSync(closed, 0o000);
+  try {
+    await confined("1", async () => {
+      for (const name of all) {
+        const loaded = loadFilm(write({ brand: name, music: name, clips: [{ kind: "screen", seconds: 2.5, image: name }, { kind: "logo", seconds: 2.5, icon: name }] }));
+        assert.deepEqual(loaded.problems, [`"brand" "${name}" ${NONE("film.json")}, ${RULE}`, `clips[0].image "${name}" ${NONE("film.json")}, ${RULE}`, `clips[1].icon "${name}" ${NONE("film.json")}, ${RULE}`]);
+        const [said] = (await checkMusic(loaded)).problems;
+        assert.ok(said.startsWith(`"music" "${name}" ${NONE("film.json")}, ${RULE}: copy the track into that folder`), said);
+      }
+    });
+    // Run by its user, launch-film says what it finds, as before.
+    await confined("", async () => {
+      const loaded = loadFilm(write({ music: "nowhere.png", clips: [{ kind: "screen", seconds: 2.5, image: "nowhere.png" }, { kind: "logo", seconds: 2.5, icon: "none.png" }] }));
+      assert.deepEqual(loaded.problems, ['clips[0].image "nowhere.png" is not a file', 'clips[1].icon "none.png" is not a file']);
+      assert.match((await checkMusic(loaded)).problems[0], /^"music" "nowhere\.png" is a link to .*none\.png, which is not there: /);
+    });
+  } finally {
+    fs.chmodSync(closed, 0o700);
+  }
+});
+
+// A kit can list a file that is gone, which it is read without: that is said of
+// a name in the film's own folder alone, no link on its way.
+test("with LAUNCH_FILM_CONFINE set, a kit's file that is not there is left out with a note, and one that a link leads to nothing refuses the kit as one that leads out does", { skip: links }, async () => {
+  const { film, private_ } = folders();
+  const kit = path.join(film, "brand.json");
+  const read = (name) => {
+    fs.writeFileSync(kit, JSON.stringify({ name: "Acme", logos: [{ file: "shot.png" }, { file: name }] }));
+    return readBrand(kit, film);
+  };
+  fs.symlinkSync(path.join(private_, "shot.png"), path.join(film, "out.png"));
+  fs.symlinkSync(path.join(private_, "none.png"), path.join(film, "out-to-nothing.png"));
+  await confined("1", () => {
+    for (const name of ["none.png", "none/none.png"]) assert.deepEqual(read(name).notes, [`${name} is listed in brand.json but missing`]);
+    for (const name of ["out.png", "out-to-nothing.png"]) {
+      assert.throws(() => read(name), { message: `brand.json names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: logos[1].file "${name}" ${NONE("film.json")}` });
+    }
+  });
+});
+
+// The folder a brand.json is in is the one its text's path names, which a link
+// can lead out of the film's folder, with a brand.json there that is a link
+// back in: its own place is in the film's folder, and its logos were read from
+// the folder of the machine.
+test("with LAUNCH_FILM_CONFINE set, what a brand.json names is held to the film's folder too, where a link leads its own folder out of it", { skip: links }, async () => {
+  const { film, private_, write } = folders();
+  fs.rmSync(path.join(private_, "brand.json"));
+  fs.symlinkSync(path.join(film, "brand.json"), path.join(private_, "brand.json"));
+  fs.symlinkSync(private_, path.join(film, "kit"));
+  const file = write({ brand: "kit/brand.json" });
+  const refused = `the brand could not be read from kit/brand.json: brand.json names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: logos[0].file "shot.png" ${NONE("film.json")}`;
+  await confined("1", () => assert.deepEqual(loadFilm(file).problems, [refused]));
+  // Whether the file is there or not.
+  fs.rmSync(path.join(private_, "shot.png"));
+  await confined("1", () => assert.deepEqual(loadFilm(file).problems, [refused]));
+  fs.copyFileSync(path.join(fixture, "appstore-1.png"), path.join(private_, "shot.png"));
+  await confined("", () => assert.equal(loadFilm(file).brand.logos[0].file, path.join(film, "kit", "shot.png")));
+});
+
+// A link can come to a name between the look at it and its open: here it does as
+// the file is opened, and in the second round it is gone again right after, so
+// that a look at the name finds what it found before. Linux says by its
+// descriptor where an open file is; where it does not, as on macOS or without
+// /proc, the file opened is held against the one in the folder.
+for (const proc of [true, false]) {
+  test(`with LAUNCH_FILM_CONFINE set, a file that a link put in its place as it is opened is not read${proc ? "" : ", where the system does not say where an open file is"}`, { skip: links || (proc && process.platform !== "linux" && "/proc is Linux's") }, async (t) => {
+    const { film, private_, write } = folders();
+    const real = fs.realpathSync.native(film);
+    if (!proc) {
+      const readlink = fs.readlinkSync;
+      t.mock.method(fs, "readlinkSync", (at, ...rest) => {
+        if (String(at).startsWith("/proc/self/fd/")) throw Object.assign(new Error("no /proc"), { code: "ENOENT" });
+        return readlink(at, ...rest);
+      });
+    }
+    await confined("1", async () => {
+      const loaded = loadFilm(write({ brand: "brand.json", music: "track.wav" }));
+      assert.deepEqual(loaded.problems, []);
+      await checkMusic(loaded);
+      const copy = path.join(tmp(), "copy.png");
+      const reads = {
+        "brand.json": (at) => readDoc(at, 1024 * 1024),
+        "track.wav": tell,
+        "shot.png": tellPicture,
+        "shot.png given to a page": (at) => pagePicture(at, { maxW: 100, out: copy, what: "a copy" }),
+        "shot.png copied for ffmpeg": (at) => copyRead(at, copy),
+      };
+      const open = fs.openSync;
+      for (const [what, read] of Object.entries(reads)) {
+        const name = what.split(" ")[0];
+        const at = path.join(film, name);
+        fs.rmSync(copy, { force: true });
+        await read(at);
+        for (const back of [false, true]) {
+          fs.rmSync(copy, { force: true });
+          let swapped = 0;
+          const opens = what === "shot.png given to a page" ? 2 : 1;
+          const mock = t.mock.method(fs, "openSync", (file, ...rest) => {
+            if (file !== path.join(real, name) || ++swapped !== opens) return open(file, ...rest);
+            fs.renameSync(at, `${at}.was`);
+            fs.symlinkSync(path.join(private_, name), at);
+            const fd = open(file, ...rest);
+            if (back) fs.renameSync(`${at}.was`, at);
+            return fd;
+          });
+          try {
+            await assert.rejects(async () => read(at), { message: `${at} ${NONE("film.json")}` }, `${what}, ${back ? "back" : "left"}`);
+            assert.equal(swapped, opens, what);
+            assert.ok(!fs.existsSync(copy), what);
+          } finally {
+            mock.mock.restore();
+            if (!back) fs.renameSync(`${at}.was`, at);
+          }
+        }
+      }
+    });
+  });
+}
+
+// A name where nothing was at the look was opened by its name later, wherever a
+// link that had come to it since led.
+test("with LAUNCH_FILM_CONFINE set, a name where nothing was as it was looked at is held to the folder all the same", { skip: links }, async () => {
+  const { film, private_ } = folders();
+  const late = path.join(film, "late.png");
+  const copy = path.join(tmp(), "copy.png");
+  await confined("1", () => {
+    assert.equal(outside(film, "late.png", "film.json"), NONE("film.json"));
+    fs.symlinkSync(path.join(private_, "shot.png"), late);
+    for (const open of [() => placeOf(late), () => copyRead(late, copy)]) assert.throws(open, { message: `${late} ${NONE("film.json")}` });
+    assert.ok(!fs.existsSync(copy));
+    // A file that comes to it is the folder's own.
+    fs.rmSync(late);
+    fs.copyFileSync(path.join(film, "shot.png"), late);
+    assert.equal(copyRead(late, copy), true);
+  });
+});
+
+// The system goes up from the folder a link leads to, and path.resolve() from
+// the one the link is in: media/../shot.png is the film's own shot.png to
+// launch-film, whichever way media leads. It is judged by that path and opened
+// by it, so the file beside the folder media leads to is never read.
+test("a name with a .. after a link is judged and opened as the one file its path reads as, with LAUNCH_FILM_CONFINE set and without it", { skip: links || (!available() && "ffmpeg not found") }, async () => {
+  const { film, private_, write } = folders();
+  fs.mkdirSync(path.join(private_, "sub"));
+  fs.symlinkSync("../private/sub", path.join(film, "media"));
+  // What the system finds by the name itself.
+  assert.equal(fs.realpathSync.native(`${film}/media/../shot.png`), fs.realpathSync.native(path.join(private_, "shot.png")));
+  const names = ["brand.json", "track.wav", "shot.png"].map((name) => `media/../${name}`);
+  fs.writeFileSync(path.join(film, "brand.json"), JSON.stringify({ name: "film", logos: [{ file: names[2] }] }));
+  const film_ = { brand: names[0], music: names[1], clips: [{ kind: "screen", seconds: 2.5, image: names[2] }, { kind: "logo", seconds: 2.5, icon: names[2] }] };
+  const width = (file) => probe(file, { picture: true }).width;
+  assert.notEqual(width(path.join(film, "shot.png")), width(path.join(private_, "shot.png")));
+  fs.appendFileSync(path.join(film, "track.wav"), "the film's own");
+  const copy = path.join(tmp(), "copy");
+  for (const value of ["1", ""]) {
+    await confined(value, () => {
+      const loaded = loadFilm(write(film_));
+      assert.deepEqual([loaded.problems, loaded.brand.name], [[], "film"]);
+      const pictures = [loaded.clips[0].imageFile, loaded.clips[1].iconFile, loaded.brand.logos[0].file];
+      assert.deepEqual([loaded.music.track, ...pictures], [path.join(film, "track.wav"), ...pictures.map(() => path.join(film, "shot.png"))]);
+      // What is opened, by ffprobe and by launch-film.
+      assert.equal(width(pictures[0]), width(path.join(film, "shot.png")));
+      for (const file of [loaded.music.track, pictures[0]]) {
+        fs.rmSync(copy, { force: true });
+        copyRead(file, copy);
+        assert.deepEqual(fs.readFileSync(copy), fs.readFileSync(file));
+      }
+    });
+  }
+  // With none of that name in the film's folder there is none.
+  for (const name of ["brand.json", "track.wav", "shot.png"]) fs.rmSync(path.join(film, name));
+  await confined("1", async () => {
+    const loaded = loadFilm(write(film_));
+    assert.deepEqual(loaded.problems, [`"brand" "${names[0]}" ${NONE("film.json")}, ${RULE}`, `clips[0].image "${names[2]}" ${NONE("film.json")}, ${RULE}`, `clips[1].icon "${names[2]}" ${NONE("film.json")}, ${RULE}`]);
+    assert.ok((await checkMusic(loaded)).problems[0].startsWith(`"music" "${names[1]}" ${NONE("film.json")}, ${RULE}`));
+  });
+});

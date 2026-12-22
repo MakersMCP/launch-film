@@ -24,7 +24,8 @@
 //     argument, and notFile(stat), what a file is that is no regular file
 //     or folder in words, for a stat of bigints (its methods, as
 //     isFIFO(), work on one; arithmetic on stat.mode throws); this file
-//     never reads an error's exit code, so a kit keeps its own.
+//     never reads an error's exit code, so a kit keeps its own. And
+//     ./links, the same file in every kit.
 // (b) paramsForm(argv, valued) with the kit's options that take the next
 //     word as their value, a Set, an empty one where it has none; and
 //     spellingAt(argv, valued), which tells a run of the parameters even
@@ -65,6 +66,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { ArgumentError, notFile } = require("./errors");
+const { linkOnWay } = require("./links");
 
 // The kit, as the messages name it, and an example of its parameters.
 const KIT = "launch-film";
@@ -273,6 +275,28 @@ const why = (err, onPath = false) => (err.code === "ELOOP" ? (onPath ? "its path
 // refusal claims nothing of what became of a file there.
 const cannotRead = (err, file, { onPath = false } = {}) => Object.assign(new ArgumentError(`Cannot read ${cut(file)}: ${why(err, onPath)}`), { missing: onPath || err.code === "ENOENT" || err.code === "ENOTDIR" });
 
+// Why --params-once takes no file at this name, or null: a link on its way
+// leads out of the folder the kit runs in, or another user put it there, or
+// its end cannot be told (links.js). A project can bring such a link, and
+// through it the run removed a file wherever the link leads. What is judged is
+// the path that path.resolve() makes of the name. Where a ".." comes after a
+// link, the system goes up from the folder the link leads to and can find
+// another file than that path names: `stat` is the look at the one it finds.
+const FILE = { itself: "the file it leads to", real: "the file by its real path", other: "a file that is not below it", whole: "the file by a whole path" };
+function ledAway(file, stat) {
+  let link = linkOnWay(file, { kit: KIT, shown: cut });
+  if (!link && file.split(path.sep === "\\" ? /[\\/]/ : "/").includes("..")) {
+    let judged = null;
+    try {
+      judged = fs.lstatSync(path.resolve(file), { bigint: true });
+    } catch {
+      // Nothing is there, or nothing this user may look at.
+    }
+    if (!judged || judged.dev !== stat.dev || judged.ino !== stat.ino) link = { why: 'a ".." in its path comes after a link, so it is another file than the path reads as', give: "real" };
+  }
+  return link && `is not read, as the flag removes the file it takes: ${link.why}, and ${cut(file)} was left as it was: give ${FILE[link.give]}, or keep it with --params`;
+}
+
 // A file of parameters, read as a regular file of the user who runs the
 // kit, without following a link and without waiting (kit lessons 3.2): a
 // link, a folder, a named pipe, a socket, a device, a file another user owns
@@ -304,6 +328,10 @@ function readFile(flag, file, limits = LIMITS, keep = false) {
   }
   if (before.isSymbolicLink()) throw new ArgumentError(`${named} is a link: give the file itself, which a link could lead away from`);
   rules(before);
+  // Asked once: the file opened below is the one looked at above, and
+  // removeFile() takes away no other, whatever comes on the way after this.
+  const led = keep ? ledAway(file, before) : null;
+  if (led) throw Object.assign(new ArgumentError(`${named} ${led}`), { told: true });
   const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
   let fd;
   try {

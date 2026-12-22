@@ -17,10 +17,10 @@ const { tell, tellPicture, pictureList, listed, SOUNDS } = require("./media");
 const { prepareLogo, prepareIcon } = require("./logo");
 const { readBrand } = require("./brand");
 const audio = require("./audio");
-const { within, heldBackIn, tempDir, release, save, reason, linkEnd, still } = require("./out");
+const { within, heldBackIn, tempDir, release, save, reason, linkEnd, still, shown } = require("./out");
 const confine = require("./confine");
 const { toJson, whereItBreaks } = require("./json");
-const { readDoc, largerThan } = require("./doc");
+const { readGiven, readBytes, largerThan } = require("./doc");
 const { CUES_MOST } = require("./cues");
 const { MUSICFIT } = require("./pins");
 
@@ -80,7 +80,7 @@ function loadFilm(file) {
   let film;
   let read = null;
   try {
-    read = readDoc(file, FILM_MOST);
+    read = readGiven(file, FILM_MOST);
     film = JSON.parse(read);
   } catch (err) {
     return { problems: [err.refused ? err.message : `${confine.saidPath(file)} is not valid JSON: ${read === null ? reason(err) : whereItBreaks(read)}`] };
@@ -95,15 +95,18 @@ function loadFilm(file) {
   if (!knownLook) problems.push(`"look" must be one of ${Object.keys(motion.LOOKS).join(", ")}`);
   if (film.aspect && !["16:9", "9:16"].includes(film.aspect)) problems.push('"aspect" must be "16:9" or "9:16"');
   // With LAUNCH_FILM_CONFINE set, a file named outside the film's folder is
-  // a problem like any other (confine.js).
-  const outside = (name) => confine.outside(dir, name, "film.json");
-  const unconfined = (name, what) => `${what} "${confine.said(name)}" ${outside(name)}, and LAUNCH_FILM_CONFINE allows only files in it`;
+  // a problem like any other (confine.js), said here, or null.
+  const unconfined = (name, what) => {
+    const why = confine.outside(dir, name, "film.json");
+    return why && `${what} "${confine.said(name)}" ${why}, and LAUNCH_FILM_CONFINE allows only files in it`;
+  };
   let brand = null;
+  const barred = film.brand && typeof film.brand === "string" ? unconfined(film.brand, '"brand"') : null;
   if (film.brand && typeof film.brand !== "string") problems.push(`"brand" must be the path of a brand.json (it is ${shown(film.brand)})`);
-  else if (film.brand && outside(film.brand)) problems.push(unconfined(film.brand, '"brand"'));
+  else if (barred) problems.push(barred);
   else if (film.brand) {
     try {
-      brand = readBrand(path.resolve(dir, film.brand));
+      brand = readBrand(path.resolve(dir, film.brand), dir);
     } catch (err) {
       // A file error names the file, which film.json named: it is said once.
       problems.push(`the brand could not be read from ${confine.said(film.brand)}: ${confine.oneLine(reason(err))}`);
@@ -127,8 +130,9 @@ function loadFilm(file) {
         problems.push(`${at}.${what} must be the path of a picture (it is ${shown(rel)})`);
         return null;
       }
-      if (rel && outside(rel)) {
-        problems.push(unconfined(rel, `${at}.${what}`));
+      const out = rel ? unconfined(rel, `${at}.${what}`) : null;
+      if (out) {
+        problems.push(out);
         return null;
       }
       const abs = rel ? path.resolve(dir, rel) : null;
@@ -273,7 +277,7 @@ function earlierFit(track, folder, dir) {
   const list = path.join(beside, "cues.json");
   let cues = null;
   try {
-    const read = confine.outside(dir, list, "film.json") ? null : JSON.parse(readDoc(list, CUES_MOST));
+    const read = confine.outside(dir, list, "film.json") ? null : JSON.parse(readGiven(list, CUES_MOST));
     if (read && typeof read === "object" && read.musicfit !== undefined) cues = read;
   } catch {
     // No cues.json of musicfit's there.
@@ -394,6 +398,24 @@ function trackNote(track, seconds) {
     `from the film's first frame to its end at ${seconds.toFixed(2)} s, faded out over the last second.`;
 }
 
+// The folders whose files a run reads without a word: the film's, the one it
+// goes to where a film made in one go is still in its part folder (out.js,
+// shown), and the one of the kit that --brand named, `kit`.
+const homesOf = (dir, kit = null) => [dir, shown(dir), ...(kit ? [kit] : [])].map(confine.realOf);
+
+// Notes a picture, a logo, an icon or a track the run reads from none of the
+// folders `homes`, once a file: a film.json or a brand.json can name one by a
+// whole path, by .. or through a link, and it may come from somebody else, whose
+// film then shows what lies elsewhere on the machine. With LAUNCH_FILM_CONFINE
+// set there is none, as none is read.
+function noteFrom(notes, homes, file) {
+  if (!homes) return;
+  const at = confine.realOf(file);
+  const from = ` from ${confine.saidPath(at)}, outside the film's folder.`;
+  if (homes.some((home) => confine.inside(home, at)) || notes.some((note) => note.endsWith(from))) return;
+  notes.push(`This run reads ${confine.said(path.basename(file))}${from}`);
+}
+
 // The colours a brand gives the looks: its accent, a second colour, and a
 // dark ground (its own dark colour, else its accent taken nearly to black).
 function brandColours(brand) {
@@ -438,8 +460,8 @@ const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
 // it fits, its size going with its pixels; `named` says which picture of the
 // film's it is, should none fit.
 async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = confine.saidPath(file) }) {
-  const at = confine.placeOf(file);
-  if (fs.statSync(at).size <= PAGE_FILE_MAX && !UNDRAWN.has(tellPicture(file))) return fs.readFileSync(at);
+  const own = UNDRAWN.has(tellPicture(file)) ? null : readBytes(file, PAGE_FILE_MAX);
+  if (own) return own;
   const info = pictureSize(file);
   const shown = part ? part(info.width, info.height) : { x: 0, y: 0, w: info.width, h: info.height };
   const crop = part ? `crop=${shown.w}:${shown.h}:${shown.x}:${shown.y},` : "";
@@ -460,6 +482,7 @@ async function buildClip(clip, ctx) {
   const { look, port, fonts, colours, work } = ctx;
   const seconds = clip.render;
   const brandAccent = colours.accent || null;
+  for (const file of clip.imageFiles || (clip.imageFile ? [clip.imageFile] : [])) noteFrom(ctx.notes, ctx.homes, file);
   if (clip.kind === "scene") {
     const scene = { ...clip.parsed, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" };
     const sceneFonts = scene.type === "code" ? await resolveFonts({ style: look, font: scene.font, bodyFont: scene.bodyFont, type: "code" }) : fonts;
@@ -511,7 +534,7 @@ async function buildClip(clip, ctx) {
   }
   // The logo close.
   const markFile = path.join(work, `mark-${clip.index}.png`);
-  const mark = await markFor({ logoFile: clip.logoFile, iconFile: clip.iconFile, brand: ctx.brand, out: markFile, portrait: port, notes: ctx.notes, what: "The logo close" });
+  const mark = await markFor({ logoFile: clip.logoFile, iconFile: clip.iconFile, brand: ctx.brand, out: markFile, portrait: port, notes: ctx.notes, homes: ctx.homes, what: "The logo close" });
   if (!mark.file) throw new Error(`clip ${clip.index + 1}: no logo could close the film: ${mark.refused.join("; ")}`);
   const page = motion.logoHtml({ style: look, portrait: port, brand: colours, mark: { file: "mark.png", w: mark.w, h: mark.h, icon: Boolean(mark.icon) },
     ground: mark.ground, site: clip.site || "", lang: ctx.lang }, { fonts, seconds, icon: iconSvg });
@@ -526,7 +549,7 @@ async function buildClip(clip, ctx) {
 // is written, an ffmpeg the system stopped) fails the run instead: it says
 // nothing about the capture, and passed over for it, the film closed on
 // another logo.
-async function markFor({ logoFile = null, iconFile = null, brand = null, out, portrait = false, notes = [], what }) {
+async function markFor({ logoFile = null, iconFile = null, brand = null, out, portrait = false, notes = [], homes = null, what }) {
   const tries = iconFile ? [{ icon: iconFile }] : [...(logoFile ? [{ logo: logoFile }] : []),
     ...(brand ? brand.logos.map((l) => ({ logo: l.file })).filter((t) => t.logo !== logoFile) : []),
     ...(brand && brand.appIcon ? [{ icon: brand.appIcon.file }] : [])];
@@ -535,6 +558,7 @@ async function markFor({ logoFile = null, iconFile = null, brand = null, out, po
     try {
       const mark = t.icon ? await prepareIcon(t.icon, out) : await prepareLogo(t.logo, out, { portrait });
       if (refused.length) notes.push(`${what} uses ${confine.said(path.basename(t.icon || t.logo))}: ${refused.join("; ")}.`);
+      noteFrom(notes, homes, t.icon || t.logo);
       return mark;
     } catch (err) {
       if (!err.refused) throw err;
@@ -700,7 +724,9 @@ async function addSound({ video, wav, out, seconds, tries }) {
 const timelineOf = (out) => path.basename(out).replace(/\.mp4$/i, "") + ".timeline.json";
 
 // Renders film.json to an MP4. Returns { output, seconds, clips, notes }.
-async function renderFilm(file, { output = null, jobs = 2, log = () => {}, keep = false, offline = false } = {}) {
+// `kit` is the folder of the kit --brand named, in a run that planned the film
+// too (homesOf).
+async function renderFilm(file, { output = null, jobs = 2, log = () => {}, keep = false, offline = false, kit = null } = {}) {
   const out = path.resolve(output || path.join(path.dirname(path.resolve(file)), "film.mp4"));
   const unfit = await outputProblem(out, Boolean(output));
   if (unfit) throw new Error(unfit);
@@ -716,15 +742,16 @@ async function renderFilm(file, { output = null, jobs = 2, log = () => {}, keep 
   // and its timeline go in next to film.json only once both are whole. The
   // run is begun here, so a stop while the clips render says which folder
   // it left as it was.
-  return within(path.dirname(out), (job) => renderInto(job, file, loaded, { out, track, jobs, log, keep, offline }), { files: [file], byFile: path.basename(out) });
+  return within(path.dirname(out), (job) => renderInto(job, file, loaded, { out, track, jobs, log, keep, offline, kit }), { files: [file], byFile: path.basename(out) });
 }
 
-async function renderInto(job, file, { film, brand, clips }, { out, track, jobs, log, keep, offline }) {
+async function renderInto(job, file, { film, dir, brand, clips, music }, { out, track, jobs, log, keep, offline, kit }) {
   const look = film.look;
   const port = film.aspect === "9:16";
   const colours = brandColours(brand);
   const work = keep ? fs.mkdtempSync(path.join(os.tmpdir(), "launch-film-work-")) : tempDir("launch-film-work-");
   const notes = [...(brand ? brand.notes : [])];
+  const homes = homesOf(dir, kit);
   try {
     const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" }, { offline });
     if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
@@ -736,7 +763,7 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
       at += c.seconds;
     });
     const total = at;
-    const ctx = { look, port, fonts, colours, work, lang: film.lang || "", brand, notes };
+    const ctx = { look, port, fonts, colours, work, lang: film.lang || "", brand, notes, homes };
     const threads = threadsFor(Math.min(jobs, clips.length));
     let done = 0;
     const rendered = await pool(clips, jobs, async (clip) => {
@@ -776,6 +803,7 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
     // place, and every clip's effects.
     const cues = film.sfx === false ? [] : rendered.flatMap((r) => r.cues);
     if (track) notes.push(trackNote(track, total));
+    if (track) noteFrom(notes, homes, music.track);
     const bed = film.music === false ? null : track ? audio.trackBus({ left: track.left, right: track.right, seconds: total, gain: audio.trackGain(track) })
       : audio.music({ look, seconds: total, cuts: clips.map((c) => c.start), seed: clips.length }).bus;
     const wav = path.join(work, "sound.wav");
@@ -793,4 +821,4 @@ async function renderInto(job, file, { film, brand, clips }, { out, track, jobs,
   }
 }
 
-module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, timelineOf, addSound, buildClip, markFor, brandColours, pagePicture, threadsFor, FPS, FADE };
+module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, timelineOf, addSound, buildClip, markFor, homesOf, noteFrom, brandColours, pagePicture, threadsFor, FPS, FADE };

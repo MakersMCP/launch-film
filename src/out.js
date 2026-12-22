@@ -73,7 +73,8 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { oneLine, saidPath, placeIn, realOf } = require("./confine");
-const { readDoc } = require("./doc");
+const { readDoc, asGiven, allAsGiven } = require("./doc");
+const { homeOf } = require("./given");
 const { holdWay, linkOnWay } = require("./links");
 const { writeAll } = require("./params");
 
@@ -288,7 +289,7 @@ function wayTo(dir, { files = [], instead = null, byFile = "" } = {}) {
     // Gone, which links.js takes as null.
   }
   const target = byFile ? path.join(dir, MARK) : dir;
-  const given = { kit: "launch-film", start, files: files.filter((file) => file && typeof file === "string"), shown: saidPath };
+  const given = { kit: "launch-film", start, files: files.filter((file) => file && typeof file === "string"), shown: saidPath, homeOf };
   const way = holdWay(target, given);
   const wrong = () => {
     const link = instead && linkOnWay(target, given);
@@ -738,6 +739,9 @@ function copyPlain(from, to, real = fs.realpathSync.native(from)) {
   // Looked at again as it is copied, in case a link changed since, and copied
   // from the place it was found at.
   eachPlain(real, look, (place, rel, folder) => {
+    // Every file of a kit is one the run was given (doc.js), but for hidden
+    // ones, as the .DS_Store the Finder writes there when it likes.
+    if (!folder && !path.basename(rel).startsWith(".")) asGiven(path.join(from, rel));
     still(to);
     const copy = through(path.join(to, rel));
     if (folder) fs.mkdirSync(copy, { recursive: true });
@@ -745,12 +749,10 @@ function copyPlain(from, to, real = fs.realpathSync.native(from)) {
   }, [real]);
 }
 
-// A name on one line: a line break or another control character in it, a
-// format character such as a bidi control, which turns what follows around
-// (kit lessons 3.18), and a backslash, are written escaped, as in
-// launch-film-kept.txt, which a person reads with cat.
-const ESCAPES = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
-const plain = (name) => String(name).replace(/[\\\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => ESCAPES[c] || (c.codePointAt(0) > 0xffff ? `\\u{${c.codePointAt(0).toString(16)}}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+// A name on one line, as a message has it (confine.js, oneLine), and a
+// backslash in it doubled, as in launch-film-kept.txt, which a person reads
+// with cat.
+const plain = (name) => oneLine(String(name).replace(/\\/g, "\\\\"));
 
 // Removes what is at `at`, under a name no other run gives, and returns
 // whether it is gone: a folder another program is still writing to, or holds
@@ -979,11 +981,13 @@ function output(run, name, whole) {
 }
 
 // Runs fn(run) and puts its outputs in place when it resolves; removes them
-// when it throws. `given` tells of the files of the user's it reads (begin).
+// when it throws, and where a file the run was given is no longer the one it
+// read (doc.js). `given` tells of the files of the user's it reads (begin).
 async function within(dir, fn, given) {
   const run = begin(dir, given);
   try {
     const result = await fn(run);
+    allAsGiven();
     await run.commit();
     return result;
   } catch (err) {

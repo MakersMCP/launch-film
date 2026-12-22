@@ -20,6 +20,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { getSystemErrorMap } = require("util");
+const { ofFile } = require("./given");
 const { findProgram, programPath, placesOf, isBare, wholePath } = require("./program");
 // A path as a message says it: a variable can name one of thousands of bytes.
 const { saidPath } = require("./confine");
@@ -137,36 +138,37 @@ function elfOf(fd, head) {
 // text with no #! line, { binary } for anything else, {} when it cannot be
 // read.
 function kindOf(file) {
-  let fd;
   try {
-    fd = fs.openSync(file, "r");
-    const head = readAt(fd, 0, 4096);
-    if (!head.length) return { empty: true };
-    if (head[0] === 0x23 && head[1] === 0x21) {
-      // The system takes the program up to a space or a tab, a carriage
-      // return a file saved on Windows leaves there included.
-      const end = head.indexOf(0x0a);
-      const [, program, rest] = /^[ \t]*([^ \t]*)[ \t]*(.*?)[ \t]*$/s.exec(head.subarray(2, end < 0 ? head.length : end).toString("latin1"));
-      return { script: { program, rest } };
-    }
-    if (head.length >= 52 && head.readUInt32BE(0) === 0x7f454c46) return { elf: elfOf(fd, head) };
-    if (head[0] === 0x4d && head[1] === 0x5a) return { windows: true };
-    const magic = head.length >= 8 ? head.readUInt32BE(0) : 0;
-    // Mach-O, 32 and 64 bits in either byte order, and a universal file of a
-    // few of them, which a Java class file, of the same magic, is not.
-    if ([0xfeedface, 0xcefaedfe, 0xfeedfacf, 0xcffaedfe].includes(magic) || ((magic === 0xcafebabe || magic === 0xcafebabf) && head.readUInt32BE(4) < 20)) return { macos: true };
-    let text = "";
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
-    } catch {
-      return { binary: true };
-    }
-    return /[\0-\x08\x0e-\x1a\x1c-\x1f\x7f]/.test(text) ? { binary: true } : { text: true };
+    // Judged as it is open (given.js, ofFile): what has the name can be a named
+    // pipe by now, though a look at it found a file.
+    return ofFile(file, kindIn) || {};
   } catch {
     return {};
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
   }
+}
+function kindIn(fd) {
+  const head = readAt(fd, 0, 4096);
+  if (!head.length) return { empty: true };
+  if (head[0] === 0x23 && head[1] === 0x21) {
+    // The system takes the program up to a space or a tab, a carriage
+    // return a file saved on Windows leaves there included.
+    const end = head.indexOf(0x0a);
+    const [, program, rest] = /^[ \t]*([^ \t]*)[ \t]*(.*?)[ \t]*$/s.exec(head.subarray(2, end < 0 ? head.length : end).toString("latin1"));
+    return { script: { program, rest } };
+  }
+  if (head.length >= 52 && head.readUInt32BE(0) === 0x7f454c46) return { elf: elfOf(fd, head) };
+  if (head[0] === 0x4d && head[1] === 0x5a) return { windows: true };
+  const magic = head.length >= 8 ? head.readUInt32BE(0) : 0;
+  // Mach-O, 32 and 64 bits in either byte order, and a universal file of a
+  // few of them, which a Java class file, of the same magic, is not.
+  if ([0xfeedface, 0xcefaedfe, 0xfeedfacf, 0xcffaedfe].includes(magic) || ((magic === 0xcafebabe || magic === 0xcafebabf) && head.readUInt32BE(4) < 20)) return { macos: true };
+  let text = "";
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true });
+  } catch {
+    return { binary: true };
+  }
+  return /[\0-\x08\x0e-\x1a\x1c-\x1f\x7f]/.test(text) ? { binary: true } : { text: true };
 }
 
 // A program this user may run, as a file.
