@@ -42,7 +42,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { track, full, reason, still, through } = require("./out");
+const { track, full, reason, still, through, newPath } = require("./out");
 const { short, programFile } = require("./programs");
 const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
@@ -120,7 +120,7 @@ function forFfmpeg(args, cwd = null) {
     try {
       fs.accessSync(folder, fs.constants.X_OK);
     } catch (err) {
-      throw new Error(`the folder of ${file} cannot be entered: ${reason(err)}`);
+      throw new Error(`the folder of ${confine.saidPath(file)} cannot be entered: ${reason(err)}`);
     }
     if (at === null) at = folder;
     let name = path.basename(file);
@@ -265,10 +265,11 @@ async function writePicture(args, file, what, { none = null, ...opts } = {}) {
 // it writes the file `out`, it is said which disk, and what to do.
 function why(r, { lines = 3, name = "ffmpeg", out = null } = {}) {
   // A name in them can hold a control character of its own, as a carriage
-  // return that would write over the line: it is written escaped.
+  // return that would write over the line: it is written escaped, and a line
+  // with a long path in it is cut in the middle as a path is.
   const own = String(r.stderr || "").trim().split("\n").filter((line) => line.trim() && !/^\s*Last message repeated \d+ times?\s*$/.test(line));
-  const said = confine.oneLine(own.slice(-lines).join(" | "));
-  if (said) return `${name} failed: ${said}${out && /No space left on device/i.test(said) ? `. ${full(out)}` : ""}`;
+  const said = own.slice(-lines).map(confine.saidPath).join(" | ");
+  if (said) return `${name} failed: ${said}${out && own.slice(-lines).some((line) => /No space left on device/i.test(line)) ? `. ${full(out)}` : ""}`;
   if (r.signal) return `${name} was stopped by ${r.signal}${r.signal === "SIGKILL" ? ", most often because the system ran out of memory" : ""}`;
   return `${name} failed with exit code ${r.code}`;
 }
@@ -290,7 +291,7 @@ const NOTHING = /does not contain any stream|Invalid data found when processing 
 function unread(r, name) {
   if (r.error) {
     const said = { ENOENT: "no such file", EACCES: "permission denied" }[r.error.code];
-    return r.error.code === "ETIMEDOUT" ? `${name} did not end in time` : `${name} could not be started: ${said ? `${said} (${r.error.code})` : r.error.message}`;
+    return r.error.code === "ETIMEDOUT" ? `${name} did not end in time` : `${name} could not be started: ${said ? `${said} (${r.error.code})` : confine.saidPath(r.error.message)}`;
   }
   const said = String(r.stderr || "");
   const lacks = !(r.stdout && r.stdout.length) && /^(?:\[[^\]\n]*\] )?Unknown input format: '?(\w+)/m.exec(said);
@@ -479,7 +480,7 @@ function probe(file, { picture = false } = {}) {
 // MPEG-4, AV1 or Motion JPEG video state none.
 function noFilm(named, info) {
   const why = info.failed || (info.width && !info.duration ? "it states no length: turn it into an MP4 first" : "");
-  return `${named} could not be read as a video${why ? ` (${why})` : ""}`;
+  return `${confine.saidPath(named)} could not be read as a video${why ? ` (${why})` : ""}`;
 }
 
 // A sound file's first `seconds`, decoded as 48 kHz stereo floats ({ left,
@@ -492,7 +493,7 @@ function readSound(file, { seconds }) {
     { maxBuffer: Math.ceil(seconds * 48000) * 8 + (1 << 20), timeout: 120_000 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
-  if (r.error) throw new Error(short(r.error, "ffmpeg") || `reading ${confine.saidPath(file)}: ${r.error.message}`);
+  if (r.error) throw new Error(short(r.error, "ffmpeg") || `reading ${confine.saidPath(file)}: ${confine.saidPath(r.error.message)}`);
   if (r.status !== 0) {
     const failed = unread(r, "ffmpeg");
     return failed ? { failed } : null;
@@ -562,7 +563,7 @@ async function loudnormPass(file, filter) {
 // the middle, as an opaque PNG (stores refuse transparency).
 function coverPng(from, output, W, H) {
   return writePicture([...pictureInput(from), "-vf", `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H},setsar=1`,
-    "-frames:v", "1", "-pix_fmt", "rgb24"], output, `making ${output}`);
+    "-frames:v", "1", "-pix_fmt", "rgb24"], output, `making ${newPath(output)}`);
 }
 
 // A picture's size, from probe(): a file in which ffprobe finds no picture

@@ -83,9 +83,9 @@ function loadFilm(file) {
     read = readDoc(file, FILM_MOST);
     film = JSON.parse(read);
   } catch (err) {
-    return { problems: [err.refused ? err.message : `${file} is not valid JSON: ${read === null ? err.message : whereItBreaks(read)}`] };
+    return { problems: [err.refused ? err.message : `${confine.saidPath(file)} is not valid JSON: ${read === null ? reason(err) : whereItBreaks(read)}`] };
   }
-  if (!film || typeof film !== "object" || Array.isArray(film)) return { problems: [`${file} must hold an object, such as { "look": "launch", "clips": [] }`] };
+  if (!film || typeof film !== "object" || Array.isArray(film)) return { problems: [`${confine.saidPath(file)} must hold an object, such as { "look": "launch", "clips": [] }`] };
   const problems = [];
   // A value of another kind than a field takes is named with the field: a
   // number where a path goes ended the run in Node's own words, which name
@@ -437,7 +437,7 @@ const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
 // detailed picture a zoom draws nearly at its own size, is made smaller until
 // it fits, its size going with its pixels; `named` says which picture of the
 // film's it is, should none fit.
-async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = file }) {
+async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = confine.saidPath(file) }) {
   const at = confine.placeOf(file);
   if (fs.statSync(at).size <= PAGE_FILE_MAX && !UNDRAWN.has(tellPicture(file))) return fs.readFileSync(at);
   const info = pictureSize(file);
@@ -587,14 +587,14 @@ const ONE_FILE = new Set([...FILM_KINDS, ".webm", ".avi", ".ts", ".m2ts", ".mts"
 // a --params-once file left as it was with them. A folder's name has no
 // extension as a rule, and nothing is looked at here, so the words fit one.
 function outputNamed(out) {
-  const named = `--output ${out}`;
+  const named = `--output ${confine.saidPath(out)}`;
   if (path.basename(out).startsWith(".launch-film-")) return `${named}: a name that starts with .launch-film- is one of launch-film's own: give another`;
   const kind = path.extname(out).toLowerCase();
   if (!kind) {
-    const name = path.basename(out) || out;
+    const name = confine.said(path.basename(out) || out);
     return `${named} has no extension, so ffmpeg cannot tell what kind of file to write: give a name that ends in .mp4, as ${path.join(name, "film.mp4")} where ${name} is a folder`;
   }
-  if (!ONE_FILE.has(kind)) return `${named}: ${kind} is no kind of film file launch-film writes as one file, as a playlist with its segments or a picture is not: give a name that ends in .mp4, .mov or .mkv`;
+  if (!ONE_FILE.has(kind)) return `${named}: ${confine.said(kind)} is no kind of film file launch-film writes as one file, as a playlist with its segments or a picture is not: give a name that ends in .mp4, .mov or .mkv`;
   return null;
 }
 
@@ -609,7 +609,7 @@ function outputNamed(out) {
 // nothing about the kind, so the render goes on and fails in its own words,
 // as it does with a film.mp4.
 async function outputProblem(out, given) {
-  const named = given ? `--output ${out}` : out;
+  const named = given ? `--output ${confine.saidPath(out)}` : confine.saidPath(out);
   const unnamed = given && outputNamed(out);
   if (unnamed) return unnamed;
   let folder = false;
@@ -618,7 +618,7 @@ async function outputProblem(out, given) {
   } catch {
     // Not there yet, as a new film is not.
   }
-  if (folder) return given ? `${named} is a folder: give the film's file in it, such as ${path.join(out, "film.mp4")}` : `${named} is a folder, where the film goes: move it, or give --output another file`;
+  if (folder) return given ? `${named} is a folder: give the film's file in it, such as ${confine.saidPath(path.join(out, "film.mp4"))}` : `${named} is a folder, where the film goes: move it, or give --output another file`;
   const kind = path.extname(out).toLowerCase();
   if (FILM_KINDS.has(kind)) return null;
   const work = tempDir("launch-film-work-");

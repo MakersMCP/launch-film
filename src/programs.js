@@ -21,6 +21,8 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const { getSystemErrorMap } = require("util");
 const { findProgram, programPath, placesOf, isBare, wholePath } = require("./program");
+// A path as a message says it: a variable can name one of thousands of bytes.
+const { saidPath } = require("./confine");
 
 const WINDOWS = process.platform === "win32";
 const SYSTEM = { linux: "Linux", darwin: "macOS", win32: "Windows" }[process.platform] || process.platform;
@@ -52,11 +54,11 @@ function inTheWay(file) {
     } catch {
       return "";
     }
-    if (!stat.isDirectory()) return `is not there, as ${dir} is a file, not a folder`;
+    if (!stat.isDirectory()) return `is not there, as ${saidPath(dir)} is a file, not a folder`;
     try {
       fs.accessSync(dir, fs.constants.X_OK);
     } catch {
-      return `is in ${dir}, a folder this user may not enter`;
+      return `is in ${saidPath(dir)}, a folder this user may not enter`;
     }
   }
   return "";
@@ -196,16 +198,16 @@ function scriptTrouble({ program, rest }, depth) {
   if (program.endsWith("\r")) return "is a script with Windows line ends, so its #! line names a program whose name ends in a carriage return, which is not there";
   if (depth > 4) return "";
   const looked = look(program, depth + 1);
-  if (looked.missing) return `is a script whose #! line names ${program}, which is not there`;
-  if (looked.folder) return `is a script whose #! line names ${program}, a folder`;
-  if (looked.trouble && !looked.script) return `is a script whose #! line names ${program}, which may not be run`;
+  if (looked.missing) return `is a script whose #! line names ${saidPath(program)}, which is not there`;
+  if (looked.folder) return `is a script whose #! line names ${saidPath(program)}, a folder`;
+  if (looked.trouble && !looked.script) return `is a script whose #! line names ${saidPath(program)}, which may not be run`;
   // env looks the program it starts up on PATH, which holds its absolute
   // folders alone for it (program.js wholePath).
   if (path.basename(program) === "env") {
     const words = rest.replace(/^-S\s*/, "").split(/[ \t]+/).filter((w) => w && !w.startsWith("-") && !w.includes("="));
     const wanted = words[0];
-    if (wanted && !wanted.includes("/") && !onPath(wanted)) return `is a script whose #! line has env start ${wanted}, which is not in your PATH's absolute folders`;
-    if (wanted && wanted.includes("/") && !runnable(wanted)) return `is a script whose #! line has env start ${wanted}, which ${exists(wanted) ? "may not be run" : "is not there"}`;
+    if (wanted && !wanted.includes("/") && !onPath(wanted)) return `is a script whose #! line has env start ${saidPath(wanted)}, which is not in your PATH's absolute folders`;
+    if (wanted && wanted.includes("/") && !runnable(wanted)) return `is a script whose #! line has env start ${saidPath(wanted)}, which ${exists(wanted) ? "may not be run" : "is not there"}`;
   }
   return "";
 }
@@ -237,9 +239,9 @@ function look(file, depth = 0) {
     if (!link.isSymbolicLink()) return { trouble: `cannot be looked at: ${worded(err)}`, skip: true };
     const to = path.resolve(path.dirname(file), fs.readlinkSync(file));
     const next = depth < 8 && exists(to) ? look(to, depth + 1) : null;
-    return { trouble: next && next.trouble ? `is a link to ${to}, which ${next.trouble}` : `is a link to ${to}, where there is nothing`, skip: true };
+    return { trouble: next && next.trouble ? `is a link to ${saidPath(to)}, which ${next.trouble}` : `is a link to ${saidPath(to)}, where there is nothing`, skip: true };
   }
-  if (stat.isDirectory()) return { folder: true, trouble: link.isSymbolicLink() ? `is a link to the folder ${fs.realpathSync.native(file)}, not a program` : "is a folder, not a program", skip: true };
+  if (stat.isDirectory()) return { folder: true, trouble: link.isSymbolicLink() ? `is a link to the folder ${saidPath(fs.realpathSync.native(file))}, not a program` : "is a folder, not a program", skip: true };
   if (!stat.isFile()) return { trouble: `is ${stat.isFIFO() ? "a pipe" : stat.isSocket() ? "a socket" : "a device"}, not a program`, skip: true };
   if (!WINDOWS) {
     try {
@@ -247,7 +249,7 @@ function look(file, depth = 0) {
     } catch {
       if (!(stat.mode & 0o111)) return { trouble: "is a file without the permission to run it, which chmod +x gives", skip: true };
       const mount = noexecMount(file);
-      if (mount) return { trouble: `is on ${mount}, which is mounted noexec, so no program on it may run`, skip: true };
+      if (mount) return { trouble: `is on ${saidPath(mount)}, which is mounted noexec, so no program on it may run`, skip: true };
       const mine = typeof process.getuid === "function" && stat.uid === process.getuid();
       const ours = !mine && typeof process.getgroups === "function" && (process.getgroups().includes(stat.gid) || stat.gid === process.getgid());
       return { trouble: stat.mode & (mine ? 0o100 : ours ? 0o010 : 0o001) ? "is a file this user may not run" : "is a file only other users may run", skip: true };
@@ -263,7 +265,7 @@ function look(file, depth = 0) {
     const mine = ARCH[process.arch];
     if (WINDOWS || process.platform === "darwin") return { trouble: `is a program for Linux, not for ${SYSTEM}` };
     if (mine !== undefined && kind.elf.machine !== mine) return { trouble: `is a program for ${MACHINES[kind.elf.machine] || "another processor"}, which this ${MACHINES[mine]} machine cannot run` };
-    if (kind.elf.loader && !exists(kind.elf.loader)) return { elf: true, trouble: `is a program whose loader, ${kind.elf.loader}, is not there`, skip: true };
+    if (kind.elf.loader && !exists(kind.elf.loader)) return { elf: true, trouble: `is a program whose loader, ${saidPath(kind.elf.loader)}, is not there`, skip: true };
     return { elf: true, trouble: "" };
   }
   if (kind.windows && !WINDOWS) return { trouble: `is a Windows program, which does not run on ${SYSTEM}` };
@@ -328,7 +330,7 @@ const PROGRAMS = {
 };
 
 const leadOf = (name) => `launch-film needs ${name === "chrome" ? "Chrome" : name}, and `;
-const relativeWords = (variable, value, fix) => `${variable} is ${value}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${fix}`;
+const relativeWords = (variable, value, fix) => `${variable} is ${saidPath(value)}, a path from no folder in particular, as the folder a program starts in would read it: give its whole path, or a name on your PATH. ${fix}`;
 
 // The refusal of the first setting of the programs `names` that holds a
 // path from no folder in particular, in check()'s words, or null. Each
@@ -379,19 +381,19 @@ function check(name) {
   if (set && set.relative) return refuse(relativeWords(variable, value, fix));
   if (name === "chrome") {
     const { findChrome } = require("./chrome");
-    if (variable && set.missing) return refuse(`${variable} names ${value}, which is not in your PATH's absolute folders. ${fix}`);
+    if (variable && set.missing) return refuse(`${variable} names ${saidPath(value)}, which is not in your PATH's absolute folders. ${fix}`);
     if (variable) {
       file = set.file;
-      where = isBare(value) ? `${variable} names ${value}, and ${file}, the one on your PATH,` : `${variable} points to ${file}, which`;
+      where = isBare(value) ? `${variable} names ${saidPath(value)}, and ${saidPath(file)}, the one on your PATH,` : `${variable} points to ${saidPath(file)}, which`;
     } else {
       file = findChrome();
       // In makersmcp's words for it, as its playbooks read them.
       if (!file) return { problem: "Chrome was not found. Install Google Chrome or Chromium, or set LAUNCH_FILM_CHROME to its path.", detail: "not found: install Google Chrome or Chromium, or set LAUNCH_FILM_CHROME to its path" };
-      where = `${file}, the Chrome it found,`;
+      where = `${saidPath(file)}, the Chrome it found,`;
     }
   } else if (set && !isBare(value)) {
     file = set.file;
-    where = `${variable} points to ${file}, which`;
+    where = `${variable} points to ${saidPath(file)}, which`;
   } else {
     // A bare name is looked for in PATH's absolute folders only, never in
     // the folder a program starts in (program.js), as the system looks: past
@@ -401,8 +403,8 @@ function check(name) {
     const bare = value || p.bare;
     const found = findProgram(bare, { accept: startable });
     file = found || placesOf(bare).find((at) => !look(at).missing);
-    if (!file) return refuse(variable ? `${variable} names ${bare}, which is not in your PATH's absolute folders. ${fix}` : `none is in your PATH's absolute folders. ${fix}`);
-    where = variable ? `${variable} names ${bare}, and ${file}, the one on your PATH,` : `${file}, the ${name} on your PATH,`;
+    if (!file) return refuse(variable ? `${variable} names ${saidPath(bare)}, which is not in your PATH's absolute folders. ${fix}` : `none is in your PATH's absolute folders. ${fix}`);
+    where = variable ? `${variable} names ${saidPath(bare)}, and ${saidPath(file)}, the one on your PATH,` : `${saidPath(file)}, the ${name} on your PATH,`;
   }
   const seen = look(file);
   if (seen.trouble) return refuse(`${where} ${seen.trouble}. ${fix}`);

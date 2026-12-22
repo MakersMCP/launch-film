@@ -200,7 +200,7 @@ function openerFolder() {
   // path holds one would be passed over for what comes after it on PATH,
   // while the try below, which runs a stand-in by its path, still passed.
   if (os.tmpdir().includes(path.delimiter)) {
-    throw new Error(`launch-film cannot put its stand-ins for xdg-open, which keep a page from starting a program of the machine's, first on Chrome's PATH from the temp folder ${os.tmpdir()}, ` +
+    throw new Error(`launch-film cannot put its stand-ins for xdg-open, which keep a page from starting a program of the machine's, first on Chrome's PATH from the temp folder ${confine.saidPath(os.tmpdir())}, ` +
       `as PATH reads the "${path.delimiter}" in its path as the end of a folder: set TMPDIR to a folder whose path has no "${path.delimiter}"`);
   }
   // A temp folder that leaves Chrome's paths no room is told of before any
@@ -219,7 +219,7 @@ function openerFolder() {
     for (const name of OPENERS) fs.symlinkSync(path.join(dir, name), path.join(dir, name));
   } catch (err) {
     release(dir);
-    throw new Error(`launch-film could not make its stand-ins for xdg-open in ${dir} (${said(err)}), which keep a page from starting a program of the machine's: ` +
+    throw new Error(`launch-film could not make its stand-ins for xdg-open in ${confine.saidPath(dir)} (${said(err)}), which keep a page from starting a program of the machine's: ` +
       "set TMPDIR to a folder on a disk that takes links");
   }
   // Each name Chrome would start leads to its stand-in, which the system
@@ -233,7 +233,7 @@ function openerFolder() {
     // The system short of a file descriptor or a process is not the disk.
     const short = shortOf(tried.error, "its stand-ins for xdg-open");
     if (short) throw Object.assign(new Error(short), { short: true });
-    throw new Error(`launch-film could not make its stand-ins for xdg-open in ${dir} (${tried.error ? `trying ${name} there gave ${said(tried.error)}` : `the system ran ${name} there`}, where it should refuse to), which keep a page from starting a program of the machine's: ` +
+    throw new Error(`launch-film could not make its stand-ins for xdg-open in ${confine.saidPath(dir)} (${tried.error ? `trying ${name} there gave ${said(tried.error)}` : `the system ran ${name} there`}, where it should refuse to), which keep a page from starting a program of the machine's: ` +
       "set TMPDIR to a folder on another disk");
   }
   openers = dir;
@@ -611,7 +611,7 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     release(profile);
     if (proxy) proxy.close();
     const { short } = require("./programs");
-    throw Object.assign(new Error(short(err, "Chrome") || `Chrome could not be started from ${chrome}: ${err.message}`), { short: Boolean(short(err, "Chrome")) });
+    throw Object.assign(new Error(short(err, "Chrome") || `Chrome could not be started from ${confine.saidPath(chrome)}: ${confine.saidPath(err.message)}`), { short: Boolean(short(err, "Chrome")) });
   }
   // What Chrome says, its lines about the bus it was kept from passed over,
   // so they do not crowd out the line that says why it stopped.
@@ -663,7 +663,7 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     const { short } = require("./programs");
     if (short(err, "Chrome")) return end(Object.assign(new Error(short(err, "Chrome")), { short: true }));
     const why = { EACCES: "permission denied", ENOENT: "no such file" }[err.code];
-    end(new Error(`Chrome could not be started from ${chrome}: ${why ? `${why} (${err.code})` : err.message}. Set LAUNCH_FILM_CHROME to the Chrome program itself, or install Google Chrome or Chromium`));
+    end(new Error(`Chrome could not be started from ${confine.saidPath(chrome)}: ${why ? `${why} (${err.code})` : confine.saidPath(err.message)}. Set LAUNCH_FILM_CHROME to the Chrome program itself, or install Google Chrome or Chromium`));
   });
   child.stdio[4].on("data", pipeReader((bytes) => {
     const msg = JSON.parse(bytes.toString("utf8"));

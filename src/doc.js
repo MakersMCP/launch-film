@@ -12,7 +12,7 @@
 // order mark included, so JSON.parse reads it as it read the whole file.
 
 const fs = require("fs");
-const { placeOf } = require("./confine");
+const { placeOf, saidPath } = require("./confine");
 
 // What a file is that is no regular file, in the words a track's refusal
 // has for it (film.js checkMusic, media.js). null for a regular file.
@@ -32,8 +32,8 @@ const largerThan = (name, most) => Object.assign(new Error(`launch-film takes a 
 // code ENOTREG and the kind, or it is larger than `most` bytes (largerThan).
 function refusal(stat, most, name) {
   const kind = kindOf(stat);
-  if (kind) return Object.assign(new Error(`${name} is ${kind}, not a file`), { code: "ENOTREG", kind, refused: true });
-  if (stat.size > most) return largerThan(name, most);
+  if (kind) return Object.assign(new Error(`${saidPath(name)} is ${kind}, not a file`), { code: "ENOTREG", kind, refused: true });
+  if (stat.size > most) return largerThan(saidPath(name), most);
   return null;
 }
 

@@ -624,8 +624,8 @@ function filmRefused(file, named) {
     tell(file);
     return null;
   } catch (err) {
-    if (err.list) return `${named} ${listed(err.list, "which LAUNCH_FILM_CONFINE does not allow")}: give the film itself`;
-    return `${named} could not be read as a video: ${err.refused ? `it ${err.why}${err.unknown ? `. It reads ${VIDEOS}: turn any other into an MP4 first` : ""}` : reason(err)}`;
+    if (err.list) return `${confine.saidPath(named)} ${listed(err.list, "which LAUNCH_FILM_CONFINE does not allow")}: give the film itself`;
+    return `${confine.saidPath(named)} could not be read as a video: ${err.refused ? `it ${err.why}${err.unknown ? `. It reads ${VIDEOS}: turn any other into an MP4 first` : ""}` : reason(err)}`;
   }
 }
 

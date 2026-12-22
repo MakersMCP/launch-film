@@ -22,6 +22,8 @@
 
 const { readDoc } = require("./doc");
 const { whereItBreaks } = require("./json");
+const { saidPath } = require("./confine");
+const { reason } = require("./out");
 
 // The largest cues.json read, 16 MB (doc.js): here, and beside a track
 // film.json names, where an earlier fit of musicfit's is told by it
@@ -44,7 +46,7 @@ function readCues(file) {
     read = readDoc(file, CUES_MOST);
     raw = JSON.parse(read);
   } catch (err) {
-    throw new Error(err.refused ? err.message : read === null ? `${file} could not be read as JSON: ${err.message}` : `${file} is not JSON: ${whereItBreaks(read)}`);
+    throw new Error(err.refused ? err.message : read === null ? `${saidPath(file)} could not be read as JSON: ${reason(err)}` : `${saidPath(file)} is not JSON: ${whereItBreaks(read)}`);
   }
   const problems = [];
   const fps = Number(raw && raw.fps);
@@ -72,7 +74,7 @@ function readCues(file) {
   const bars = list("bars", false);
   const hits = list("hits", false);
   const seams = list("seams", false, (s) => (s !== null && typeof s === "object" && !Array.isArray(s) ? s.frame : s));
-  if (problems.length) throw new Error(`${file}: ${problems.join("; ")}`);
+  if (problems.length) throw new Error(`${saidPath(file)}: ${problems.join("; ")}`);
   const seconds = (frames) => frames.map((f) => f / fps);
   return {
     fps,

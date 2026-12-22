@@ -2070,6 +2070,51 @@ test("a file where a run puts a folder, or a folder where it puts a file, is tol
   }
 });
 
+// ─── what a refusal says of a path ─────────────────────────────────────────
+// A path can take thousands of bytes, and up to 0.4.1 most refusals held one of
+// 1,600 whole, once or twice. Each is cut in the middle past 300 characters
+// (src/confine.js), so what is wrong with it stays in sight.
+test("no refusal of a command holds a long path whole, and each still tells which file it is", () => {
+  const base = fs.realpathSync.native(tmp());
+  const deep = longFolder(base, 1600);
+  const at = (...names) => path.join(deep, ...names);
+  for (const [name, text] of Object.entries({ "bad.json": "{ not json", "empty.json": "{}", "list.json": "[1]", "bad.mp4": "no film", "a-file": "x" })) fs.writeFileSync(at(name), text);
+  fs.mkdirSync(at("folder"));
+  fs.cpSync(fixture, at("brand"), { recursive: true });
+  const plan = ["plan", url, "--brand", at("brand"), "--words"];
+  const film = available() ? ["good.mp4"] : [];
+  for (const name of film) assert.equal(spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=s=64x64:r=10:d=1", at(name)]).status, 0);
+  for (const [args, name, why] of [
+    [["check", at("none.mp4")], "none.mp4", " is not a file"],
+    [["check", at("folder")], "folder", " could not be read as a video: it is a folder, not a file"],
+    [["frames", at("bad.mp4")], "bad.mp4", " could not be read as a video: it is not a kind of file launch-film reads"],
+    [["render", at("none.json")], "none.json", " is not valid JSON: no such file or directory (ENOENT)"],
+    [["render", at("folder")], "folder", " is a folder, not a file"],
+    [["render", at("list.json")], "list.json", " must hold an object"],
+    [["render", at("empty.json"), "--output", at("film.txt")], "film.txt", ": .txt is no kind of film file launch-film writes"],
+    [["render", at("empty.json"), "--output", at("folder")], "folder", " has no extension, so ffmpeg cannot tell what kind of file to write"],
+    [["render", at("empty.json"), "--output", at("a-file", "film.mp4")], "a-file", " is a file, not a folder"],
+    [["stills", at("bad.json")], "bad.json", " is not valid JSON: it breaks at line 1, column 3"],
+    [["plan", url, "--brand", at("none"), "--words", at("empty.json")], "none", "\n"],
+    [[...plan, at("none.json")], "none.json", ": no such file"],
+    [[...plan, at("bad.json")], "bad.json", " is not JSON: it breaks at line 1, column 3"],
+    [[...plan, at("folder")], "folder", " is a folder, not a file"],
+    [[...plan, at("brand", "words.json"), "--out", at("a-file")], "a-file", " is a file, not a folder"],
+    [["plan", url, "--easybrandkit", at("none.js")], "none.js", '" names no file'],
+    ...film.flatMap((name) => [
+      [["check", at(name), "--cues", at("none.json")], "none.json", " could not be read as JSON: no such file or directory (ENOENT)"],
+      [["check", at(name), "--cuts", at("bad.json")], "bad.json", " is not JSON: it breaks at line 1, column 3"],
+      [["check", at(name), "--cuts", at("empty.json")], "empty.json", " holds no cuts"],
+    ]),
+  ]) {
+    const r = cli(...args);
+    const label = `${args[0]} ${name}: ${r.stderr}`;
+    assert.equal(r.status, 1, label);
+    assert.ok(!r.stderr.includes(deep), label);
+    assert.match(r.stderr, new RegExp(`${escape(base)}/x[x/]*\\.\\.\\.[x/]+/${escape(name)}${escape(why)}`), label);
+  }
+});
+
 // The system says ENAMETOOLONG of a name of 301 bytes before it looks for the
 // folder it is in. Such a name was told as too long where the folder is not
 // there: a shorter one would not have been found either.

@@ -415,7 +415,7 @@ function runOnce(command, url, dir, log, namedBy = "") {
     const unstarted = (e) => {
       done();
       const short = require("./programs").short(e, "easybrandkit");
-      reject(short ? Object.assign(new Error(short), { short: true }) : new Error(`easybrandkit could not be started (${e.message}). ${HOW}`));
+      reject(short ? Object.assign(new Error(short), { short: true }) : new Error(`easybrandkit could not be started (${confine.saidPath(e.message)}). ${HOW}`));
     };
     // The Chrome easybrandkit starts takes its environment, and with it the
     // stand-ins that keep a page from starting a program and the session bus

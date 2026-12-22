@@ -13,7 +13,8 @@ const fs = require("fs");
 const path = require("path");
 const { opening, writePicture, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
 const draw = require("./draw");
-const { within } = require("./out");
+const { saidPath } = require("./confine");
+const { within, reason } = require("./out");
 const { filmRefused } = require("./media");
 const { readDoc } = require("./doc");
 const { whereItBreaks } = require("./json");
@@ -171,13 +172,13 @@ function givenCuts(given) {
       read = readDoc(text, CUTS_MOST);
       raw = JSON.parse(read);
     } catch (err) {
-      throw new Error(err.refused ? err.message : read === null ? `${text} could not be read as JSON: ${err.message}` : `${text} is not JSON: ${whereItBreaks(read)}`);
+      throw new Error(err.refused ? err.message : read === null ? `${saidPath(text)} could not be read as JSON: ${reason(err)}` : `${saidPath(text)} is not JSON: ${whereItBreaks(read)}`);
     }
     let seconds = null;
     if (Array.isArray(raw)) seconds = raw.map(Number);
     else if (raw && Array.isArray(raw.clips)) seconds = raw.clips.map((c) => Number(c && c.start));
     else if (raw && Array.isArray(raw.cuts) && Number(raw.fps) > 0) seconds = raw.cuts.map((f) => Number(f) / Number(raw.fps));
-    if (!seconds || seconds.some((s) => !Number.isFinite(s) || s < 0)) throw new Error(`${text} holds no cuts: give seconds, { "fps", "cuts" } in frames, or a launch-film timeline`);
+    if (!seconds || seconds.some((s) => !Number.isFinite(s) || s < 0)) throw new Error(`${saidPath(text)} holds no cuts: give seconds, { "fps", "cuts" } in frames, or a launch-film timeline`);
     return seconds;
   }
   const seconds = text.split(",").map((s) => s.trim()).filter(Boolean).map(Number);
@@ -246,7 +247,7 @@ async function grabFrames(film, moments, dir, { last, ext = "jpg" }) {
   for (const m of moments) {
     const at = Math.max(0, Math.min(last, m.at));
     const file = path.join(dir, `${m.name}.${ext}`);
-    await writePicture(["-ss", at.toFixed(3), ...opening(film), "-frames:v", "1", "-q:v", "3"], file, "saving a still", { none: `${film} has no picture at ${at.toFixed(2)} s` });
+    await writePicture(["-ss", at.toFixed(3), ...opening(film), "-frames:v", "1", "-q:v", "3"], file, "saving a still", { none: `${saidPath(film)} has no picture at ${at.toFixed(2)} s` });
     stills.push({ file, at: +at.toFixed(2), label: m.label || "" });
   }
   return stills;

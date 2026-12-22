@@ -17,10 +17,10 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, claim, within, heldBackIn, shown, said, say, aftermath, noticed, remove, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
+const { listen, claim, within, heldBackIn, shown, said, newPath, say, aftermath, noticed, remove, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
-const { oneLine, fromStart, placeIn, realOf } = require("../src/confine");
+const { oneLine, saidPath, fromStart, placeIn, realOf } = require("../src/confine");
 const { readUrl } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
@@ -858,7 +858,7 @@ function ownBrand(dir) {
   const own = path.join(dir, "brand");
   if (!isDir(own)) return null;
   const place = placeIn(realOf(dir), own);
-  if (!place) throw new Error(`${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand`);
+  if (!place) throw new Error(`${saidPath(own)} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand`);
   return place;
 }
 
@@ -888,7 +888,7 @@ function planArgs(flags, url, outputs) {
       // No brand/ there, or one that makePlan tells of.
     }
     if (names.some((name) => !name.startsWith(".")) && !names.includes("brand.json")) {
-      throw new Error(`${own} is not empty and holds no earlier brand kit, which a plan has easybrandkit make there: give a kit with --brand, move the files in it elsewhere, or pick another folder with --out`);
+      throw new Error(`${saidPath(own)} is not empty and holds no earlier brand kit, which a plan has easybrandkit make there: give a kit with --brand, move the files in it elsewhere, or pick another folder with --out`);
     }
   }
   const held = heldBackIn(folderFor(url, flags), outputs);
@@ -899,11 +899,11 @@ function planArgs(flags, url, outputs) {
     const { WORDS_MOST } = require("../src/words");
     let read = null;
     try {
-      read = readDoc(path.resolve(flags.words), WORDS_MOST, `--words ${flags.words}`);
+      read = readDoc(path.resolve(flags.words), WORDS_MOST, `--words ${saidPath(flags.words)}`);
       words = JSON.parse(read);
     } catch (err) {
-      if (read !== null) throw new Error(`--words ${flags.words} is not JSON: ${whereItBreaks(read)}`);
-      throw new Error(err.refused ? err.message : `--words ${flags.words}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+      if (read !== null) throw new Error(`--words ${saidPath(flags.words)} is not JSON: ${whereItBreaks(read)}`);
+      throw new Error(err.refused ? err.message : `--words ${saidPath(flags.words)}: ${err.code === "ENOENT" ? "no such file" : reason(err)}`);
     }
   }
   let brandFile = null;
@@ -914,7 +914,7 @@ function planArgs(flags, url, outputs) {
     // path takes is judged here, not by build.
     const long = Buffer.byteLength(brandFile);
     if (long > PATH_MOST) throw new Error(`--brand ${cut(flags.brand)} is a folder whose brand.json takes ${long} bytes as a whole path, longer than the ${PATH_MOST} a path may have: give a kit's folder whose whole path takes at most ${PATH_MOST - "/brand.json".length} bytes`);
-    if (!fs.existsSync(brandFile)) throw new Error(`no brand.json at ${brandFile}`);
+    if (!fs.existsSync(brandFile)) throw new Error(`no brand.json at ${saidPath(brandFile)}`);
     require("../src/brand").lookAtBrand(brandFile);
   }
   return { words, brandFile };
@@ -944,8 +944,8 @@ async function makePlan(url, flags, run, inputs) {
     try {
       copyPlain(from, local, place);
     } catch (err) {
-      if (err.held) throw new Error(`${path.join(from, err.held)} leads out of ${whose} through a link: put the ${err.folder ? "folder" : "file"} itself there`);
-      throw new Error(`copying the brand kit ${from} to ${local}: ${reason(err)}`);
+      if (err.held) throw new Error(`${saidPath(path.join(from, err.held))} leads out of ${whose} through a link: put the ${err.folder ? "folder" : "file"} itself there`);
+      throw new Error(`copying the brand kit ${saidPath(from)} to ${newPath(local)}: ${reason(err)}`);
     }
   };
   let brandFile;
@@ -984,7 +984,7 @@ async function makePlan(url, flags, run, inputs) {
         say(`easybrandkit could not read the listing (${oneLine(shown(err.message.split(". ")[0]))}); reading it from the App Store instead.\n`);
         // What easybrandkit left of its kit goes, as another is made there.
         let why = null;
-        if (!remove(local, (e) => (why = e))) throw new Error(`what easybrandkit left in ${local} could not be removed (${reason(why)}), so no kit is made there from the App Store: run again`);
+        if (!remove(local, (e) => (why = e))) throw new Error(`what easybrandkit left in ${newPath(local)} could not be removed (${reason(why)}), so no kit is made there from the App Store: run again`);
         const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: sayLine, guard: require("../src/web").run() });
         brandFile = made.brandFile;
       }

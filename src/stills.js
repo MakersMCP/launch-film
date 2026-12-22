@@ -16,7 +16,7 @@ const { snapshots } = require("./chrome");
 const { probe, pictureSize, coverPng } = require("./ffmpeg");
 const { prepareIcon, prepareLogo } = require("./logo");
 const { markEnd } = require("./plan");
-const { within, reason, save, still, through } = require("./out");
+const { within, reason, save, still, through, newPath } = require("./out");
 // A name film.json gives, and a path made from one, on one line and cut when
 // long (confine.js).
 const { said, saidPath, md } = require("./confine");
@@ -145,7 +145,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   try {
     fs.mkdirSync(work);
   } catch (err) {
-    throw new Error(`writing in ${run.part}: ${reason(err)}`);
+    throw new Error(`writing in ${newPath(run.part)}: ${reason(err)}`);
   }
   const notes = [];
   const look = film.look;
@@ -235,7 +235,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
     try {
       fs.writeFileSync(through(raw), shot[i].png);
     } catch (err) {
-      throw new Error(`making ${path.join(run.part, `${j.name}.png`)}: ${reason(err)}`);
+      throw new Error(`making ${newPath(path.join(run.part, `${j.name}.png`))}: ${reason(err)}`);
     }
     await coverPng(raw, run.out(`${j.name}.png`), j.W, j.H);
     if (shot[i].errors.length) notes.push(`${j.name}: the page reported ${shot[i].errors.slice(0, 2).join("; ")}`);

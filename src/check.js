@@ -20,7 +20,7 @@ const frames = require("./frames");
 const { readCues } = require("./cues");
 const draw = require("./draw");
 const { within, save } = require("./out");
-const { md } = require("./confine");
+const { md, saidPath } = require("./confine");
 const { filmRefused } = require("./media");
 const { toJson } = require("./json");
 const { cut } = require("./params");
@@ -212,7 +212,7 @@ async function checkFilm(file, opts = {}) {
   const target = parseLufs(opts.lufs);
   const allow = parseAllow(opts.allow);
   const film = path.resolve(file);
-  if (!fs.existsSync(film)) throw new Error(`${file} is not a file`);
+  if (!fs.existsSync(film)) throw new Error(`${saidPath(file)} is not a file`);
   // What it is, by its own first bytes, before ffprobe opens it: a list of
   // other files, which ffprobe and ffmpeg would open, is refused here, and
   // so is a file of a kind launch-film does not read (media.js).

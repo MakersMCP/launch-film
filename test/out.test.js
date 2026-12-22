@@ -3187,3 +3187,59 @@ test("what stands where a run puts a folder or a file is told before its work, b
   // A brand/ that is a link to a folder is replaced as the link it is.
   assert.equal(out.heldBackIn(dir, ["words.json", "brand/", "film.mp4/", "film.json"]), null);
 });
+
+// A path can take thousands of bytes, and a refusal held one of 1,600 whole,
+// twice. Each is cut in the middle past 300 characters (src/confine.js).
+test("no refusal of the out folder's holds a long path whole", { skip: noLinks }, async () => {
+  const base = tmp();
+  const deep = longFolder(base, 1600);
+  const at = (...names) => path.join(deep, ...names);
+  write(deep, { file: "a file", "film.mp4/notes.txt": "a folder", "full/film.mp4": "old film", "kit/brand.json": "{}", "lock/notes.txt": "n", [`lock/${out.LOCK}/notes.txt`]: "none" });
+  fs.symlinkSync("none", at("gone"));
+  fs.symlinkSync(at("never"), at("never-there"));
+  fs.symlinkSync("round", at("round"));
+  fs.symlinkSync("full", at("link"));
+  fs.symlinkSync(base, at("out"));
+  fs.symlinkSync(at("full", "film.mp4"), at("kit", "out.mp4"));
+  const said = [];
+  const refusal = async (what, fn) => {
+    const text = await (async () => fn())().catch((err) => err.message);
+    assert.equal(typeof text, "string", `${what} is not refused`);
+    said.push([what, text], ...[...out.aftermath(), ...out.noticed()].map((more) => [`${what}, after it`, more]));
+  };
+  const run = (dir, fn = () => {}) => () => out.within(dir, async (r) => {
+    make(r);
+    await fn(r);
+  });
+  for (const name of ["file", "file/check", "gone", "never-there", "round", "link", "out/check"]) await refusal(name, () => out.begin(at(name), { files: [at("film.json")] }));
+  await refusal("a name too long", () => out.begin(at("n".repeat(300))));
+  for (const name of ["file/", "film.mp4", "gone/"]) await refusal(`before the work, ${name}`, () => out.heldBackIn(deep, [name]));
+  await refusal("a copy into itself", () => out.copyPlain(at("kit"), at("kit", "brand")));
+  await refusal("a copy with a link out of it", () => out.copyPlain(at("kit"), at("copy")));
+  await refusal("a file that cannot be written", () => out.save(at("none", "film.mp4"), ""));
+  await refusal("no lock", run(at("lock")));
+  await refusal("a failed render", run(at("full"), () => {
+    throw new Error("the render failed");
+  }));
+  await refusal("a link where a folder goes", run(at("full"), () => fs.symlinkSync("..", at("full", "frames"))));
+  fs.unlinkSync(at("full", "frames"));
+  await refusal("a folder where a file goes", run(at("full"), () => {
+    fs.renameSync(at("full", "film.mp4"), at("full", "was"));
+    fs.mkdirSync(at("full", "film.mp4"));
+  }));
+  await refusal("a move that fails", () => withRenameFailing([3, 5], run(at("full"))));
+  await refusal("a folder moved away", run(at("full"), () => fs.renameSync(at("full"), at("moved"))));
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    fs.renameSync(at("moved"), at("full"));
+    fs.chmodSync(at("full"), 0o555);
+    await refusal("a folder that may not be written in", () => out.begin(at("full")));
+    await refusal("the same before the work", () => out.heldBackIn(deep, ["full/"]));
+    fs.chmodSync(at("full"), 0o755);
+  }
+  assert.ok(said.length > 24, `${said.length} refusals`);
+  for (const [what, text] of said) {
+    assert.ok(!text.includes(deep), `${what}: ${text}`);
+    // Every path in it is one that was cut, or a short one.
+    for (const word of text.split(/[\s:;,()]+/)) assert.ok(word.length <= 320, `${what}: ${word.length} characters in one word: ${text}`);
+  }
+});
