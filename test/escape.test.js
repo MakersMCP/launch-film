@@ -147,6 +147,20 @@ test("a report keeps a joiner and a selector by the rule every kit has: Persian'
   assert.equal(oneLine("\u0600\u0661 PDF\u200c\u0647\u0627"), "\u0600\u0661 PDF\\u200c\u0647\u0627");
 });
 
+// GitHub reads every character after a web address, up to a space or a <, as a
+// part of the address, a backslash too, so \< behind one started HTML: a clip's
+// label or a film's name could show a picture from another site in CHECK.md, or
+// hide what came after it behind <!--. A backslash holds back no reference there
+// either.
+test("a report writes a < as &lt; and the & of a reference as &amp;, so a name or a label with a web address starts no HTML behind it", () => {
+  const { md } = require("../src/confine");
+  assert.equal(md("www.a.example<!-- .mp4"), "www.a.example&lt;\\!-- .mp4");
+  assert.equal(md("http://a.example/<img src=x>"), "http://a.example/&lt;img src=x\\>");
+  assert.equal(md("http://a.example/&lt;b&gt; &#60;i &shy;"), "http://a.example/&amp;lt;b&amp;gt; &\\#60;i &amp;shy;");
+  assert.equal(md("R&B & co; a&b.mp4"), "R&B & co; a&b.mp4");
+  for (const file of ["check.js", "stills.js"]) assert.doesNotMatch(fs.readFileSync(path.join(root, "src", file), "utf8"), /\\\\\$&/, `${file} writes a name of its own way`);
+});
+
 // A set of its own in one file misses what the next one knows, as three of
 // launch-film's did.
 test("no file of launch-film's but src/unseen.js has a set of the characters no screen shows", () => {

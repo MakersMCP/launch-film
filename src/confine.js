@@ -216,14 +216,18 @@ function fromStart(file) {
 // each character of HIDDEN as ? but one a word or an emoji needs, by the
 // rule every kit has (unseen.js, unneeded), and each that Markdown reads as
 // code, emphasis, a link, HTML, a heading or a table cell after a backslash,
-// so it adds no line, heading or link of its own to a report agents read
-// (kit lessons 3.18; reframekit's lib/text.js md). A film named with an
-// escape and U+202E put both into CHECK.md's heading as they were.
+// but a < as &lt; and the & of a reference as &amp;: right after a web address
+// GitHub takes a backslash for a part of the address, and the < then starts
+// HTML, a picture from another site among it. So it adds no line, heading or
+// link of its own to a report agents read (kit lessons 3.18; reframekit's
+// lib/text.js md). A film named with an escape and U+202E put both into
+// CHECK.md's heading as they were.
 const PLAIN = /^\w[\w.-]*$/;
+const REFERENCES = { "<": "&lt;", "&": "&amp;" };
 const NEEDLESS = unneeded(HIDES);
 const md = (name) => {
   const text = String(name);
-  return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
+  return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]|&(?=[a-z][a-z0-9]*;)/gi, (c) => REFERENCES[c] || `\\${c}`).replace(/^[-+]/, "\\$&");
 };
 
 module.exports = { confined, inside, outside, missing, placeOf, judge, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };
