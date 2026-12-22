@@ -639,14 +639,14 @@ test("a plan refuses a kit with a link that leads out of it, given with --brand 
     }
     const app = cliWith({ LAUNCH_FILM_CONFINE: plan === confined ? "1" : "" }, "plan", "https://apps.apple.com/us/app/acme/id1234567890", "--out", other, "--easybrandkit", kit, ...words);
     assert.deepEqual([app.status, app.stderr], [1, `launch-film: ${whole(other)}\n`]);
-    // One that stays in the film's folder is followed, also where the folder
-    // is named by a link to it.
+    // One that stays in the film's folder is followed, also where the way to
+    // that folder goes over a link.
     const film = filmFolder();
     fs.renameSync(path.join(film, "brand"), path.join(film, "acme"));
     fs.symlinkSync("acme", path.join(film, "brand"));
-    const link = path.join(tmp(), "film");
-    fs.symlinkSync(film, link);
-    for (const dir of [film, link]) {
+    const link = path.join(tmp(), "films");
+    fs.symlinkSync(path.dirname(film), link);
+    for (const dir of [film, path.join(link, path.basename(film))]) {
       assert.match(plan("--out", dir, "--easybrandkit", kit, ...words).stderr, /easybrandkit failed \(exit 1\): easybrandkit ran\n/);
     }
   }
