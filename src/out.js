@@ -274,22 +274,22 @@ function eachPlain(from, visit, rel = "", trail = [fs.realpathSync(from)]) {
 // a link at the top), so what works on the copy never reaches through a link.
 // What eachPlain leaves out is left out. The folders take the mode and the
 // default ACL of where they are made, as the part folder does. A folder
-// cannot be copied into itself. With `held`, as LAUNCH_FILM_CONFINE asks of
-// a kit (bin/launch-film.js), a file or a folder in it that a link leads to
-// outside it is refused before anything is copied, as no file of the
-// folder's: the error's `held` is its path from the folder. Links that stay
-// in the folder are followed as ever.
-function copyPlain(from, to, { held = false } = {}) {
+// cannot be copied into itself. A link in it to a file or a folder outside
+// it is refused before anything is copied, as the copy would make what it
+// leads to the folder's own: the error's `held` is the link's path from the
+// folder, and its `folder` says whether a folder is there. Links that stay
+// in the folder are followed, and so is `from` where it is one itself.
+function copyPlain(from, to) {
   const real = fs.realpathSync(from);
   if (inside(path.join(fs.realpathSync(path.dirname(to)), path.basename(to)), real)) throw new Error(`${to} is inside ${from}`);
-  const out = (source, rel) => {
-    if (held && !inside(fs.realpathSync(source), real)) throw Object.assign(new Error(`${path.join(from, rel)} leads out of ${from} through a link`), { held: rel });
+  const look = (source, rel, folder) => {
+    if (!inside(fs.realpathSync(source), real)) throw Object.assign(new Error(`${path.join(from, rel)} leads out of ${from} through a link`), { held: rel, folder });
   };
-  if (held) eachPlain(from, out);
+  eachPlain(from, look);
   fs.mkdirSync(to, { recursive: true });
   eachPlain(from, (source, rel, folder) => {
     // Looked at again as it is copied, in case a link changed since.
-    out(source, rel);
+    look(source, rel, folder);
     if (folder) fs.mkdirSync(path.join(to, rel), { recursive: true });
     else fs.copyFileSync(source, path.join(to, rel));
   });

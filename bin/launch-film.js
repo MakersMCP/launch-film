@@ -117,9 +117,9 @@ A track, a film given to check or frames and a picture are read as what the
 file's own first bytes say it is, not by its name: a list of other files
 for ffmpeg to open, such as an HLS playlist, is refused, and so is a track
 or a film of a kind launch-film does not read.
-Set LAUNCH_FILM_CONFINE=1 when others give launch-film their film.json,
-brand.json or kit: each may then name only files in its own folder, and a
-kit may hold no link out of it.
+A kit that a plan copies may hold no link that leads out of it.
+Set LAUNCH_FILM_CONFINE=1 when others give launch-film their film.json or
+brand.json: each may then name only files in its own folder.
 The address given, whose host has to be an IPv4 address or a name with a
 dot (localhost and [::1] are refused before any work: give 127.0.0.1, or
 for a server that listens on ::1 alone a name under localhost such as
@@ -869,25 +869,25 @@ async function makePlan(url, flags, run, inputs) {
   // The film refers to the brand by a path from its own folder. A kit is
   // copied as plain files, every link in it followed, so nothing this run
   // does to the copy reaches where a link leads (a brand/ that links to a
-  // kit other films share, or a kit with a link in it). With
-  // LAUNCH_FILM_CONFINE set, a link may lead only to a file in the kit, as
-  // a brand.json may name only those: the copy would make what it leads to
-  // the kit's own.
+  // kit other films share, or a kit with a link in it). A link in the kit
+  // may lead only to what is in the kit too, whoever runs the plan: a kit
+  // can come from someone else, and so can a project with its brand/, and
+  // the copy would make any file or folder of the machine that a link leads
+  // to a part of the project's brand/.
   const confine = require("../src/confine");
-  const held = confine.confined();
   const local = run.folder("brand");
-  const copy = (from) => {
+  const copy = (from, whose) => {
     try {
-      copyPlain(from, local, { held });
+      copyPlain(from, local);
     } catch (err) {
-      if (err.held) throw new Error(`${path.join(from, err.held)} leads out of the kit's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it`);
+      if (err.held) throw new Error(`${path.join(from, err.held)} leads out of ${whose} through a link: put the ${err.folder ? "folder" : "file"} itself there`);
       throw new Error(`copying the brand kit ${from} to ${local}: ${reason(err)}`);
     }
   };
   let brandFile;
   let storeWords = null;
   if (inputs.brandFile) {
-    copy(path.dirname(inputs.brandFile));
+    copy(path.dirname(inputs.brandFile), "the kit's folder");
     brandFile = path.join(local, path.basename(inputs.brandFile));
   } else {
     // The address given is judged by the run's rule before easybrandkit
@@ -904,9 +904,9 @@ async function makePlan(url, flags, run, inputs) {
     // as film.json's brand may not.
     const own = path.join(run.dir, "brand");
     if (isDir(own)) {
-      const out = held && confine.outside(run.dir, "brand", "the film");
+      const out = confine.outside(run.dir, "brand", "the film");
       if (out) throw new Error(`${own} ${out}, and LAUNCH_FILM_CONFINE allows only files in it`);
-      copy(own);
+      copy(own, "the folder's own brand/");
     }
     if (isStoreUrl(url)) {
       // easybrandkit reads a store listing and the maker's site it names.

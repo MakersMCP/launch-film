@@ -901,14 +901,12 @@ test("a write that fails names the file it was writing, as the new one, and a qu
   assert.equal(out.said(`ENOSPC, No space left on device '${path.join(part, "brand")}'`), `ENOSPC, No space left on device the new '${path.join(dir, "brand")}'`);
 });
 
-test("a copy is made of plain files, whatever links the folder holds", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+test("a copy is made of plain files, whatever links to its own files the folder holds", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
   const base = tmp();
   const from = path.join(base, "kit");
-  const elsewhere = path.join(base, "elsewhere");
-  write(from, { "brand.json": "{}", "deep/inner/page.md": "page", ".launch-film-commit/pid": "1" });
-  write(elsewhere, { "logo.png": "logo", "folder/a.txt": "a" });
-  fs.symlinkSync(path.join(elsewhere, "logo.png"), path.join(from, "logo-link.png"));
-  fs.symlinkSync(path.join(elsewhere, "folder"), path.join(from, "deep", "folder-link"));
+  write(from, { "brand.json": "{}", "deep/inner/page.md": "page", ".launch-film-commit/pid": "1", "parts/logo.png": "logo", "parts/folder/a.txt": "a" });
+  fs.symlinkSync(path.join(from, "parts", "logo.png"), path.join(from, "logo-link.png"));
+  fs.symlinkSync(path.join("..", "parts", "folder"), path.join(from, "deep", "folder-link"));
   // A link that leads nowhere, one to a folder the copy is inside of, and a
   // file whose kind cannot be copied.
   fs.symlinkSync(path.join(base, "no-such"), path.join(from, "dangling"));
@@ -920,16 +918,17 @@ test("a copy is made of plain files, whatever links the folder holds", { skip: p
   out.copyPlain(path.join(base, "link-to-kit"), to);
   const copied = snap(to);
   delete copied["pipe.skip"];
-  assert.deepEqual(copied, { "brand.json": "{}", "deep/": "folder", "deep/inner/": "folder", "deep/inner/page.md": "page", "deep/folder-link/": "folder", "deep/folder-link/a.txt": "a", "logo-link.png": "logo" });
+  assert.deepEqual(copied, { "brand.json": "{}", "deep/": "folder", "deep/inner/": "folder", "deep/inner/page.md": "page", "deep/folder-link/": "folder", "deep/folder-link/a.txt": "a", "logo-link.png": "logo",
+    "parts/": "folder", "parts/logo.png": "logo", "parts/folder/": "folder", "parts/folder/a.txt": "a" });
   // Into itself it cannot go.
   assert.throws(() => out.copyPlain(from, path.join(from, "brand")), /is inside/);
   assert.ok(!fs.existsSync(path.join(from, "brand")));
 });
 
-// With LAUNCH_FILM_CONFINE set, a plan copies a kit held to its folder: a
-// link in it to a file outside made that file the kit's own, in brand/ and
-// in the film.
-test("a copy held to its folder refuses a link out of it before anything is copied, and follows the links that stay in it", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+// A kit can come from someone else, and a link in it to a file outside made
+// that file the kit's own, in the brand/ of the project it was copied into:
+// only LAUNCH_FILM_CONFINE had a plan refuse it.
+test("a copy refuses a link that leads out of the folder before anything is copied, and follows the links that stay in it", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
   const base = tmp();
   const from = path.join(base, "kit");
   const elsewhere = path.join(base, "elsewhere");
@@ -942,19 +941,18 @@ test("a copy held to its folder refuses a link out of it before anything is copi
   fs.symlinkSync("inner", path.join(from, "deep", "inner-link"));
   fs.symlinkSync(from, path.join(base, "link-to-kit"));
   const to = path.join(base, "copy");
-  out.copyPlain(path.join(base, "link-to-kit"), to, { held: true });
+  out.copyPlain(path.join(base, "link-to-kit"), to);
   assert.deepEqual(snap(to), { "..drafts/": "folder", "..drafts/a.md": "draft", "..notes.txt": "notes", "brand.json": "{}", "deep/": "folder", "deep/inner/": "folder", "deep/inner/page.md": "page",
     "deep/inner-link/": "folder", "deep/inner-link/page.md": "page", "logo-link.png": "logo", "logo.png": "logo" });
-  // A link to a file out of it, and one to a folder out of it, deep in it.
-  for (const [link, target, rel] of [["logo-01.png", path.join(elsewhere, "secret.png"), "logo-01.png"], [path.join("deep", "inner", "more"), path.join(elsewhere, "folder"), path.join("deep", "inner", "more")]]) {
-    fs.symlinkSync(target, path.join(from, link));
-    const into = path.join(base, `copy-${path.basename(link)}`);
-    assert.throws(() => out.copyPlain(from, into, { held: true }), (err) => err.held === rel && err.message === `${path.join(from, rel)} leads out of ${from} through a link`);
+  // A link to a file out of it, by its whole path and by one from where the
+  // link is, and one to a folder out of it, deep in it.
+  const deep = path.join("deep", "inner", "more");
+  for (const [rel, target, folder] of [["logo-01.png", path.join(elsewhere, "secret.png"), false], ["logo-02.png", path.join("..", "elsewhere", "secret.png"), false], [deep, path.join(elsewhere, "folder"), true]]) {
+    fs.symlinkSync(target, path.join(from, rel));
+    const into = path.join(base, `copy-${path.basename(rel)}`);
+    assert.throws(() => out.copyPlain(from, into), (err) => err.held === rel && err.folder === folder && err.message === `${path.join(from, rel)} leads out of ${from} through a link`);
     assert.ok(!fs.existsSync(into), "nothing is copied");
-    // Without the hold, what it leads to is copied as a plain file or folder.
-    out.copyPlain(from, into);
-    assert.ok(fs.existsSync(path.join(into, rel)) && !fs.lstatSync(path.join(into, rel)).isSymbolicLink());
-    fs.rmSync(path.join(from, link));
+    fs.rmSync(path.join(from, rel));
   }
 });
 

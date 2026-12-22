@@ -334,15 +334,15 @@ test("a plan whose easybrandkit fails leaves a kit that brand/ links to as it wa
 });
 
 test("a plan whose easybrandkit fails cannot reach through a link inside the folder's kit", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
-  // A file and a folder in brand/ that link to files other films share, as
-  // an easybrandkit working on the run's copy would write and clear them.
+  // A file and a folder in brand/ that link to others in it, as an
+  // easybrandkit working on the run's copy would write and clear them.
   const dir = filmFolder();
-  const shared = tmp();
-  fs.mkdirSync(path.join(shared, "pages"));
+  const shared = path.join(dir, "brand", "shared");
+  fs.mkdirSync(path.join(shared, "pages"), { recursive: true });
   fs.writeFileSync(path.join(shared, "logo.png"), "the shared logo");
   fs.writeFileSync(path.join(shared, "pages", "home.md"), "the shared page");
   fs.symlinkSync(path.join(shared, "logo.png"), path.join(dir, "brand", "logo-01.png"));
-  fs.symlinkSync(path.join(shared, "pages"), path.join(dir, "brand", "pages"));
+  fs.symlinkSync(path.join("shared", "pages"), path.join(dir, "brand", "pages"));
   const kit = path.join(tmp(), "easybrandkit.js");
   fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");` +
     ' if (fs.lstatSync(out + "/logo-01.png").isSymbolicLink()) process.stderr.write("a link reached the copy\\n");' +
@@ -358,12 +358,12 @@ test("a plan whose easybrandkit fails cannot reach through a link inside the fol
 
 test("a plan makes the folder's brand/ of plain files, however the kit it was given holds them", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
   const kit = otherKit();
-  const shared = tmp();
-  fs.mkdirSync(path.join(shared, "pages"));
+  const shared = path.join(kit, "shared");
+  fs.mkdirSync(path.join(shared, "pages"), { recursive: true });
   fs.writeFileSync(path.join(shared, "pages", "home.md"), "the shared page");
   fs.renameSync(path.join(kit, "logo-header.png"), path.join(shared, "logo-header.png"));
   fs.symlinkSync(path.join(shared, "logo-header.png"), path.join(kit, "logo-header.png"));
-  fs.symlinkSync(path.join(shared, "pages"), path.join(kit, "pages"));
+  fs.symlinkSync(path.join("shared", "pages"), path.join(kit, "pages"));
   const dir = filmFolder();
   const r = cli("plan", "https://acme-notes.example", "--out", dir, "--brand", kit, "--words", path.join(kit, "words.json"));
   assert.equal(r.status, 0, r.stderr);
@@ -511,16 +511,18 @@ test("with LAUNCH_FILM_CONFINE set, a render, stills and a plan refuse a file na
 });
 
 // A plan copies the kit as plain files, every link followed: a link in the
-// kit to a file outside it made that file the film's logo, in brand/ and in
-// film.json, which a confined render then took as the kit's own.
-test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads out of it, given with --brand or the folder's own brand/, before anything is copied", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
+// kit to a file outside it made that file the kit's own in brand/, a folder
+// of a project people pass on, and the film's logo where brand.json named
+// it. Only LAUNCH_FILM_CONFINE had a plan refuse such a kit.
+test("a plan refuses a kit with a link that leads out of it, given with --brand or the folder's own brand/, before anything is copied, whoever runs it", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
   const outside = tmp();
   fs.copyFileSync(path.join(fixture, "logo-header.png"), path.join(outside, "secret.png"));
   fs.mkdirSync(path.join(outside, "pages"));
   fs.writeFileSync(path.join(outside, "pages", "home.md"), "a page of the machine's");
   const words = ["--words", path.join(fixture, "words.json")];
   const confined = (...args) => cliWith({ LAUNCH_FILM_CONFINE: "1" }, "plan", "https://acme-notes.example", ...args);
-  const rule = "leads out of the kit's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it";
+  const plain = (...args) => cliWith({ LAUNCH_FILM_CONFINE: "" }, "plan", "https://acme-notes.example", ...args);
+  const rule = (what, whose = "the kit's folder") => `leads out of ${whose} through a link: put the ${what} itself there`;
   // A kit whose logo is a link to a file outside, and one with a link to a
   // folder outside that nothing names.
   const logo = otherKit();
@@ -528,30 +530,34 @@ test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads 
   fs.symlinkSync(path.join(outside, "secret.png"), path.join(logo, "logo-header.png"));
   const folder = otherKit();
   fs.symlinkSync(path.join(outside, "pages"), path.join(folder, "pages"));
-  for (const [kit, name] of [[logo, "logo-header.png"], [folder, "pages"]]) {
+  for (const plan of [plain, confined]) {
+    for (const [kit, name, what] of [[logo, "logo-header.png", "file"], [folder, "pages", "folder"]]) {
+      const dir = filmFolder();
+      const before = snap(dir);
+      const r = plan("--out", dir, "--brand", kit, ...words);
+      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.stderr, `launch-film: ${path.join(kit, name)} ${rule(what)}\nlaunch-film: ${dir} is as it was.\n`);
+      assert.deepEqual(snap(dir), before);
+      // Into a new folder, none is made.
+      const fresh = path.join(tmp(), "film");
+      assert.equal(plan("--out", fresh, "--brand", kit, ...words).status, 1);
+      assert.ok(!fs.existsSync(fresh));
+    }
+    // A link that stays in the kit is followed, and so is a kit's folder
+    // that is itself a link.
+    const inner = otherKit();
+    fs.symlinkSync("logo-header.png", path.join(inner, "logo-link.png"));
     const dir = filmFolder();
-    const before = snap(dir);
-    const r = confined("--out", dir, "--brand", kit, ...words);
-    assert.equal(r.status, 1, r.stderr);
-    assert.equal(r.stderr, `launch-film: ${path.join(kit, name)} ${rule}\nlaunch-film: ${dir} is as it was.\n`);
-    assert.deepEqual(snap(dir), before);
-    // Into a new folder, none is made.
-    const fresh = path.join(tmp(), "film");
-    assert.equal(confined("--out", fresh, "--brand", kit, ...words).status, 1);
-    assert.ok(!fs.existsSync(fresh));
-    // Run by its user, the plan ends well and copies what the link leads to.
-    assert.equal(cli("plan", "https://acme-notes.example", "--out", dir, "--brand", kit, ...words).status, 0);
-    assert.ok(fs.existsSync(path.join(dir, "brand", name)) && !fs.lstatSync(path.join(dir, "brand", name)).isSymbolicLink());
+    const link = path.join(tmp(), "kit");
+    fs.symlinkSync(inner, link);
+    assert.equal(plan("--out", dir, "--brand", link, ...words).status, 0);
+    assert.equal(fs.readFileSync(path.join(dir, "brand", "logo-link.png")).length, fs.statSync(path.join(fixture, "logo-header.png")).size);
+    assert.ok(!fs.lstatSync(path.join(dir, "brand", "logo-link.png")).isSymbolicLink());
   }
-  // A link that stays in the kit is followed, confined too.
-  const inner = otherKit();
-  fs.symlinkSync("logo-header.png", path.join(inner, "logo-link.png"));
-  const dir = filmFolder();
-  assert.equal(confined("--out", dir, "--brand", inner, ...words).status, 0);
-  assert.equal(fs.readFileSync(path.join(dir, "brand", "logo-link.png")).length, fs.statSync(path.join(fixture, "logo-header.png")).size);
   // The folder's own brand/, which a plan without --brand copies for
-  // easybrandkit: a link in it, and brand/ itself a link out of the folder.
-  // The stand-in easybrandkit says so if it is ever run.
+  // easybrandkit: a link in it, and brand/ itself a link out of the folder,
+  // which only LAUNCH_FILM_CONFINE refuses. The stand-in easybrandkit says
+  // so if it is ever run.
   const kit = path.join(tmp(), "easybrandkit.js");
   fs.writeFileSync(kit, `${EASYBRANDKIT_START}process.stderr.write("easybrandkit ran\\n"); process.exit(1);`);
   const own = filmFolder();
@@ -561,14 +567,16 @@ test("with LAUNCH_FILM_CONFINE set, a plan refuses a kit with a link that leads 
   fs.renameSync(path.join(linked, "brand"), path.join(outside, "kit"));
   fs.symlinkSync(path.join(outside, "kit"), path.join(linked, "brand"));
   const theirs = snap(outside);
-  for (const [film, said] of [[own, `${path.join(own, "brand", "logo-header.png")} ${rule}`],
-    [linked, `${path.join(linked, "brand")} leads out of the film's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it`]]) {
+  const ours = `${path.join(own, "brand", "logo-header.png")} ${rule("file", "the folder's own brand/")}`;
+  for (const [plan, film, said] of [[plain, own, ours], [confined, own, ours],
+    [confined, linked, `${path.join(linked, "brand")} leads out of the film's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it`]]) {
     const before = snap(film, { links: true });
-    const r = confined("--out", film, "--easybrandkit", kit, ...words);
+    const r = plan("--out", film, "--easybrandkit", kit, ...words);
     assert.equal(r.status, 1, r.stderr);
     assert.equal(r.stderr, `launch-film: ${said}\nlaunch-film: ${film} is as it was.\n`);
     assert.deepEqual(snap(film, { links: true }), before);
   }
+  assert.match(plain("--out", linked, "--easybrandkit", kit, ...words).stderr, /easybrandkit failed \(exit 1\): easybrandkit ran\n/);
   assert.deepEqual(snap(outside), theirs);
 });
 
