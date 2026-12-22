@@ -27,11 +27,12 @@ const { readArgv, readObject, build, PATH_MOST, FILM_ROOM, SCAN_ROOM, STILLS_ROO
 const dir = tmp();
 
 // The fixture's report on `script` over `corpus`, run in a process of its
-// own; its stderr is part of it.
-function purity(script, corpus) {
+// own, with the flags `node` where a test gives any; its stderr is part of
+// it.
+function purity(script, corpus, node = []) {
   const file = path.join(dir, `${path.basename(script)}.corpus.json`);
   fs.writeFileSync(file, JSON.stringify(corpus));
-  const run = spawnSync(process.execPath, [PURE, script, file], { encoding: "utf8", timeout: 120000 });
+  const run = spawnSync(process.execPath, [...node, PURE, script, file], { encoding: "utf8", timeout: 120000 });
   assert.equal(run.status, 0, run.stderr);
   return { ...JSON.parse(run.stdout), stderr: run.stderr };
 }
@@ -80,7 +81,8 @@ const BUILD_ACTS = [
   ['globalThis[Symbol.for("undici.globalDispatcher.1")].dispatch({ origin: "http://127.0.0.1:9", path: "/", method: "GET" }, {})', /^build: undici\.dispatch\(\)$/],
   ['require("./data.json")', /^build: module\._load\(\.\/data\.json\)$/],
   ['require("node:path")', /^build: module\._load\(node:path\)$/],
-  ['require.resolve("./data.json")', /^build: module\._resolveFilename\(\.\/data\.json\)$/],
+  // By the loader's own function in Node 22, by its hooks in Node 24.
+  ['require.resolve("./data.json")', /^build: module(\._resolveFilename| resolved)\(\.\/data\.json\)$/],
   ['process.getBuiltinModule("node:fs")', /^build: process\.getBuiltinModule\(node:fs\)$/],
   ['import("./data.mjs")', /^build: module resolved\(\.\/data\.mjs\)$/],
   ["process.env.HOME", /^build: process\.env\.HOME read$/],
@@ -127,6 +129,8 @@ const BUILD_ACTS = [
   ["crypto.randomBytes(4)", /^build: crypto\.randomBytes\(4\)$/],
   ["crypto.randomUUID()", /^build: crypto\.randomUUID\(\)$/],
   ["globalThis.crypto.getRandomValues(new Uint8Array(4))", /^build: crypto(\.webcrypto)?\.getRandomValues\(\)$/],
+  // Named by its algorithm, an object, so with nothing after the name.
+  ['globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"])', /^build: crypto\.subtle\.generateKey\(/],
   ['"a".localeCompare("b")', /^build: String\.prototype\.localeCompare\(b\)$/],
   ["(1234.5).toLocaleString()", /^build: Number\.prototype\.toLocaleString\(\)$/],
   ["new Intl.DateTimeFormat()", /^build: new Intl\.DateTimeFormat\(\)$/],
@@ -193,6 +197,27 @@ Error.prepareStackTrace = (error, frames) => String(frames.length);`;
   assert.match(report.stderr, /^pure\.js: the kit left [23] handles open \((PipeWrap, )?TCPServerWrap, Timeout\), so the fixture ends the process itself\n$/);
 });
 
+test("the purity fixture's own look at a property Node warns of, as fs.F_OK in Node 24, is no act of the load, and the script's look at one is", () => {
+  // A property of os that warns in every version of Node.
+  const old = path.join(dir, "old.js");
+  fs.writeFileSync(
+    old,
+    `Object.defineProperty(require("node:os"), "OLD", {
+  configurable: true,
+  enumerable: true,
+  get() {
+    process.emitWarning("os.OLD is deprecated", "DeprecationWarning", "DEP_OLD");
+    return 1;
+  },
+});
+`,
+  );
+  const unread = purity(kitWith("old-unread", ""), [{ object: {} }], ["--require", old]);
+  assert.deepEqual([unread.loadError, unread.load.acts, unread.load.changed, unread.build.acts, unread.stderr], [undefined, [], [], [], ""]);
+  const read = purity(kitWith("old-read", "void os.OLD;"), [{ object: {} }], ["--require", old]);
+  assert.equal(read.load.acts[0], "load: process.emitWarning(os.OLD is deprecated)");
+});
+
 test("the purity fixture ends on its own, with a clear word, where a kit leaves a handle open and a build waits on something outside the call, rather than wait for its caller's timeout", () => {
   const script = kitWith("waits", "setInterval(() => {}, 1000);", ["new Promise(() => {})", "Promise.resolve(1)"]);
   const report = purity(script, [{ argv: ["0"] }, { argv: ["1"] }]);
@@ -202,20 +227,23 @@ test("the purity fixture ends on its own, with a clear word, where a kit leaves 
   assert.equal(report.stderr, "pure.js: the kit left a handle open (Timeout), so the fixture ends the process itself\n");
 });
 
-test("the purity fixture notes, as no act, what a load makes in memory and its reads of the clock, and keeps the clock an act in a build: at load a BlockList, an address, an Intl object and Date.now are noted and a socket is an act; in a build Date.now and an Intl object are acts, refused, and a BlockList is noted and goes on", () => {
+test("the purity fixture notes, as no act, what a load makes in memory and its reads of the clock, and keeps the clock an act in a build: at load a BlockList, an address, an Intl object, Date.now and the process's own clock are noted and a socket is an act; in a build Date.now and an Intl object are acts, refused, and a BlockList is noted and goes on", () => {
   const top = `const list = new net.BlockList();
 list.addAddress("10.0.0.1");
 net.SocketAddress.parse("127.0.0.1:80");
 new net.SocketAddress({ address: "127.0.0.1", port: 80 });
 const began = Date.now();
+process.hrtime();
+process.hrtime.bigint();
+process.uptime();
 const words = new Intl.Segmenter("en", { granularity: "word" });
 const socket = new net.Socket();`;
   const report = purity(kitWith("noted", top, ["Date.now()", "new net.BlockList()", 'new Intl.Segmenter("en")']), [{ argv: ["0"] }, { argv: ["1"] }, { argv: ["2"] }]);
   assert.equal(report.loadError, undefined);
   // Each of them, and what Node's own code does for them in memory, as the
   // list's addAddress asks net.SocketAddress.isSocketAddress: nothing else.
-  for (const each of ["load: new net.BlockList()", "load: net.SocketAddress.parse(127.0.0.1:80)", "load: new net.SocketAddress()", "load: Date.now()", "load: new Intl.Segmenter(en)"]) assert.ok(report.load.noted.includes(each), `${each} in ${JSON.stringify(report.load.noted)}`);
-  for (const each of report.load.noted) assert.match(each, /^load: (new net\.BlockList\(\)|(new )?net\.SocketAddress\b.*|Date\.now\(\)|new Intl\.Segmenter\(en\))$/);
+  for (const each of ["load: new net.BlockList()", "load: net.SocketAddress.parse(127.0.0.1:80)", "load: new net.SocketAddress()", "load: Date.now()", "load: process.hrtime()", "load: process.hrtime.bigint()", "load: process.uptime()", "load: new Intl.Segmenter(en)"]) assert.ok(report.load.noted.includes(each), `${each} in ${JSON.stringify(report.load.noted)}`);
+  for (const each of report.load.noted) assert.match(each, /^load: (new net\.BlockList\(\)|(new )?net\.SocketAddress\b.*|Date\.now\(\)|process\.(hrtime(\.bigint)?|uptime)\(\)|new Intl\.Segmenter\(en\))$/);
   assert.deepEqual([report.load.acts, report.load.changed], [["load: new net.Socket()"], []]);
   assert.deepEqual([report.build.acts, report.build.noted], [["build: Date.now()", "build: new Intl.Segmenter(en)"], ["build: new net.BlockList()"]]);
   assert.match(report.build.outcomes[0].refused, /^PURE STUB Date\.now\(\)$/);
