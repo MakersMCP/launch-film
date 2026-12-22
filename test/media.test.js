@@ -49,7 +49,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 // `n` frames of `length` bytes, each starting with `header`.
 const frames = (header, length, n = 4) => Buffer.concat(Array(n).fill(Buffer.concat([Buffer.from(header), Buffer.alloc(length - header.length, 0x11)])));
 const ebml = (type) => Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80 | (7 + type.length), 0x42, 0x86, 0x81, 1, 0x42, 0x82, 0x80 | type.length]), latin(type)]);
-const packetsOf = (size, first = 0) => Buffer.concat([Buffer.alloc(first), ...Array(6).fill(Buffer.concat([Buffer.from([0x47]), Buffer.alloc(size - 1, 0xff)]))]);
+const packetsOf = (size, first = 0) => Buffer.concat([Buffer.alloc(first), ...Array(6).fill(Buffer.concat([Buffer.from([0x47, 1, 0, 0x10]), Buffer.alloc(size - 4, 0xff)]))]);
 // Bytes of no kind, as a part of a packet or a recorder's own head can be.
 const junk = (length) => Buffer.alloc(length, 0x55);
 // A pack of an MPEG-PS, as MPEG-2 and as MPEG-1 have it, and a packet.
@@ -81,7 +81,7 @@ const HEADS = {
   asf: [Buffer.from([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0, 0xaa, 0, 0x62, 0xce, 0x6c])],
   avi: [latin("RIFF\0\0\0\0AVI LIST"), latin("RIFF\0\0\0\0AMV LIST"), latin("ON2 \0\0\0\0ON2fLIST")],
   flv: [latin("FLV\x01\x05\0\0\0\x09\0\0\0\0")],
-  mxf: [Buffer.from([6, 0x0e, 0x2b, 0x34, 2, 5, 1, 1, 0x0d, 1, 2, 1, 1, 2, 4, 0])],
+  mxf: [Buffer.from([6, 0x0e, 0x2b, 0x34, 2, 5, 1, 1, 0x0d, 1, 2, 1, 1, 2, 4, 0, 0x83, 0, 0, 0x78, 0, 1, 0, 3])],
   dv: [Buffer.from([0x1f, 7, 0, 0x3f, 0, 0]), Buffer.from([0x1f, 7, 0, 0xbf, 0, 0])],
   ivf: [latin("DKIF\0\0\x20\0VP80")],
   yuv4mpegpipe: [latin("YUV4MPEG2 W2 H2 F25:1 Ip\nFRAME\n"), latin(`YUV4MPEG2 W64 H64 F25:1 Ip C420jpeg\nFRAME\n${"F".repeat(900)}<MpD\nc=IN IP${"F".repeat(5000)}`)],
@@ -155,7 +155,7 @@ test("each kind of sound and of video is told by the file's own first bytes, als
   }
 });
 
-test("an MPEG-TS, an MPEG-PS or an MXF whose own start lies after other bytes, up to 64 KiB in, is told as one, as a recording begun in its middle is, and a playlist whose lines stand as far apart as the packets of an MPEG-TS as a playlist", () => {
+test("an MPEG-TS, an MPEG-PS or an MXF whose own start lies after other bytes, as far in as ffmpeg looks for it, is told as one, as a recording begun in its middle is, and a playlist whose lines stand as far apart as the packets of an MPEG-TS as a playlist", () => {
   const file = path.join(tmp(), "later.mp4");
   const told = (...parts) => {
     fs.writeFileSync(file, Buffer.concat(parts));
@@ -178,7 +178,7 @@ test("an MPEG-TS, an MPEG-PS or an MXF whose own start lies after other bytes, u
     }
   }
   // Not one farther in, nor bytes that only read like a packet's first.
-  for (const head of [Buffer.concat([junk(70000), packets]), Buffer.concat([junk(70000), pack2, packet(0xe0), packet(0xc0)]), Buffer.concat([junk(65537), mxf]), Buffer.alloc(5000, 0x47), Buffer.concat([packet(0xe0), junk(500)])]) {
+  for (const head of [Buffer.concat([junk(1 << 20), packets]), Buffer.concat([junk(1 << 20), pack2, packet(0xe0), packet(0xc0)]), Buffer.concat([junk(65537), mxf]), Buffer.alloc(5000, 0x47), Buffer.concat([packet(0xe0), junk(500)])]) {
     assert.throws(() => told(head), { unknown: true });
   }
   const line = (n) => `#EXTINF:6.0,\nhttps://example.com/G/${String(n).padStart(4, "0")}.ts?token=`;
@@ -209,6 +209,12 @@ test("an MP3 or an AAC behind an ID3v2 tag whose size is written as a plain numb
   // has, and 0x00024970 and 300 have none and read as a shorter tag.
   for (const [format, sound] of [["mp3", HEADS.mp3[0]], ["aac", HEADS.aac[0]], ["mp3", HEADS.mp3[0].subarray(0, 2 * 417)]]) {
     for (const length of [0x000249f4, 0x00024970, 200, 300, 70_000]) assert.deepEqual(told(plainTag(length), sound), { format, skip: 10 + length }, `${format} ${length}`);
+  }
+  // Some taggers counted the tag's own ten bytes in that number, and an empty
+  // tag of another's can follow: ffmpeg reads both, and either was refused.
+  for (const [format, sound] of [["mp3", HEADS.mp3[0]], ["aac", HEADS.aac[0]]]) {
+    assert.deepEqual(told(plainTag(120_000, 120_010), sound), { format, skip: 120_010 }, format);
+    assert.deepEqual(told(plainTag(120_000), latin("ID3\x03\0\0\0\0\0\0"), sound), { format, skip: 120_020 }, format);
   }
   // A size as the format has it is told as before.
   assert.deepEqual(told(id3("x".repeat(3000)), HEADS.mp3[0]), { format: "mp3", skip: 0 });
@@ -260,7 +266,8 @@ test("an MP3 made by LAME behind such a tag, or after zero bytes, is read from i
   assert.ok(bare.sound.left.some((x) => Math.abs(x) > 0.05));
   const lengths = [200, 300, 1000, 3900, 0x000249f4];
   const before = [...lengths.map((length) => plainTag(length)), ...lengths.map((length) => plainTag(length, length, Buffer.concat([junk(60), Buffer.alloc(length - 64)]))),
-    Buffer.concat([plainTag(300), Buffer.alloc(500)]), Buffer.concat([id3("x".repeat(300)), Buffer.alloc(500)]), Buffer.alloc(500)];
+    Buffer.concat([plainTag(300), Buffer.alloc(500)]), Buffer.concat([id3("x".repeat(300)), Buffer.alloc(500)]), Buffer.alloc(500),
+    plainTag(120_000, 120_010), Buffer.concat([plainTag(120_000), latin("ID3\x03\0\0\0\0\0\0")]), Buffer.concat([Buffer.alloc(500), id3("x")])];
   for (const [i, first] of before.entries()) {
     fs.writeFileSync(at("old.mp3"), Buffer.concat([first, fs.readFileSync(at("bare.mp3"))]));
     assert.deepEqual(tell(at("old.mp3")), { format: "mp3", skip: first.length }, String(i));
