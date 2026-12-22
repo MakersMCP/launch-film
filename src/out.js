@@ -971,6 +971,21 @@ function aftermath() {
 }
 
 // ─── temp folders and processes ────────────────────────────────────────────
+// A new folder in the system's temp folder, its name `start` and six more
+// characters. A temp folder that is not there or that takes none of this
+// user's, as TMPDIR can name one, is told as that, where Node's words named
+// the folder that was never made. Any other error is given as it came, with
+// its code, as programs.js reads it (short).
+const NO_FOLDER = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EROFS"]);
+function newTemp(start) {
+  try {
+    return fs.mkdtempSync(path.join(os.tmpdir(), start));
+  } catch (err) {
+    if (!NO_FOLDER.has(err.code)) throw err;
+    throw new Error(`launch-film cannot make a folder in the temp folder ${saidPath(os.tmpdir())}: ${reason(err)}. Set ${process.platform === "win32" ? "TEMP" : "TMPDIR"} to a folder that is there and that you may write in`);
+  }
+}
+
 // A folder in the system's temp folder, named for the process that made it
 // (<prefix><pid>-<random>), removed with release(), and on a stop or at
 // exit when it has not been (or could not be). before(dir), when given,
@@ -987,7 +1002,7 @@ function tempDir(prefix, before = null, ours = null) {
     swept.add(prefix);
     sweepTemps(prefix, before, ours);
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}${process.pid}-`));
+  const dir = newTemp(`${prefix}${process.pid}-`);
   temps.set(dir, before);
   hook();
   return dir;

@@ -727,6 +727,38 @@ test("no Chrome starts where the temp folder's path holds a colon, and a render 
   assert.deepEqual(fs.readdirSync(temp), []);
 });
 
+// A TMPDIR can name a folder that is not there, a file, or a folder this user
+// may not write in. A run that needs the temp folder ended there in Node's
+// words, which name a folder of launch-film's that was never made: "ENOENT:
+// no such file or directory, mkdtemp '/x/launch-film-bin-1234-XXXXXX'".
+test("a temp folder that is not there, that is a file or that takes no folder of the user's is told as that, with what to do, by a render, stills, a plan and doctor, before any work", { skip: process.platform === "win32" && "the temp folder is Windows's own" }, () => {
+  const base = fs.realpathSync.native(tmp());
+  const film = path.join(base, "film.json");
+  fs.writeFileSync(film, JSON.stringify({ look: "launch", clips: [{ kind: "scene", seconds: 3, scene: { type: "headline", title: "A title" } }] }));
+  const chrome = path.join(base, "chrome");
+  fs.writeFileSync(chrome, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const easybrandkit = path.join(base, "easybrandkit.js");
+  fs.writeFileSync(easybrandkit, "process.exit(1);\n");
+  fs.writeFileSync(path.join(base, "file"), "");
+  fs.mkdirSync(path.join(base, "shut"), { mode: 0o555 });
+  const there = fs.readdirSync(base);
+  for (const [name, why] of [
+    ["none", "no such file or directory (ENOENT)"],
+    ["file", "not a directory (ENOTDIR)"],
+    ...(process.getuid() === 0 ? [] : [["shut", "permission denied (EACCES)"]]),
+  ]) {
+    const temp = path.join(base, name);
+    const said = `launch-film cannot make a folder in the temp folder ${temp}: ${why}. Set TMPDIR to a folder that is there and that you may write in`;
+    const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 60_000, env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: chrome } });
+    for (const args of [["render", film, "--output", path.join(base, "film.mp4")], ["stills", film], ["plan", "https://acme-notes.example", "--out", path.join(base, "plan"), "--easybrandkit", easybrandkit]]) {
+      const r = cli(...args);
+      assert.deepEqual([r.status, r.stderr], [1, `${said}\n`], `${args[0]} with ${name}`);
+    }
+    assert.match(cli("doctor").stdout, new RegExp(`^chrome {2}${said.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"), name);
+  }
+  assert.deepEqual(fs.readdirSync(base), there);
+});
+
 // What Chrome makes in a temp folder has to stay within the 4095 bytes a path
 // may have (chrome.js, TEMP_MOST): under one of 4009 bytes a file fetched
 // there could not be removed again, and the profile stayed, and under one of
