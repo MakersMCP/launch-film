@@ -151,7 +151,7 @@ function cuts(name) {
 }
 const stills = (args, env) => spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "stills", ...args], { encoding: "utf8", timeout: 200_000, env: { ...process.env, ...env } });
 
-test("what Chrome drew is written in the run's own part folder alone, and nowhere once something else has that folder's name", { skip: process.platform === "win32" ? "links need rights on Windows" : !available() && "ffmpeg not found" }, () => {
+test("what Chrome drew is written in the run's own part folder alone, and nowhere once something else has that folder's name", { skip: process.platform === "win32" ? "links need rights on Windows" : skip }, () => {
   // Once the pages would be drawn, and, on Linux, as the first picture is
   // written: elsewhere that step goes by the name.
   for (const late of process.platform === "linux" ? [false, true] : [false]) {
