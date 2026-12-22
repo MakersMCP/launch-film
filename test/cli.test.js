@@ -2069,3 +2069,33 @@ test("a file where a run puts a folder, or a folder where it puts a file, is tol
     assert.equal(fs.existsSync(started), false, `${name}: easybrandkit was started`);
   }
 });
+
+// The system says ENAMETOOLONG of a name of 301 bytes before it looks for the
+// folder it is in. Such a name was told as too long where the folder is not
+// there: a shorter one would not have been found either.
+test("a file named too long in a folder that is not there is told as not there, and one a run would make there by its length", () => {
+  const cwd = fs.realpathSync.native(tmp());
+  fs.writeFileSync(path.join(cwd, "film.json"), "{}");
+  // 101 letters, 301 bytes.
+  const name = `${"\u20ac".repeat(100)}a`;
+  assert.deepEqual([name.length, Buffer.byteLength(name)], [101, 301]);
+  const words = path.join(fixture, "words.json");
+  const far = path.join(cwd, "none", name);
+  const long = (what) => new RegExp(`^launch-film: ${what} holds a name of 301 bytes, longer than the disk it is for takes in one name: give a shorter one\\n$`);
+  for (const [args, message] of [
+    [["check", `none/${name}`], new RegExp(`^launch-film: ${far} is not a file\\n$`)],
+    [["plan", url, "--brand", fixture, "--words", `none/${name}`], new RegExp(`^launch-film: --words none/${name}: no such file\\n$`)],
+    [["plan", url, "--brand", `none/${name}`, "--words", words], new RegExp(`^launch-film: no brand\\.json at ${far}\\n$`)],
+    // In a folder that is there the name is what is wrong.
+    [["check", name], long("The film \u20ac+\\.\\.\\.")],
+    [["plan", url, "--brand", fixture, "--words", name], long("--words \u20ac+\\.\\.\\.")],
+    // A run makes the folders it writes to, and cannot make this one.
+    [["plan", url, "--brand", fixture, "--words", words, "--out", `none/${name}`], long("--out none/\u20ac+\\.\\.\\.")],
+    [["render", "film.json", "--output", `none/${"\u20ac".repeat(99)}.mp4`], long("--output none/\u20ac+\\.\\.\\.")],
+  ]) {
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { cwd, encoding: "utf8", timeout: 60_000 });
+    assert.equal(r.status, 1, args[0]);
+    assert.match(r.stderr, message);
+  }
+  assert.deepEqual(fs.readdirSync(cwd), ["film.json"]);
+});

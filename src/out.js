@@ -145,27 +145,35 @@ const isDir = (at) => {
 // it is on, or would be made on, takes in no name, as ext4 takes none of 256
 // bytes. lstat answers ENAMETOOLONG for both and makes nothing, so a path as
 // long, but in names of one letter, is asked for first: a long path was told
-// as a name in it that its disk takes. Each name past the nearest folder
-// that is there is then looked for in that folder, as a look at the whole
-// path ends at the first folder that is not there, and none past it is
-// looked at.
-function pastDisk(file, room = 0) {
-  const past = (at) => {
+// as a name in it that its disk takes. A look ends at the first name that is
+// not there, so a name past it is looked for right in the last folder that
+// is: each one where a run `makes` the folders and the file there, all on that
+// disk, and the first alone of a file to read. A folder on its way that is not
+// there can be a disk's that is not mounted, which may take a name this one
+// does not, so such a file is told as one that is not there: a name of 301
+// bytes in a folder that was not there was told by its length. What is past a
+// link that leads nowhere is asked for beside that link, by its length alone,
+// as the system goes on from where the link leads (lostLink tells of it).
+function pastDisk(file, room = 0, makes = room > 0) {
+  const asked = (at) => {
     try {
       fs.lstatSync(at);
-      return false;
+      return "there";
     } catch (err) {
-      return err.code === "ENAMETOOLONG";
+      return err.code;
     }
   };
   const whole = path.resolve(file);
-  const names = [];
   let at = whole;
-  for (; !isDir(at) && path.dirname(at) !== at; at = path.dirname(at)) names.unshift(path.basename(at));
+  while (asked(at) !== "there" && path.dirname(at) !== at) at = path.dirname(at);
+  const nowhere = !fs.existsSync(at);
+  const from = nowhere ? path.dirname(at) : at;
   const size = Buffer.byteLength(whole);
-  const rest = size + room - Buffer.byteLength(at);
-  if (past(`${at}${`${path.sep}a`.repeat(rest >> 1)}${"a".repeat(rest % 2)}`)) return { size };
-  const name = names.find((one) => past(path.join(at, one)));
+  const rest = size + room - Buffer.byteLength(from);
+  if (asked(`${from}${`${path.sep}a`.repeat(rest >> 1)}${"a".repeat(rest % 2)}`) === "ENAMETOOLONG") return { size };
+  if (nowhere) return null;
+  const names = whole.slice(at.length).split(path.sep).filter(Boolean);
+  const name = (makes ? names : names.slice(0, 1)).find((one) => asked(path.join(at, one)) === "ENAMETOOLONG");
   return name === undefined ? null : { name };
 }
 // Where a link that leads nowhere ends, after as many links as lead there: the

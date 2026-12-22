@@ -715,8 +715,8 @@ function asked({ takes, rest, flags, writes }) {
   // The film's own name and its timeline's, in the folder asked for above.
   const film = path.resolve(flags.output);
   const beside = timelineOf(film);
-  refuse(pastDisk(film), `--output ${cut(flags.output)}`, "longer than the system takes: give one");
-  if (pastDisk(path.join(path.dirname(film), beside))) {
+  refuse(pastDisk(film, 0, true), `--output ${cut(flags.output)}`, "longer than the system takes: give one");
+  if (pastDisk(path.join(path.dirname(film), beside), 0, true)) {
     throw new Error(`--output's name takes ${bytes(path.basename(film))} bytes, and the film's timeline beside it, ${cut(beside)}, would take ${bytes(beside)}, more than the disk there takes in one name: give the film a shorter name`);
   }
 }

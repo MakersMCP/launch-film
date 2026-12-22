@@ -82,8 +82,11 @@ test("the name in a path that its disk takes in none is found past folders that 
   }
   write(dir, { "there/film.mp4": "film" });
   fs.symlinkSync(path.join(dir, "there"), path.join(dir, "link"));
-  for (const at of [long, `there/${long}`, `there/no/such/${long}/film.mp4`, `link/${long}`, `there/film.mp4/${long}`]) assert.deepEqual(out.pastDisk(path.join(dir, at)), { name: long }, at);
-  for (const at of ["there/film.mp4", "there", "no/such/folder/film.mp4", `no/${"é".repeat(127)}x/film.mp4`, "link/film.mp4"]) assert.equal(out.pastDisk(path.join(dir, at)), null, at);
+  // What a run makes there, and a file it reads.
+  const [made, read] = [(at) => out.pastDisk(path.join(dir, at), 0, true), (at) => out.pastDisk(path.join(dir, at))];
+  for (const at of [long, `there/${long}`, `link/${long}`]) for (const asked of [made, read]) assert.deepEqual(asked(at), { name: long }, at);
+  assert.deepEqual(made(`there/no/such/${long}/film.mp4`), { name: long });
+  for (const at of ["there/film.mp4", "there", "no/such/folder/film.mp4", `no/${"é".repeat(127)}x/film.mp4`, "link/film.mp4"]) for (const asked of [made, read]) assert.equal(asked(at), null, at);
   // A whole path of 4096 bytes, with the room a run takes in it, is longer
   // than Linux takes, whatever its names: one of 4095 is not, and a name too
   // long for its disk is told as that where the path is not too long.
