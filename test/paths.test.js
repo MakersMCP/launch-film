@@ -20,7 +20,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { tmp, preload, EASYBRANDKIT_START, noChromeHere } = require("./tmp");
+const { tmp, sh, preload, EASYBRANDKIT_START, noChromeHere } = require("./tmp");
 const { build, readArgv, readObject, PATH_MOST, NAME_MOST, SCAN_ROOM, STILLS_ROOM, FILM_ROOM } = require("../bin/launch-film");
 const { available } = require("../src/ffmpeg");
 const { findChrome } = require("../src/chrome");
@@ -48,6 +48,16 @@ function deep(base, size, letter = "d") {
 }
 const LETTERS = ["d", "é", "\u{1f3ac}"];
 const run = (argv, options = {}) => spawnSync(process.execPath, [CLI, ...argv], { encoding: "utf8", timeout: 300_000, ...options });
+// A Chrome to find and none to start: a render looks for Chrome before it
+// reads its film.json, so one that ends at its film.json says something else
+// where there is no Chrome, as in test.yml's ffmpeg-4-4. It leaves a file
+// where it is started.
+function chromeToFind() {
+  const dir = tmp();
+  const [chrome, started] = [path.join(dir, "chrome"), path.join(dir, "started")];
+  fs.writeFileSync(chrome, `#!/bin/sh\n: > ${sh(started)}\nexit 1\n`, { mode: 0o755 });
+  return { chrome, started: () => fs.existsSync(started) };
+}
 // The refusal of a folder of `size` bytes, called `what`, that `who` writes
 // to, held to `most`.
 const writes = (what, size, who, most, give) => `${what} is ${size} bytes as a whole path, and ${who} makes paths up to ${PATH_MOST - most} bytes longer in it, past the ${PATH_MOST} a path may have: ${give} whose whole path takes at most ${most} bytes`;
@@ -126,6 +136,7 @@ test("each folder a command writes to, given or by default, and each file it rea
 test("a relative path and a folder by default are held to the same bounds from the folder the run starts in, by flags and by --params-once, whose file is left as it was by a refusal, with nothing made", { skip: linux || noFfmpeg }, () => {
   const base = fs.realpathSync.native(tmp());
   const jobs = tmp();
+  const { chrome, started } = chromeToFind();
   const flags = ({ command, url, film, source, ...options }) => [...(command ? [command] : []), url || film || source, ...Object.entries(options).flatMap(([name, value]) => [`--${name}`, value])];
   const site = "/launch-film-acme.com";
   for (const [label, size, params, words, taken] of [
@@ -143,7 +154,7 @@ test("a relative path and a folder by default are held to the same bounds from t
       fs.mkdirSync(from, { recursive: true });
       const job = path.join(jobs, "job.json");
       fs.writeFileSync(job, JSON.stringify(params));
-      const env = { ...process.env, LAUNCH_FILM_EASYBRANDKIT: "", LAUNCH_FILM_CHROME: "", CHROME_PATH: "" };
+      const env = { ...process.env, LAUNCH_FILM_EASYBRANDKIT: "", LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "" };
       const byFlags = run(flags(params), { cwd: from, env });
       const once = run(["--params-once", job], { cwd: from, env });
       assert.deepEqual([byFlags.status, once.status], [1, 1], `${label}: ${byFlags.stderr}${once.stderr}`);
@@ -162,6 +173,7 @@ test("a relative path and a folder by default are held to the same bounds from t
       fs.rmSync(path.join(base, "deep"), { recursive: true });
     }
   }
+  assert.ok(!started(), "a Chrome was started");
 });
 
 // How many bytes a name may take is its disk's to say: ext4 takes
@@ -199,7 +211,8 @@ for (const name of ["lstatSync", "statSync"]) {
   };
 }
 `);
-  const env = { ...process.env, LAUNCH_FILM_EASYBRANDKIT: "", LAUNCH_FILM_CHROME: "", CHROME_PATH: "" };
+  const { chrome, started } = chromeToFind();
+  const env = { ...process.env, LAUNCH_FILM_EASYBRANDKIT: "", LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "" };
   const flags = ({ command, url, film, source, ...options }) => [...(command ? [command] : []), url || film || source, ...Object.entries(options).flatMap(([name, value]) => [`--${name}`, value])];
   for (const long of ["é".repeat(128), "\u{1f3ac}".repeat(64)]) {
     assert.deepEqual([bytes(long), long.length], [256, 128]);
@@ -244,6 +257,7 @@ for (const name of ["lstatSync", "statSync"]) {
   const named = run(["plan", "acme.com"], { cwd: base, env: { ...env, LAUNCH_FILM_EASYBRANDKIT: setting } });
   assert.equal(named.stderr, `launch-film: LAUNCH_FILM_EASYBRANDKIT "${setting}" is a path, or holds a name, longer than the system takes: give the full path of easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed\n`);
   assert.deepEqual(fs.readdirSync(base), [], "nothing was made to ask");
+  assert.ok(!started(), "a Chrome was started");
 });
 
 // macOS takes no path of 1024 bytes, however short its names, and counts it
@@ -321,12 +335,14 @@ for (const name of ["lstatSync", "statSync", "mkdirSync"]) {
   assert.ok(!fs.existsSync(out), "nothing was made to ask");
 });
 
-// launch-film run with `argv` from a folder that is removed as it starts.
-function gone(...argv) {
+// launch-film run with `argv` from a folder that is removed as it starts,
+// and with `env` beside the tests' own.
+function goneWith(env, ...argv) {
   const from = path.join(fs.realpathSync.native(tmp()), "gone");
   fs.mkdirSync(from);
-  return spawnSync("/bin/sh", ["-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", from, process.execPath, CLI, ...argv], { encoding: "utf8", timeout: 120_000 });
+  return spawnSync("/bin/sh", ["-c", 'cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", from, process.execPath, CLI, ...argv], { encoding: "utf8", timeout: 120_000, env: { ...process.env, ...env } });
 }
+const gone = (...argv) => goneWith({}, ...argv);
 
 test("a relative path given from a folder that is gone is refused in launch-film's words, a --params-once file left as it was, and whole paths need no folder", { skip: linux || noFfmpeg }, () => {
   const jobs = fs.realpathSync.native(tmp());
@@ -390,8 +406,7 @@ test("a run given every path whole does its work from a folder that is gone, and
   fs.writeFileSync(job, JSON.stringify({ command: "check", film, out: once }));
   const plan = path.join(base, "plan");
   const kit = ["--brand", fixture, "--words", words];
-  for (const [argv, told] of [[["check", film], path.join(base, "check", "CHECK.md")], [["--params-once", job], path.join(once, "CHECK.md")], [["plan", "https://acme-notes.example", ...kit, "--out", plan], path.join(plan, "film.json")],
-    ...(noChrome ? [] : [[["stills", path.join(plan, "film.json"), "--for", "og"], path.join(plan, "stills", "STILLS.md")]])]) {
+  for (const [argv, told] of [[["check", film], path.join(base, "check", "CHECK.md")], [["--params-once", job], path.join(once, "CHECK.md")], [["plan", "https://acme-notes.example", ...kit, "--out", plan], path.join(plan, "film.json")]]) {
     const r = gone(...argv);
     assert.equal(r.status, 0, `${argv[0]}: ${r.stderr}`);
     assert.ok(`${r.stdout}${r.stderr}`.includes(told), `${argv[0]}: ${r.stdout}${r.stderr}`);
@@ -401,9 +416,22 @@ test("a run given every path whole does its work from a folder that is gone, and
   const track = path.join(base, "short.wav");
   assert.equal(spawnSync(process.env.LAUNCH_FILM_FFMPEG || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=440:d=1", track]).status, 0);
   fs.writeFileSync(path.join(plan, "film.json"), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(plan, "film.json"), "utf8")), music: track }));
-  const short = gone("render", path.join(plan, "film.json"));
+  const { chrome, started } = chromeToFind();
+  const short = goneWith({ LAUNCH_FILM_CHROME: chrome }, "render", path.join(plan, "film.json"));
   assert.equal(short.status, 1, short.stderr);
   assert.ok(short.stderr.includes(`"track": ${JSON.stringify(track)}`) && short.stderr.includes(`"out": ${JSON.stringify(path.join(plan, "music"))}`), short.stderr);
+  assert.ok(!started(), "a Chrome was started");
+});
+
+test("stills of a film.json given whole are made from a folder that is gone, and told by their whole path", { skip: linux || noFfmpeg || noChrome }, () => {
+  const plan = path.join(fs.realpathSync.native(tmp()), "plan");
+  const told = path.join(plan, "stills", "STILLS.md");
+  for (const argv of [["plan", "https://acme-notes.example", "--brand", fixture, "--words", words, "--out", plan], ["stills", path.join(plan, "film.json"), "--for", "og"]]) {
+    const r = gone(...argv);
+    assert.equal(r.status, 0, `${argv[0]}: ${r.stderr}`);
+    if (argv[0] === "stills") assert.ok(`${r.stdout}${r.stderr}`.includes(told), `${r.stdout}${r.stderr}`);
+  }
+  assert.ok(fs.existsSync(told), told);
 });
 
 test("a kit's folder whose brand.json would pass the longest path is told of so, not as one with no brand.json, and one whose brand.json takes 4095 bytes is planned with", { skip: linux }, () => {
