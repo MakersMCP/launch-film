@@ -10,7 +10,7 @@
 const fs = require("fs");
 const path = require("path");
 const motion = require("./motion");
-const { loadFilm, buildClip, markFor, brandColours, pagePicture } = require("./film");
+const { loadFilm, buildClip, markFor, homesOf, noteFrom, brandColours, pagePicture } = require("./film");
 const { resolveFonts } = require("./scene");
 const { snapshots } = require("./chrome");
 const { probe, pictureSize, coverPng } = require("./ffmpeg");
@@ -131,15 +131,15 @@ const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scen
 // Makes the stills of a film.json. Returns { dir, files, notes }. They take
 // the place of the earlier pictures of the same names once all are made
 // (out.js).
-async function makeStills(filmFile, { targets = null, out = null, log = () => {} } = {}) {
+async function makeStills(filmFile, { targets = null, out = null, log = () => {}, kit = null } = {}) {
   const chosen = parseTargets(targets);
   const loaded = loadFilm(filmFile);
   if (loaded.problems.length) throw Object.assign(new Error(`film.json has problems:\n  - ${loaded.problems.join("\n  - ")}`), { lines: ["film.json has problems:", ...loaded.problems.map((problem) => `  - ${problem}`)] });
   const outDir = path.resolve(out || path.join(loaded.dir, "stills"));
-  return within(outDir, (run) => drawStills(filmFile, loaded, { chosen, outDir, run, log }));
+  return within(outDir, (run) => drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }));
 }
 
-async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, run, log }) {
+async function drawStills(filmFile, { film, dir, brand, clips }, { chosen, outDir, run, log, kit }) {
   // The pages' marks and pictures, in the part folder.
   const work = path.join(run.part, ".work");
   try {
@@ -148,6 +148,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
     throw new Error(`writing in ${run.part}: ${reason(err)}`);
   }
   const notes = [];
+  const homes = homesOf(dir, kit);
   const look = film.look;
   const colours = brandColours(brand);
   const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" });
@@ -165,12 +166,13 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   const site = (close && close.site) || (brand && brand.host) || "";
 
   // The mark, and an app's icon for the square thumbnail.
-  const mark = await markFor({ logoFile: close ? close.logoFile : null, iconFile: close ? close.iconFile : null, brand, out: path.join(work, "mark.png"), notes, what: "The stills" });
+  const mark = await markFor({ logoFile: close ? close.logoFile : null, iconFile: close ? close.iconFile : null, brand, out: path.join(work, "mark.png"), notes, homes, what: "The stills" });
   if (!mark.file) notes.push(`No logo could be used${mark.refused.length ? ` (${mark.refused.join("; ")})` : ""}, so the name stands in for it.`);
   let icon = null;
   if (brand && brand.appIcon) {
     try {
       icon = await prepareIcon(brand.appIcon.file, path.join(work, "icon.png"));
+      noteFrom(notes, homes, brand.appIcon.file);
     } catch (err) {
       // The mark serves, when the icon is what could not be used.
       if (!err.refused) throw err;
@@ -185,6 +187,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
     if (!info.width || !info.height || Math.abs(Math.log(info.width / info.height)) > Math.log(1.25)) continue;
     try {
       square = await prepareLogo(l.file, path.join(work, "square.png"));
+      noteFrom(notes, homes, l.file);
       break;
     } catch (err) {
       // The next one, when this capture is what could not be used.
@@ -193,6 +196,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   }
 
   const { screen, shots } = realScreens(clips);
+  for (const s of [...(screen ? [screen] : []), ...shots]) noteFrom(notes, homes, s.src);
   const files = {
     ...(mark.file ? { "mark.png": fs.readFileSync(mark.file) } : {}),
     ...(square ? { "square.png": fs.readFileSync(square.file) } : {}),
@@ -203,7 +207,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
   // in the picture's shape, the film's frames at 1920x1080 even when the
   // film is 9:16, since a gallery picture is wide.
   const jobs = [];
-  const ctx = { look, port: false, fonts, colours, work, lang: film.lang || "", brand, notes };
+  const ctx = { look, port: false, fonts, colours, work, lang: film.lang || "", brand, notes, homes };
   for (const key of chosen) {
     for (const target of TARGETS[key]) {
       if (target.kind === "frames") {

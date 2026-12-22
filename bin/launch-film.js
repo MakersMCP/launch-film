@@ -1034,7 +1034,11 @@ async function makePlan(url, flags, run, inputs) {
   return { filmFile, film };
 }
 
-async function render(filmFile, flags) {
+// The folder of the kit --brand named, whose files a run that planned the film
+// reads without a word on where they are (src/film.js, homesOf), or null.
+const kitOf = ({ brandFile }) => (brandFile ? path.dirname(brandFile) : null);
+
+async function render(filmFile, flags, kit = null) {
   const { renderFilm } = require("../src/film");
   const started = Date.now();
   const result = await renderFilm(filmFile, {
@@ -1042,6 +1046,7 @@ async function render(filmFile, flags) {
     jobs: Math.max(1, Math.min(4, Number(flags.jobs) || 2)),
     keep: Boolean(flags.keep),
     log: sayLine,
+    kit,
   });
   for (const note of result.notes) say(`note: ${oneLine(shown(note))}\n`);
   say(`Rendered ${result.seconds.toFixed(1)} s in ${((Date.now() - started) / 1000).toFixed(0)} s: ${oneLine(shown(result.output))}\n`);
@@ -1258,7 +1263,7 @@ async function main() {
         // its earlier ones are looked at once the plan is made.
         const held = heldBackIn(path.join(run.dir, "stills"), stillsMade(flags.for, film.clips));
         if (held) throw new Error(held);
-        return makeStills(filmFile, { targets: flags.for, log: sayLine });
+        return makeStills(filmFile, { targets: flags.for, log: sayLine, kit: kitOf(inputs) });
       });
     }
     for (const note of r.notes) say(`note: ${oneLine(shown(note))}\n`);
@@ -1281,7 +1286,7 @@ async function main() {
     // made, before the render.
     const held = heldBackIn(path.join(run.dir, "frames"), framesMade(film.clips.length));
     if (held) throw new Error(held);
-    const result = await render(filmFile, flags);
+    const result = await render(filmFile, flags, kitOf(inputs));
     await frames(result.output, { out: path.join(run.part, "frames") });
   });
 }

@@ -850,3 +850,44 @@ test("a film rendered offline says its typefaces could not be had from Google Fo
   const result = await renderFilm(path.join(dir, "film.json"), { jobs: 2, offline: true });
   assert.ok(result.notes.some((note) => /^Could not be had from Google Fonts, so the look's own typeface stood in: Inter(, [^,]+)*\.$/.test(note)), result.notes.join(" | "));
 });
+
+// A film.json or a brand.json can name a picture, a logo or a track by a whole
+// path, by .. or through a link, and a project comes from somebody else at
+// times: the film showed a file from elsewhere on the machine, and nothing said
+// so. What the user's own --brand named is no such file.
+test("a render and stills say once of each picture, logo and track they read from outside the film's folder where it lies, and of none in it", { skip: skip || (process.platform === "win32" && "links need rights on Windows"), timeout: 240_000 }, async (t) => {
+  const { makeStills } = require("../src/stills");
+  const web = require("../src/web");
+  t.mock.method(web, "get", async () => {
+    throw new Error("no network in this test");
+  });
+  const base = fs.realpathSync.native(tmp());
+  const [dir, elsewhere] = ["film", "elsewhere"].map((name) => path.join(base, name));
+  for (const at of [path.join(dir, "brand"), elsewhere]) fs.cpSync(path.join(__dirname, "fixtures", "acme"), at, { recursive: true });
+  const bus = new audio.Bus(6);
+  for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / audio.SR);
+  audio.writeWav(path.join(elsewhere, "track.wav"), bus);
+  // The kit's logo by a link in the film's own folder.
+  fs.rmSync(path.join(dir, "brand", "logo-header.png"));
+  fs.symlinkSync(path.join(elsewhere, "logo-header.png"), path.join(dir, "brand", "logo-header.png"));
+  const film = (values) => fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify({ brand: "brand/brand.json", look: "launch", ...values }));
+  const said = (notes) => notes.filter((note) => note.startsWith("This run reads "));
+  const from = (name) => `This run reads ${name} from ${path.join(elsewhere, name)}, outside the film's folder.`;
+  const far = path.join(elsewhere, "screenshot-1.png");
+  film({ music: "../elsewhere/track.wav", clips: [{ kind: "screen", seconds: 2, image: far }, { kind: "logo", seconds: 2, logo: "brand/logo-header.png" }] });
+  assert.deepEqual(said((await renderFilm(path.join(dir, "film.json"), { offline: true })).notes).sort(), [from("logo-header.png"), from("screenshot-1.png"), from("track.wav")]);
+  // The same picture by a link of another name, twice.
+  fs.symlinkSync(elsewhere, path.join(dir, "linked"));
+  fs.symlinkSync(far, path.join(dir, "shot.png"));
+  film({ clips: [{ kind: "screen", seconds: 2, image: "linked/screenshot-1.png" }, { kind: "shots", seconds: 2, images: ["shot.png", "../elsewhere/appstore-1.png"] }] });
+  const stills = await makeStills(path.join(dir, "film.json"), { targets: "og" });
+  assert.deepEqual(said(stills.notes).sort(), [from("appstore-1.png"), from("logo-header.png"), from("screenshot-1.png")]);
+  assert.match(fs.readFileSync(path.join(dir, "stills", "STILLS.md"), "utf8"), /\n- This run reads /);
+  // The kit --brand named, in a run that planned the film too, and a film whose
+  // files are its own.
+  assert.deepEqual(said((await makeStills(path.join(dir, "film.json"), { targets: "og", kit: elsewhere })).notes), []);
+  fs.rmSync(path.join(dir, "brand", "logo-header.png"));
+  fs.copyFileSync(path.join(elsewhere, "logo-header.png"), path.join(dir, "brand", "logo-header.png"));
+  film({ clips: [{ kind: "screen", seconds: 2, image: path.join(dir, "brand", "screenshot-1.png") }] });
+  assert.deepEqual(said((await makeStills(path.join(dir, "film.json"), { targets: "og" })).notes), []);
+});
