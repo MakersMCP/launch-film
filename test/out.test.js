@@ -1757,7 +1757,10 @@ function otherDisk() {
   return null;
 }
 
-test("frames/ that links to a folder on another disk takes the new frames", { skip: process.platform === "win32" && "links need rights on Windows" }, async (t) => {
+// As a disk mounted at frames/ is. A link stands in for one here, as only
+// root mounts a disk: the program refuses such a link before any work
+// (test/cli.test.js), and what puts the files in place takes both alike.
+test("a folder on another disk in the folder a run writes to takes the new files", { skip: process.platform === "win32" && "links need rights on Windows" }, async (t) => {
   const elsewhere = otherDisk();
   if (!elsewhere) return t.skip("no folder on another disk");
   try {

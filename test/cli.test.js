@@ -681,6 +681,39 @@ test("the folder a plan, a film in one go or the stills of a site make by defaul
   }
 });
 
+// A film in one go puts its frames in frames/ of its folder, and the stills
+// of a site go in stills/ of theirs. One of them that was a link took them in
+// the folder it led to, over the pictures and the STILLS.md there, though the
+// film's folder can come from someone else.
+test("frames/ in the folder of a film in one go and stills/ in that of a site's stills are refused before any work where they are links, whoever named the folder", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+  const url = "https://acme-notes.example";
+  const kit = otherKit();
+  const given = ["--brand", kit, "--words", path.join(kit, "words.json")];
+  const elsewhere = tmp();
+  for (const name of ["clip-1-a.jpg", "sheet.jpg", "og.png", "STILLS.md"]) fs.writeFileSync(path.join(elsewhere, name), "the user's own");
+  const theirs = snap(elsewhere);
+  for (const [name, command] of [["frames", [url]], ["stills", ["stills", url, "--for", "og"]]]) {
+    for (const leads of [elsewhere, path.join(elsewhere, "none")]) {
+      for (const [folder, out] of [["launch-film-acme-notes.example", []], ["film", ["--out", "film"]]]) {
+        const start = fs.realpathSync(tmp());
+        const run = (args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args, ...out, ...given], { cwd: start, encoding: "utf8", timeout: 60_000 });
+        const link = path.join(start, folder, name);
+        fs.mkdirSync(path.join(start, folder));
+        fs.symlinkSync(leads, link);
+        const before = snap(start, { links: true });
+        const r = run(command);
+        assert.deepEqual([r.status, r.stderr], [1, `launch-film: The ${name}' folder, ${cut(link)}, is a link: take it away, and the ${name} go in a new folder there\n`], `${command.join(" ")} ${out.join(" ")}`);
+        assert.deepEqual(snap(start, { links: true }), before);
+        // A plan writes to neither, so it goes on beside one.
+        const plan = run(["plan", url]);
+        assert.equal(plan.status, 0, plan.stderr);
+        assert.ok(fs.lstatSync(link).isSymbolicLink());
+      }
+    }
+  }
+  assert.deepEqual(snap(elsewhere), theirs);
+});
+
 test("a plan that fails makes no folder", { skip: noChromeHere }, () => {
   const base = tmp();
   const r = cli("plan", "https://acme-notes.example", "--out", path.join(base, "films", "acme"), "--easybrandkit", failingEasybrandkit(base));

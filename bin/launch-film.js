@@ -600,6 +600,13 @@ function build(r, start = null) {
       const who = { make: "the film in one go", plan: "a plan", stills: "a run of stills" }[command];
       writable(folder, FILM_ROOM, flags.out !== undefined ? `--out ${cut(flags.out)}` : `The film's folder by default, ${cut(folder)},`, who, flags.out !== undefined ? "give a folder" : "give a folder with --out,",
         flags.out !== undefined ? null : "give the folder with --out");
+      // The folder in it that takes the run's pictures, whose paths are
+      // within that room, is noted only as it may be no link (asked).
+      const name = { make: "frames", stills: "stills" }[command];
+      if (name && knows(folder)) {
+        const pictures = path.join(at(folder), name);
+        writes.push({ folder: pictures, what: `The ${name}' folder, ${cut(pictures)},`, linked: `take it away, and the ${name} go in a new folder there` });
+      }
     }
   }
   return { ...options, command, takes, rest, flags, writes };
@@ -676,10 +683,10 @@ function settled(options) {
 // link leads to a folder nobody named, and the film's own folder can come
 // from someone else: the run would put its files there, over any of the same
 // names, so it is refused. So is the launch-film-<site> a run that reads a
-// site makes by default in the folder it is started in. A folder given with
-// --out is the person's choice and may be a link, and so may the frames/ of a
-// film in one go and the stills/ of a site's, in the folder that run makes or
-// is given.
+// site makes by default in the folder it is started in, and so are the
+// frames/ of a film in one go and the stills/ of a site's in the folder of
+// that run, whoever named it. A folder given with --out is the person's
+// choice and may be a link.
 function asked({ takes, rest, flags, writes }) {
   const bytes = (text) => Buffer.byteLength(text);
   const refuse = (past, what, long) => {
@@ -693,7 +700,7 @@ function asked({ takes, rest, flags, writes }) {
   }
   for (const [file, what] of files) refuse(pastDisk(file), what, "longer than the system takes: give one");
   for (const { folder, room, what, who, give, linked } of writes) {
-    refuse(pastDisk(folder, room), what, `and ${who} makes paths up to ${room} bytes longer in it, longer than the system takes: ${give}`);
+    if (room !== undefined) refuse(pastDisk(folder, room), what, `and ${who} makes paths up to ${room} bytes longer in it, longer than the system takes: ${give}`);
     if (linked && isLink(folder)) throw new Error(`${what} is a link: ${linked}`);
   }
   if (flags.output === undefined) return;
