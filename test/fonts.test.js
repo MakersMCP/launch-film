@@ -5,6 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const web = require("../src/web");
 const { loadFont, cacheDir } = require("../src/fonts");
 const { familyName } = require("../src/brand");
@@ -131,6 +132,14 @@ test("a family noted as missing is asked for again a day later", async () => {
     else process.env.LAUNCH_FILM_CACHE = saved[0];
     web.get = saved[1];
   }
+});
+
+// One in /proc, which takes no folder and says it is not there, held the run
+// for good (out.js, makeFolder): the process here is killed after 20 s.
+test("a cache folder that the system makes nowhere, as one in /proc, is none, at once", { skip: process.platform !== "linux" && "/proc is Linux's" }, () => {
+  const script = `process.stdout.write(String(require(${JSON.stringify(path.join(__dirname, "..", "src", "fonts.js"))}).cacheDir()));`;
+  const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: { ...process.env, LAUNCH_FILM_CACHE: "/proc/films/cache" } });
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, "null", ""]);
 });
 
 // The cache is the run's to keep faces in, not a folder it needs: one that

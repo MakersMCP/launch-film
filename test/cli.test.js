@@ -1226,6 +1226,28 @@ test("a render or a plan into a folder this user may not search says so as it be
   assert.ok(!chrome.started(), "a Chrome was started");
 });
 
+// /proc is there and takes no folder: the system answers a mkdir in it with
+// ENOENT, as if it were not there. Node's recursive mkdir then asked for the
+// folder above, was told that it is there, and asked for the same one again,
+// for good, with the process held, so that no Ctrl-C ended it. Each run here
+// is killed after 20 s.
+test("a folder to write to that the system makes nowhere, as one in /proc, is refused at once by each command, before any Chrome is started", { skip: process.platform !== "linux" ? "/proc is Linux's" : (!available() && "ffmpeg not found") || noChromeHere }, () => {
+  const dir = filmFolder();
+  const film = path.join(dir, "real.mp4");
+  assert.equal(spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=1", "-pix_fmt", "yuv420p", film]).status, 0);
+  const chrome = noteChrome();
+  const site = ["https://acme-notes.example", "--brand", fixture, "--words", path.join(fixture, "words.json")];
+  for (const args of [
+    ["plan", ...site, "--out", "/proc/films/acme"], [...site, "--out", "/proc/films/acme"], ["stills", ...site, "--out", "/proc/films/acme"],
+    ["render", path.join(dir, "film.json"), "--output", "/proc/films/acme/film.mp4"], ["check", film, "--out", "/proc/films/a/check"], ["frames", film, "--out", "/proc/films/a/frames"],
+    ["check", film, "--out", "/proc/check"],
+  ]) {
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: { ...process.env, LAUNCH_FILM_CHROME: chrome.chrome } });
+    assert.deepEqual([r.status, r.stderr], [1, "launch-film: cannot write in /proc: the system makes no folder there (ENOENT)\n"], args.slice(0, 2).join(" "));
+  }
+  assert.ok(!chrome.started(), "a Chrome was started");
+});
+
 test("a render refuses an --output it could not write the film to before any Chrome is started", { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {
   const dir = filmFolder();
   fs.rmSync(path.join(dir, "film.mp4"));

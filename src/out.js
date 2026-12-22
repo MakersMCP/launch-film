@@ -376,6 +376,24 @@ function hook() {
   process.on("exit", endAll);
 }
 
+// Makes `dir`, with each folder above it that is not there. The first of
+// them is made by itself: where the system answers ENOENT for a folder in one
+// that is there, as it does in /proc, Node's recursive mkdir, in 22 and 24
+// alike, asks for the one above, is told that it is there, and asks for the
+// same one again, for good, with the process held.
+function makeFolder(dir) {
+  let first = null;
+  // Up to the root at most: on Windows a drive that is not there has none.
+  for (let at = path.resolve(dir); !fs.existsSync(at) && path.dirname(at) !== at; at = path.dirname(at)) first = at;
+  try {
+    if (first) fs.mkdirSync(first);
+  } catch (err) {
+    // One another process made meanwhile is left to the call below.
+    if (err.code !== "EEXIST") throw err;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+}
+
 // Begins a run that makes files for the folder `dir`. run.out(name) is
 // where it writes the output `name` (a file, or a folder it adds its files
 // to), run.folder(name) where it writes a folder that replaces the one of
@@ -406,7 +424,7 @@ function begin(dir) {
   if (lstat(base) && !isDir(base)) throw new Error(`${shown(base)} is a file, not a folder`);
   const part = path.join(home, partName());
   try {
-    fs.mkdirSync(home, { recursive: true });
+    makeFolder(home);
     fs.mkdirSync(part);
   } catch (err) {
     // The folders it made go, and the refusal names the folder it could
@@ -418,7 +436,9 @@ function begin(dir) {
         break;
       }
     }
-    throw new Error(`cannot write in ${shown(base)}: ${reason(err)}`);
+    // A folder that is there and takes none, as /proc, is not told of as one
+    // that is not there.
+    throw new Error(`cannot write in ${shown(base)}: ${err.code === "ENOENT" && fs.existsSync(base) ? "the system makes no folder there (ENOENT)" : reason(err)}`);
   }
   places.push([part, target]);
   const run = {
@@ -1578,5 +1598,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, say, aftermath, noticed, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
+module.exports = { begin, within, makeFolder, heldBackIn, shown, said, say, aftermath, noticed, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, closeFolder, fetching, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };

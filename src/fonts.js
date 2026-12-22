@@ -22,6 +22,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const web = require("./web");
+const { makeFolder } = require("./out");
 
 const MISSING_FOR = 24 * 60 * 60 * 1000;
 
@@ -34,7 +35,7 @@ function cacheDir() {
   const base = process.env.LAUNCH_FILM_CACHE || path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "launch-film");
   const dir = path.join(base, "fonts");
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    makeFolder(dir);
     return dir;
   } catch {
     return null;
