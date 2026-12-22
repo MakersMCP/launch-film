@@ -358,10 +358,10 @@ test("what a page made up of its address or an error it threw is told by a plan 
 // a plan was often asked to close before that was done. Under a TMPDIR of
 // 33 bytes, with a pid of seven digits, the profile it is given as its
 // TMPDIR takes a shorter name to leave room for Chrome's socket, under one
-// of 66 Chrome is given TMPDIR itself, and under a longer one its profile
+// of 62 Chrome is given TMPDIR itself, and under a longer one its profile
 // again, as the folder it starts in (chrome.js, launch): a plan leaves each
 // as it found it.
-test("a plan that reads a page in Chrome leaves a TMPDIR of 33, 66 or 200 bytes as it found it", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the temp folder is left as it is elsewhere"), timeout: 180_000 }, async () => {
+test("a plan that reads a page in Chrome leaves a TMPDIR of 33, 62 or 200 bytes as it found it", { skip: (!findChrome() && "Chrome not found") || (process.platform !== "linux" && "the temp folder is left as it is elsewhere"), timeout: 180_000 }, async () => {
   const rec = recorders();
   const saved = process.env.PATH;
   process.env.PATH = `${rec.dir}${path.delimiter}${saved}`;
@@ -379,7 +379,7 @@ for (let i = 0; i < 10; i++) window.open(${JSON.stringify(long)} + i);
     fs.cpSync(path.join(__dirname, "fixtures", "acme"), kit, { recursive: true });
     const brandFile = path.join(kit, "brand.json");
     fs.writeFileSync(brandFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(brandFile, "utf8")), url: `http://127.0.0.1:${server.address().port}/` }));
-    for (const bytes of [33, 66, 200]) {
+    for (const bytes of [33, 62, 200]) {
       const temp = longFolder(shortTmp(), bytes);
       const out = tmp();
       const plan = await new Promise((resolve) => {

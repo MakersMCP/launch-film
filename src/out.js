@@ -1002,51 +1002,77 @@ function aftermath() {
 }
 
 // ─── temp folders and processes ────────────────────────────────────────────
-// A new folder in the system's temp folder, its name `start` and six more
-// characters. A temp folder that is not there or that takes none of this
-// user's, as TMPDIR can name one, is told as that, where Node's words named
-// the folder that was never made. Any other error is given as it came, with
-// its code, as programs.js reads it (short).
+// A new folder in the system's temp folder, or in the folder `place`, its
+// name `start` and six more characters. A temp folder that is not there or
+// that takes none of this user's, as TMPDIR can name one, is told as that,
+// where Node's words named the folder that was never made. Any other error is
+// given as it came, with its code, as programs.js reads it (short).
 const NO_FOLDER = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EROFS"]);
-function newTemp(start) {
+function newTemp(start, place = os.tmpdir()) {
   try {
-    return fs.mkdtempSync(path.join(os.tmpdir(), start));
+    return fs.mkdtempSync(path.join(place, start));
   } catch (err) {
     if (!NO_FOLDER.has(err.code)) throw err;
-    throw new Error(`launch-film cannot make a folder in the temp folder ${saidPath(os.tmpdir())}: ${reason(err)}. Set ${process.platform === "win32" ? "TEMP" : "TMPDIR"} to a folder that is there and that you may write in`);
+    throw new Error(`launch-film cannot make a folder in the temp folder ${saidPath(place)}: ${reason(err)}. Set ${process.platform === "win32" ? "TEMP" : "TMPDIR"} to a folder that is there and that you may write in`);
   }
 }
 
-// A folder in the system's temp folder, named for the process that made it
-// (<prefix><pid>-<random>), removed with release(), and on a stop or at
-// exit when it has not been (or could not be). before(dir), when given,
-// runs each time just before it is removed: Chrome's profile ends what
-// still uses it and takes the socket folder Chrome links from it along
-// (chrome.js). The first time a process makes one of a kind, it removes the
-// ones of that kind whose process is gone, or whose pid is its own now,
-// the same way: a run killed outright leaves them. For a kind whose name
-// other programs may give their folders too, ours(dir) tells launch-film's
-// from theirs, and only those go.
+// A folder in the system's temp folder, or in the folder `place`, named for
+// the process that made it (<prefix><pid>-<random>), removed with release(),
+// and on a stop or at exit when it has not been (or could not be).
+// before(dir), when given, runs each time just before it is removed:
+// Chrome's profile ends what still uses it and takes the socket folder
+// Chrome links from it along (chrome.js). The first time a process makes one
+// of a kind in a place, it removes the ones of that kind there whose process
+// is gone, or whose pid is its own now, the same way: a run killed outright
+// leaves them. For a kind whose name other programs may give their folders
+// too, ours(dir) tells launch-film's from theirs, and only those go.
 const swept = new Set();
-function tempDir(prefix, before = null, ours = null) {
-  if (!swept.has(prefix)) {
-    swept.add(prefix);
-    sweepTemps(prefix, before, ours);
+function tempDir(prefix, before = null, ours = null, place = os.tmpdir()) {
+  const kind = path.join(place, prefix);
+  if (!swept.has(kind)) {
+    swept.add(kind);
+    sweepTemps(prefix, before, ours, place);
   }
-  const dir = newTemp(`${prefix}${process.pid}-`);
+  const dir = newTemp(`${prefix}${process.pid}-`, place);
   temps.set(dir, before);
   hook();
   return dir;
 }
 
 // Whether the socket Chrome makes in a temp folder, at
-// <folder>/com.google.Chrome.XXXXXX/SingletonSocket, fits under `folder`
-// on Linux: a socket's path holds 107 bytes at most, and Chrome given a
-// longer one stops as it starts, so launch-film's then has another temp
-// folder (chrome.js, tempOf). SOCKET_ROOM is the longest such folder.
-const SOCKET_PATH = "/com.google.Chrome.XXXXXX/SingletonSocket";
+// <folder>/com.google.Chrome.XXXXXX/SingletonSocket, or Chromium's, in a
+// folder whose name is four bytes longer, fits under `folder` on Linux: a
+// socket's path holds 107 bytes at most, and a Chrome given a longer one
+// stops as it starts, so launch-film's then has another temp folder
+// (chrome.js, tempOf). SOCKET_ROOM is the longest such folder.
+const SOCKET_PATH = "/org.chromium.Chromium.XXXXXX/SingletonSocket";
 const SOCKET_ROOM = 107 - SOCKET_PATH.length;
 const socketFits = (folder) => Buffer.byteLength(folder) <= SOCKET_ROOM;
+
+// A temp folder of the run's own for a Chrome whose `profile` is on a disk
+// that gives every folder the same mode, as Linux mounts an NTFS one, or null
+// where the profile has the mode it was made with, 700. Chrome makes the
+// folder of its socket with that mode and ends as it starts where it does
+// not have it, and the profile, TMPDIR and "." (chrome.js, tempOf) are all on
+// that disk, so the folder is made in /tmp or /var/tmp, whichever keeps the
+// mode. Where neither does, Chrome is started as before, and its own words
+// say why it ended.
+function socketTemp(profile) {
+  if (process.platform === "win32") return null;
+  const open = (dir) => (fs.statSync(dir).mode & 0o777) !== 0o700;
+  if (!open(profile)) return null;
+  for (const place of ["/tmp", "/var/tmp"]) {
+    try {
+      const dir = tempDir("launch-film-socket-", null, null, place);
+      if (!open(dir)) return dir;
+      release(dir);
+    } catch {
+      // Not there, or not this user's to write in.
+    }
+  }
+  return null;
+}
 
 // The environment for a program whose own temp files should go with the
 // temp folder `folder` of this run's. Chrome makes folders of its own in
@@ -1063,17 +1089,17 @@ function tempEnv(folder) {
 // ours(), where given, takes for launch-film's. A folder another user put
 // in a shared temp folder under such a name is left alone, and before()
 // never runs on it: a profile's link there can lead anywhere.
-function sweepTemps(prefix, before, ours) {
+function sweepTemps(prefix, before, ours, place = os.tmpdir()) {
   const named = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\d+)-[A-Za-z0-9]{6}$`);
   let entries = [];
   try {
-    entries = fs.readdirSync(os.tmpdir(), { withFileTypes: true });
+    entries = fs.readdirSync(place, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     const m = named.exec(entry.name);
-    const at = path.join(os.tmpdir(), entry.name);
+    const at = path.join(place, entry.name);
     if (!m || !entry.isDirectory() || temps.has(at) || !mine(at)) continue;
     const pid = Number(m[1]);
     if (pid !== process.pid && running(pid)) continue;
@@ -1553,4 +1579,4 @@ function noticed() {
 }
 
 module.exports = { begin, within, heldBackIn, shown, said, say, aftermath, noticed, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
-  socketFolder, closeProfile, closeFolder, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };
+  socketFolder, closeProfile, closeFolder, fetching, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };

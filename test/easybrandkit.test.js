@@ -916,7 +916,8 @@ fs.writeFileSync(out + "/brand.json", "{}");`);
 
 test("a temp folder of the run's too long for Chrome's socket is not given as one of its own", { skip: process.platform !== "linux" && "the temp folder is left as it is elsewhere" }, () => {
   const { tempEnv } = require("../src/out");
-  const room = 107 - "/com.google.Chrome.XXXXXX/SingletonSocket".length;
+  // Chromium's folder there has the longer name of the two.
+  const room = 107 - "/org.chromium.Chromium.XXXXXX/SingletonSocket".length;
   assert.equal(tempEnv("/".padEnd(room, "x")).TMPDIR, "/".padEnd(room, "x"));
   assert.equal(tempEnv("/".padEnd(room + 1, "x")).TMPDIR, process.env.TMPDIR);
   // A socket's path is counted in bytes: é takes two.

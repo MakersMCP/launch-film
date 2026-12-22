@@ -10,7 +10,7 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const out = require("../src/out");
 
-const { tmp, longFolder, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, noChromeHere } = require("./tmp");
+const { tmp, longFolder, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, preload, noChromeHere } = require("./tmp");
 const noSignals = process.platform === "win32" && "POSIX signals";
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -1838,7 +1838,8 @@ launch({ W: 100, H: 100 }).catch(() => {});
 // network access fetches a component into in its first seconds, one of them
 // with what it fetched, writes that TMPDIR in the file STAND_IN_SAW, and
 // quits when it is asked to close, leaving them, as Chrome does when it is
-// asked before the fetch is done.
+// asked before the fetch is done. As Chrome does, it ends as it starts where
+// the folder it makes for its socket does not have mode 700.
 function standInChrome(dir) {
   const file = path.join(dir, "chrome");
   fs.writeFileSync(file, `#!${process.execPath}
@@ -1847,6 +1848,11 @@ const path = require("path");
 const { spawn } = require("child_process");
 const profile = process.argv.find((a) => a.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
 const sock = fs.mkdtempSync(path.join(process.env.TMPDIR, "com.google.Chrome."));
+const mode = fs.statSync(sock).mode & 0o777;
+if (process.platform !== "win32" && mode !== 0o700) {
+  process.stderr.write("FATAL:process_singleton_posix.cc: Temp directory mode is not 700: " + mode.toString(8) + "\\n");
+  process.exit(133);
+}
 fs.writeFileSync(path.join(sock, "SingletonSocket"), "");
 fs.symlinkSync(path.join(sock, "SingletonSocket"), path.join(profile, "SingletonSocket"));
 if (process.env.STAND_IN === "helper") {
@@ -1960,10 +1966,12 @@ ${WAITS}
 // The socket Chrome makes in a folder of its TMPDIR has to fit under the
 // profile it is given as its TMPDIR. Where TMPDIR leaves no room for that
 // under the profile's usual name, launch-film-chrome-<pid>-XXXXXX, the
-// profile takes a shorter one, lf-<pid>-XXXXXX, while that leaves room for
-// Chromium's socket, whose folder's name is four bytes longer, past that
-// Chrome is given TMPDIR itself, and past the 66 bytes that leave the
-// socket room there ".", the profile it starts in. Each way TMPDIR is left
+// profile takes a shorter one, lf-<pid>-XXXXXX, while that leaves some, past
+// that Chrome is given TMPDIR itself, and past the 62 bytes that leave the
+// socket room there ".", the profile it starts in. The room is Chromium's,
+// whose socket's folder has a name four bytes longer than Google Chrome's:
+// up to 0.4.0 a TMPDIR of 63 to 66 bytes was given to either, and Chromium's
+// socket had no room there. Each way TMPDIR is left
 // as it was found, whether Chrome quits once a page is read or a stop ends
 // it: a folder of that kind that was there before Chrome started stays. The
 // edges of the shorter name move with the digits of the pid of the process
@@ -1993,7 +2001,7 @@ launch({ W: 100, H: 100, network: true }).then((browser) => {
 ${WAITS}
 `;
   for (const how of ["close", "stop"]) {
-    for (const length of ["33", "last", "past", "66", "67", "3748"]) {
+    for (const length of ["28", "33", "last", "past", "62", "63", "3748"]) {
       const saw = path.join(tmp(), "saw");
       const child = spawn(process.execPath, ["-e", script, shortTmp(), length, how], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LAUNCH_FILM_CHROME: file, STAND_IN: "fetching", STAND_IN_SAW: saw } });
       let said = "";
@@ -2006,13 +2014,77 @@ ${WAITS}
       assert.deepEqual(fs.readdirSync(temp), ["com.google.Chrome.chrome_chrome_url_fetcher_.Before"], `${how}, ${bytes} bytes: left in TMPDIR`);
       const given = fs.readFileSync(saw, "utf8");
       const digits = String(pid).length;
-      const profile = bytes <= 39 - digits ? `launch-film-chrome-${pid}-` : bytes <= 51 - digits ? `lf-${pid}-` : null;
+      const profile = bytes <= 35 - digits ? `launch-film-chrome-${pid}-` : bytes <= 51 - digits ? `lf-${pid}-` : null;
       if (profile) {
         assert.equal(path.dirname(given), temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
         assert.ok(path.basename(given).startsWith(profile), `${how}, ${bytes} bytes: Chrome's TMPDIR was ${given}`);
-      } else assert.equal(given, bytes > 66 ? "." : temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
+      } else assert.equal(given, bytes > 62 ? "." : temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
     }
   }
+});
+
+// Some disks give every folder the same mode, whatever it was made with, as
+// Linux mounts an NTFS one. Chrome ends as it starts where the folder of its
+// socket has another mode than 700, so with the temp folder on such a disk no
+// Chrome of a run's started: the profile, TMPDIR and "." are all on it. The
+// folders made there have mode 777 here, in every process of the run.
+test("where the temp folder's disk gives every folder the same mode, Chrome is given a folder of the run's own in /tmp or /var/tmp for its socket, which goes with its profile, also after a run killed outright", { skip: process.platform === "win32" && "modes" }, async () => {
+  const file = standInChrome(tmp());
+  const oneMode = path.join(tmp(), "one-mode.js");
+  fs.writeFileSync(oneMode, `
+const fs = require("fs");
+for (const name of ["mkdtempSync", "mkdirSync"]) {
+  const real = fs[name];
+  fs[name] = (at, ...rest) => {
+    const made = real(at, ...rest);
+    const folder = name === "mkdtempSync" ? made : String(at);
+    if (folder.startsWith(process.env.ONE_MODE + "/")) fs.chmodSync(folder, 0o777);
+    return made;
+  };
+}
+`);
+  const script = `
+const fs = require("fs");
+const out = require(${JSON.stringify(path.join(__dirname, "..", "src", "out.js"))});
+const { launch } = require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))});
+const [how, network] = process.argv.slice(1);
+out.listen();
+launch({ W: 100, H: 100, network: network === "network" }).then((browser) => {
+  process.stdout.write("up");
+  if (how !== "close") return;
+  browser.close();
+  setInterval(() => fs.readdirSync(process.env.TMPDIR).some((name) => /^(launch-film-chrome|lf)-/.test(name)) || process.exit(0), 20);
+}, (err) => {
+  process.stderr.write(err.message);
+  process.exit(1);
+});
+${WAITS}
+`;
+  const temp = shortTmp();
+  let left = null;
+  for (const [how, network] of [["close", "network"], ["close", "none"], ["stop", "network"], ["killed", "none"], ["close", "none"]]) {
+    const saw = path.join(tmp(), "saw");
+    const child = spawn(process.execPath, ["-e", script, how, network], { stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, TMPDIR: temp, ONE_MODE: temp, NODE_OPTIONS: preload(oneMode), LAUNCH_FILM_CHROME: file, STAND_IN: "fetching", STAND_IN_SAW: saw } });
+    let said = "";
+    child.stderr.on("data", (d) => (said += d));
+    const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
+    const up = new Promise((resolve) => child.stdout.once("data", resolve));
+    await Promise.race([up, ended]);
+    if (how === "stop") child.kill("SIGTERM");
+    if (how === "killed") child.kill("SIGKILL");
+    assert.deepEqual(await ended, { close: { code: 0, signal: null }, stop: { code: null, signal: "SIGTERM" }, killed: { code: null, signal: "SIGKILL" } }[how], `${how}, ${network}: ${said}`);
+    const given = fs.readFileSync(saw, "utf8");
+    assert.match(given, new RegExp(`^(?:/tmp|/var/tmp)/launch-film-socket-${child.pid}-\\w{6}$`), `${how}, ${network}`);
+    // A run killed outright leaves its own, which the next one removes.
+    if (how === "killed") {
+      left = given;
+      assert.ok(fs.existsSync(left));
+      continue;
+    }
+    assert.deepEqual([fs.existsSync(given), fs.readdirSync(temp)], [false, []], `${how}, ${network}: left behind`);
+  }
+  assert.ok(left && !fs.existsSync(left), "what the killed run left is gone");
 });
 
 // A Chrome whose temp folder is ".", its profile, links its socket by a

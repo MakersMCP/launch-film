@@ -561,12 +561,12 @@ exit 3
 // one 0.4.0's first form of them led nowhere, so a render, stills and a
 // plan were refused, "trying xdg-open there gave no such file or
 // directory", where 0.3.5 worked. Chrome alone is handed "." where the whole
-// path takes more than 66 bytes, as from many a project's folder, too long
+// path takes more than 62 bytes, as from many a project's folder, too long
 // for the socket it makes there: that is its profile, which it starts in
 // (chrome.js tempOf). 0.3.5's started in the folder the run did and read the
 // relative one, and 0.4.0's next form refused the whole one.
 test("a temp folder named from the folder the run starts in, as TMPDIR=./t, is a whole path for the run's Chrome and for the easybrandkit it starts, one too long for Chrome's socket is Chrome's own profile, and it holds nothing of theirs once the run has ended", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, () => {
-  for (const bytes of [64, 65, 130]) {
+  for (const bytes of [60, 61, 130]) {
     const dir = longFolder(shortTmp(), bytes);
     fs.mkdirSync(path.join(dir, "t"));
     const seen = path.join(dir, "seen");
@@ -591,7 +591,7 @@ process.exit(1);
       assert.equal(r.status, 1, r.stderr);
       assert.match(r.stderr, said, label);
       const [temp, folder, is] = fs.readFileSync(seen, "utf8").split("\n");
-      assert.equal(temp, args[0] === "render" && bytes > 64 ? "." : path.join(dir, "t"), label);
+      assert.equal(temp, args[0] === "render" && bytes > 60 ? "." : path.join(dir, "t"), label);
       assert.ok(path.isAbsolute(folder) && folder.startsWith(dir), folder);
       assert.equal(is, "there", label);
       assert.deepEqual(fs.readdirSync(path.join(dir, "t")), [], label);
