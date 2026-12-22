@@ -392,6 +392,36 @@ test("a commit whose undo fails too keeps the earlier files in a folder of its o
   assert.equal(fs.readFileSync(path.join(dir, "brand", "brand.json"), "utf8"), "old kit");
 });
 
+// Up to 0.4.1 the message gave the new files by the paths they had gone to,
+// which another project's files can have by then.
+test("a commit whose folder is moved away in the middle says where its new files and the earlier ones are now", { skip: process.platform === "win32" && "a folder with open files keeps its name on Windows" }, async () => {
+  const base = tmp();
+  const dir = path.join(base, "film");
+  write(dir, EARLIER);
+  const real = fs.renameSync;
+  let n = 0;
+  // The first two moves put the earlier film.mp4 aside and the new one in.
+  fs.renameSync = (from, to) => {
+    if (++n !== 3) return real(from, to);
+    real(dir, path.join(base, "moved"));
+    write(dir, { "film.mp4": "another project's" });
+    throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" });
+  };
+  let err;
+  try {
+    err = await out.within(dir, async (run) => make(run)).catch((e) => e);
+  } finally {
+    fs.renameSync = real;
+  }
+  const moved = path.join(base, "moved");
+  const [part] = fs.readdirSync(moved).filter((name) => name.startsWith(".launch-film-part-"));
+  assert.equal(err.message, `could not put the new files in ${dir}: another folder came in its place while the run worked. ` +
+    `Some of the earlier files could not be put back; they are in ${path.join(moved, part, ".old")}. These new files could not be taken out again: ${path.join(moved, "film.mp4")}.`);
+  assert.equal(fs.readFileSync(path.join(moved, "film.mp4"), "utf8"), "new film");
+  assert.equal(fs.readFileSync(path.join(moved, part, ".old", "film.mp4"), "utf8"), "old film");
+  whole(dir, { "film.mp4": "another project's" }, "the folder that came");
+});
+
 test("a commit whose undo fails and whose folder cannot be kept by name says where the earlier files really are", async () => {
   const dir = tmp();
   write(dir, EARLIER);
@@ -2822,6 +2852,26 @@ test("a file that came to a folder that goes in whole while the run worked is no
       for (const [name, text] of Object.entries(comes)) if (!name.startsWith("brand/")) assert.equal(snap(dir)[name], text, said);
     }
     assert.deepEqual(fs.readdirSync(base), ["film"], said);
+    out.aftermath();
+  }
+});
+
+// Of two plans into one folder at once the later one's files stand, as those of
+// a plan that starts once the other has ended: its brand/ is no person's.
+test("a plan that ends while another works leaves its brand/ to that one, which puts its own in the place of it", async () => {
+  for (const there of [null, EARLIER]) {
+    const dir = path.join(tmp(), "film");
+    if (there) write(dir, there);
+    await out.within(dir, async (run) => {
+      make(run);
+      await out.within(dir, async (other) => {
+        make(other);
+        fs.writeFileSync(path.join(other.part, "brand", "theirs.png"), "the other plan's");
+      });
+      assert.equal(snap(dir)["brand/theirs.png"], "the other plan's");
+    });
+    const now = snap(dir);
+    assert.deepEqual([now["film.mp4"], now["brand/brand.json"], now["brand/theirs.png"]], ["new film", "new kit", undefined]);
     out.aftermath();
   }
 });

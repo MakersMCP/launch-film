@@ -982,7 +982,7 @@ function output(run, name, whole) {
   if (!name || name !== path.basename(name) || name.startsWith(".launch-film-")) throw new Error(`"${name}" cannot be an output's name`);
   still(run.part);
   run.outputs.set(name, whole || run.outputs.get(name) || false);
-  if (whole && !run.had.has(name)) run.had.set(name, new Set(namesIn(path.join(run.dir, name))));
+  if (whole && !run.had.has(name)) run.had.set(name, { was: numbers(path.join(run.dir, name)), names: new Set(namesIn(path.join(run.dir, name))) });
   return path.join(run.part, name);
 }
 
@@ -1010,10 +1010,15 @@ function namesIn(folder) {
 
 // A file that came to a folder that goes whole while `run` worked, as a logo
 // someone put in brand/ while a plan read the site, as an error, or null: it
-// would go with the earlier folder, though it is no earlier run's.
+// would go with the earlier folder, though it is no earlier run's. A plan that
+// ended meanwhile put its own brand/ there whole, another folder, with its kit's
+// brand.json: that one is the earlier run's now.
 function cameThere(run) {
-  for (const [name, had] of run.had) {
-    const one = namesIn(path.join(run.dir, name)).find((each) => !had.has(each));
+  for (const [name, { was, names }] of run.had) {
+    const folder = path.join(run.dir, name);
+    const now = numbers(folder);
+    if (now && !(was && was.dev === now.dev && was.ino === now.ino) && lstat(path.join(folder, "brand.json"))) continue;
+    const one = namesIn(folder).find((each) => !names.has(each));
     if (one !== undefined) return Object.assign(new Error(`${shownPath(path.join(run.dir, name, one))} came there while the run worked, and would go with the earlier ${name}: move it out of there, and run again`), { at: null });
   }
   return null;
@@ -1500,7 +1505,7 @@ async function commit(run) {
           rename(to, from);
         } catch {
           if (asides.some((a) => inside(to, a))) stuck.push(to);
-          else left.push(shownPath(to));
+          else left.push(whereNow(to));
         }
       }
       throw failed(run, err, stuck, left);
@@ -1509,6 +1514,15 @@ async function commit(run) {
     free();
   }
   finish(run, names);
+}
+
+// Where the run's file `at` is now, for a message: in the folder it was put in,
+// which can have another name by then, and another folder the one it had.
+function whereNow(at) {
+  const [folder] = [...holding.keys()].filter((one) => one !== at && inside(at, one)).sort((a, b) => b.length - a.length);
+  const now = folder && nowAt(folder);
+  if (now === null) return `${shown(path.relative(folder, at))} in the folder that was ${shownPath(folder)}, wherever that is now`;
+  return shownPath(now ? path.join(now, path.relative(folder, at)) : at);
 }
 
 // The folder a lock or a move refused with EACCES needed to write in: the
