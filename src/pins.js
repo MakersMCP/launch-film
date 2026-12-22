@@ -15,6 +15,6 @@
 //   refusal of a short track gives (film.js), the skill and the README name
 //   its parameters for npx -y musicfit@<release> --params-once <file>.
 const EASYBRANDKIT = { release: "0.5.0", commit: "f37784ce48c5b52ff753af54585e012b53a10b91", takesParams: "0.5.0" };
-const MUSICFIT = { release: "0.3.0" };
+const MUSICFIT = { release: "0.3.1" };
 
 module.exports = { EASYBRANDKIT, MUSICFIT };

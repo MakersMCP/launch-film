@@ -114,6 +114,18 @@ test("for a Windows computer that others sign in to, the README and SKILL.md say
   }
 });
 
+// The README and SKILL.md have musicfit run through npx and installed at one
+// release, each time by its number: the installs alone were held to the pin,
+// so a run left at the release before, which looked for ffmpeg in "." and in
+// folders PATH gives by a relative path, passed.
+test("the README and SKILL.md name musicfit at the release src/pins.js holds wherever they name one", () => {
+  for (const name of ["README.md", "skills/launch-film/SKILL.md"]) {
+    const named = read(name).match(/\bmusicfit@[^\s`]+/g) || [];
+    assert.ok(named.length > 1, `${name} names ${named.length}`);
+    assert.deepEqual([...new Set(named)], [`musicfit@${MUSICFIT}`], name);
+  }
+});
+
 test("the plugin manifests and the lockfile carry the same version", () => {
   // Claude Code's own manifest, whose version wins over the marketplace
   // entry's, and the Gemini CLI's extension manifest among them.
