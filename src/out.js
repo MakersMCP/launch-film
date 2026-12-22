@@ -47,7 +47,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
-const { oneLine, saidPath, leadsOut } = require("./confine");
+const { oneLine, saidPath, placeIn } = require("./confine");
 const { writeAll } = require("./params");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
@@ -246,8 +246,8 @@ function save(file, data) {
 // at any depth: visit(source, rel, folder) for each, in the order of their
 // names, a folder before what is in it. Left out are a link that leads nowhere or back to a folder the copy
 // is inside of, sockets and the like, and what launch-film's own runs keep
-// there.
-function eachPlain(from, visit, rel = "", trail = [fs.realpathSync.native(from)]) {
+// there. `trail` holds the real places of the folders the copy is inside of.
+function eachPlain(from, visit, trail, rel = "") {
   for (const name of fs.readdirSync(from).sort()) {
     if (name.startsWith(".launch-film-")) continue;
     const source = path.join(from, name);
@@ -269,7 +269,7 @@ function eachPlain(from, visit, rel = "", trail = [fs.realpathSync.native(from)]
       }
       if (trail.includes(real)) continue;
       visit(source, at, true);
-      eachPlain(source, visit, at, [...trail, real]);
+      eachPlain(source, visit, [...trail, real], at);
     }
   }
 }
@@ -280,25 +280,29 @@ function eachPlain(from, visit, rel = "", trail = [fs.realpathSync.native(from)]
 // What eachPlain leaves out is left out. The folders take the mode and the
 // default ACL of where they are made, as the part folder does. A folder
 // cannot be copied into itself. A link in it to a file or a folder outside
-// it (confine.js, leadsOut) is refused before anything is copied, as the copy
+// it (confine.js, placeIn) is refused before anything is copied, as the copy
 // would make what it leads to the folder's own: the error's `held` is the
 // link's path from the folder, and its `folder` says whether a folder is
 // there. Links that stay in the folder are followed, and so is `from` where
-// it is one itself.
-function copyPlain(from, to) {
-  const real = fs.realpathSync.native(from);
+// it is one itself. `real` is its real place, which who judged the folder
+// gives: the copy is held to it, whatever another program puts at the
+// folder's name since.
+function copyPlain(from, to, real = fs.realpathSync.native(from)) {
   if (inside(path.join(fs.realpathSync.native(path.dirname(to)), path.basename(to)), real)) throw new Error(`${to} is inside ${from}`);
   const look = (source, rel, folder) => {
-    if (leadsOut(real, source)) throw Object.assign(new Error(`${path.join(from, rel)} leads out of ${from} through a link`), { held: rel, folder });
+    const place = placeIn(real, source);
+    if (!place) throw Object.assign(new Error(`${path.join(from, rel)} leads out of ${from} through a link`), { held: rel, folder });
+    return place;
   };
-  eachPlain(from, look);
+  eachPlain(from, look, [real]);
   fs.mkdirSync(to, { recursive: true });
   eachPlain(from, (source, rel, folder) => {
-    // Looked at again as it is copied, in case a link changed since.
-    look(source, rel, folder);
+    // Looked at again as it is copied, in case a link changed since, and
+    // copied from the place it was found at.
+    const place = look(source, rel, folder);
     if (folder) fs.mkdirSync(path.join(to, rel), { recursive: true });
-    else fs.copyFileSync(source, path.join(to, rel));
-  });
+    else fs.copyFileSync(place, path.join(to, rel));
+  }, [real]);
 }
 
 // A name on one line: a line break or another control character in it, a

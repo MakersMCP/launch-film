@@ -24,6 +24,11 @@ const inside = (folder, at) => {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
+// The files film.json and brand.json were found to name in their folders, by
+// their whole paths, each with the real place of the folder it is held to and
+// the name of the file that names it (outside, placeOf).
+const held = new Map();
+
 // Why `name`, which `of` names from its folder `folder`, may not be read:
 // "is outside <of>'s folder", "leads out of <of>'s folder through a link",
 // or null when it may be read, as always without LAUNCH_FILM_CONFINE. A
@@ -32,35 +37,66 @@ function outside(folder, name, of) {
   if (!confined()) return null;
   const at = path.resolve(folder, String(name));
   if (!inside(folder, at)) return `is outside ${of}'s folder`;
-  return leadsOut(folder, at) ? `leads out of ${of}'s folder through a link` : null;
+  const base = realOf(folder);
+  try {
+    if (!placeIn(base, at)) return `leads out of ${of}'s folder through a link`;
+  } catch {
+    return null;
+  }
+  held.set(at, { base, of });
+  return null;
 }
 
-// Whether what is at `at`, a path in `folder`, is outside it, every link on
-// the way followed, whatever LAUNCH_FILM_CONFINE says. Where a path leads is
-// the system's to say (fs.realpathSync.native), here and all over
-// launch-film: a file is opened by its own name, and the system follows the
-// links in it name by name, a .. after a link climbing from where that one
-// leads. Node's own realpathSync, in JavaScript, joins a link's text to the
-// folder the link is in and takes each .. out of it there, so notes.md, a
+// The place to open `file` at. With LAUNCH_FILM_CONFINE set, one that a
+// film.json or a brand.json names is looked at again as it is opened, which
+// can be minutes after its film was read, and opened at the place it is
+// found at, so that a link another program put in its way since is not
+// followed out of the folder: it is refused. Any other file is opened by its
+// name, and so is one that is gone, which its opening tells of.
+function placeOf(file) {
+  const to = confined() && held.get(file);
+  if (!to) return file;
+  let place;
+  try {
+    place = placeIn(to.base, file);
+  } catch {
+    return file;
+  }
+  if (!place) throw new Error(`${saidPath(file)} leads out of ${to.of}'s folder through a link`);
+  return place;
+}
+
+// The real place of what is at `at`, every link on the way followed, where
+// that is in `base`, a folder's real place, and "" where it is not. Where a
+// path leads is the system's to say (fs.realpathSync.native), here and all
+// over launch-film: a file is opened by its own name, and the system follows
+// the links in it name by name, a .. after a link climbing from where that
+// one leads. Node's own realpathSync, in JavaScript, joins a link's text to
+// the folder the link is in and takes each .. out of it there, so notes.md, a
 // link to L/../plan.md where L leads to a folder elsewhere, was read as the
 // plan.md beside it, and what was opened was the one beside that folder.
 // What is there though the system does not say where, as a file past folders
 // whose whole path is longer than it takes, which it opens all the same, is
-// taken for one outside.
-function leadsOut(folder, at) {
-  let real;
+// taken for one outside. Where nothing is there, the system's error is
+// thrown.
+function placeIn(base, at) {
+  let real = "";
   try {
     real = fs.realpathSync.native(at);
-  } catch {
-    return fs.existsSync(at);
+  } catch (err) {
+    if (!fs.existsSync(at)) throw err;
   }
-  let base = folder;
+  return real && inside(base, real) ? real : "";
+}
+
+// A folder's real place, or the folder as it is named where the system says
+// none.
+function realOf(folder) {
   try {
-    base = fs.realpathSync.native(folder);
+    return fs.realpathSync.native(folder);
   } catch {
-    // The folder as it is named.
+    return folder;
   }
-  return !inside(base, real);
 }
 
 // The characters that act on a terminal, start a line of their own, turn
@@ -138,4 +174,4 @@ function needed(c, before) {
   return /[\u180b-\u180f]/.test(c) && /(?=\p{L})\p{Script=Mongolian}/u.test(last);
 }
 
-module.exports = { confined, outside, leadsOut, said, saidPath, fromStart, oneLine, md, HIDDEN };
+module.exports = { confined, outside, placeOf, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };

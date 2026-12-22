@@ -954,6 +954,17 @@ test("a copy refuses a link that leads out of the folder before anything is copi
     assert.ok(!fs.existsSync(into), "nothing is copied");
     fs.rmSync(path.join(from, rel));
   }
+  // One through a link back to the folder itself, which the copy passes over,
+  // and up again: the system goes to the file beside the folder, where the
+  // link's text alone names one in it.
+  write(base, { "z.txt": "beside it", "kit/a/b/c/z.txt": "its own" });
+  fs.symlinkSync(path.join("..", "..", ".."), path.join(from, "a", "b", "c", "y"));
+  fs.symlinkSync("y/../z.txt", path.join(from, "a", "b", "c", "x.txt"));
+  const x = path.join("a", "b", "c", "x.txt");
+  assert.equal(fs.readFileSync(path.join(from, x), "utf8"), "beside it");
+  assert.throws(() => out.copyPlain(from, path.join(base, "copy-x")), (err) => err.held === x && !err.folder && err.message === `${path.join(from, x)} leads out of ${from} through a link`);
+  assert.ok(!fs.existsSync(path.join(base, "copy-x")), "nothing is copied");
+  fs.rmSync(path.join(from, "a"), { recursive: true });
   // One the system follows and cannot say the place of, as it is past
   // folders whose whole path is longer than it takes.
   if (process.platform !== "linux") return;
@@ -972,7 +983,7 @@ test("a copy refuses a link that leads out of the folder before anything is copi
   }
 });
 
-// Where a link leads is the system's to say (src/confine.js, leadsOut), and
+// Where a link leads is the system's to say (src/confine.js, placeIn), and
 // Node's own realpathSync answers otherwise: it reads a .. in a link's text
 // as text. No source asks that one.
 test("no source asks Node's own realpathSync where a link leads", () => {
@@ -1012,6 +1023,34 @@ test("a copy looks at a file again as it copies it, so a link put in its place m
     fs.rmSync(path.join(from, name));
     fs.renameSync(path.join(base, "was"), path.join(from, name));
   }
+});
+
+// Who judged the folder gives the place it was judged at, which the copy is
+// held to: what another program puts at the folder's name since is not in it.
+test("a copy is held to the place its folder was judged at, so a link put at the folder's name since is refused and nothing is copied", { skip: process.platform === "win32" && "links need rights on Windows" }, (t) => {
+  const base = tmp();
+  const from = path.join(base, "brand");
+  const to = path.join(base, "copy");
+  write(base, { "brand/brand.json": "{}", "elsewhere/plan.md": "theirs" });
+  fs.symlinkSync("brand.json", path.join(from, "same.json"));
+  const place = fs.realpathSync.native(from);
+  fs.renameSync(from, `${from}.was`);
+  fs.symlinkSync("elsewhere", from);
+  assert.throws(() => out.copyPlain(from, to, place), (err) => err.held === "plan.md" && err.message === `${path.join(from, "plan.md")} leads out of ${from} through a link`);
+  assert.ok(!fs.existsSync(to), "nothing is copied");
+  // Where the name is still the folder's, it is copied as before, each file
+  // from the place it was judged at.
+  fs.rmSync(from);
+  fs.renameSync(`${from}.was`, from);
+  const real = fs.copyFileSync;
+  const sources = [];
+  t.mock.method(fs, "copyFileSync", (source, ...rest) => {
+    sources.push(source);
+    real(source, ...rest);
+  });
+  out.copyPlain(from, to, place);
+  assert.deepEqual(snap(to), { "brand.json": "{}", "same.json": "{}" });
+  assert.deepEqual(sources, [path.join(place, "brand.json"), path.join(place, "brand.json")]);
 });
 
 test("a part folder takes the mode of a folder made there, which a default ACL needs", { skip: process.platform === "win32" && "no modes to tell apart" }, () => {

@@ -20,7 +20,7 @@ const path = require("path");
 const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, remove, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
-const { oneLine, fromStart, leadsOut } = require("../src/confine");
+const { oneLine, fromStart, placeIn, realOf } = require("../src/confine");
 const { readUrl } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
@@ -844,10 +844,14 @@ function folderFor(url, flags) {
 // link, the folder it leads to is copied whole, a kit or not, so it may lead
 // to one in `dir` alone, whoever runs the plan: a project can come from
 // someone else, and a plan would make any folder of the machine a part of it.
+// Returns its real place as it was judged, which the copy is held to
+// (src/out.js, copyPlain), or null where no folder is there.
 function ownBrand(dir) {
   const own = path.join(dir, "brand");
-  if (isDir(own) && leadsOut(dir, own)) throw new Error(`${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand`);
-  return own;
+  if (!isDir(own)) return null;
+  const place = placeIn(realOf(dir), own);
+  if (!place) throw new Error(`${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand`);
+  return place;
 }
 
 // What a plan is given, read before anything else, the programs it runs
@@ -867,8 +871,8 @@ function ownBrand(dir) {
 // one, refuses it too, before it is read (src/doc.js), the kit's before it
 // is copied.
 function planArgs(flags, url, outputs) {
-  const own = flags.brand ? null : ownBrand(folderFor(url, flags));
-  if (own && !require("../src/store").appStoreId(url)) {
+  const own = path.join(folderFor(url, flags), "brand");
+  if (!flags.brand && ownBrand(folderFor(url, flags)) && !require("../src/store").appStoreId(url)) {
     let names = [];
     try {
       if (!fs.lstatSync(own).isSymbolicLink()) names = fs.readdirSync(own);
@@ -928,9 +932,9 @@ async function makePlan(url, flags, run, inputs) {
   // leads to a part of the project's brand/.
   const confine = require("../src/confine");
   const local = run.folder("brand");
-  const copy = (from, whose) => {
+  const copy = (from, whose, place) => {
     try {
-      copyPlain(from, local);
+      copyPlain(from, local, place);
     } catch (err) {
       if (err.held) throw new Error(`${path.join(from, err.held)} leads out of ${whose} through a link: put the ${err.folder ? "folder" : "file"} itself there`);
       throw new Error(`copying the brand kit ${from} to ${local}: ${reason(err)}`);
@@ -953,8 +957,8 @@ async function makePlan(url, flags, run, inputs) {
     // easybrandkit makes its kit again where an earlier one is, keeping the
     // files that are not a kit's: it works on a copy of the folder's own,
     // looked at again as it is copied, in case it changed since (planArgs).
-    const own = ownBrand(run.dir);
-    if (isDir(own)) copy(own, "the folder's own brand/");
+    const place = ownBrand(run.dir);
+    if (place) copy(path.join(run.dir, "brand"), "the folder's own brand/", place);
     if (isStoreUrl(url)) {
       // easybrandkit reads a store listing and the maker's site it names.
       // When it cannot, an App Store listing is read here from Apple's

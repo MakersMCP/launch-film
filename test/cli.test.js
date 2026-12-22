@@ -729,24 +729,36 @@ test("a link that goes through another link and up again is judged by where the 
 });
 
 // brand/ is looked at as the plan begins and again right before it is copied,
-// as another program can put a link in its place meanwhile: this
-// easybrandkit does as it is asked its version, between the two.
-test("a brand/ that becomes a link out of the folder once a plan has begun is refused before it is copied", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
-  const film = filmFolder();
-  const own = path.join(film, "brand");
-  const outside = tmp();
-  fs.writeFileSync(path.join(outside, "notes.txt"), "the user's own");
-  const kit = path.join(tmp(), "easybrandkit.js");
-  fs.writeFileSync(kit, `if (process.argv.includes("--version")) { const fs = require("fs"); fs.renameSync(${JSON.stringify(own)}, ${JSON.stringify(`${own}.was`)}); fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(own)}); }\n` +
-    `${EASYBRANDKIT_START}process.stderr.write("easybrandkit ran\\n"); process.exit(1);`);
-  const before = snap(film);
-  const r = cli("plan", "https://acme-notes.example", "--out", film, "--easybrandkit", kit, "--words", path.join(fixture, "words.json"));
-  assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand\nlaunch-film: ${film} is as it was.\n`]);
-  // What the other program did is all that changed.
-  fs.unlinkSync(own);
-  fs.renameSync(`${own}.was`, own);
-  assert.deepEqual(snap(film), before);
-  assert.deepEqual(fs.readdirSync(outside), ["notes.txt"]);
+// and the copy is held to the place it was found at, as another program can
+// put a link in its place meanwhile: this easybrandkit does as it is asked its
+// version, between the two looks, and the file Node loads first right after
+// the second.
+test("a brand/ that becomes a link out of the folder once a plan has begun is refused before anything is copied", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
+  for (const [when, said] of [["between the looks", (own) => `${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand`],
+    ["after them", (own) => `${path.join(own, "notes.txt")} leads out of the folder's own brand/ through a link: put the file itself there`]]) {
+    const film = filmFolder();
+    const own = path.join(film, "brand");
+    const outside = tmp();
+    fs.writeFileSync(path.join(outside, "notes.txt"), "the user's own");
+    const swap = `fs.renameSync(${JSON.stringify(own)}, ${JSON.stringify(`${own}.was`)}); fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(own)});`;
+    const kit = path.join(tmp(), "easybrandkit.js");
+    fs.writeFileSync(kit, `${when === "between the looks" ? `if (process.argv.includes("--version")) { const fs = require("fs"); ${swap} }\n` : ""}${EASYBRANDKIT_START}process.stderr.write("easybrandkit ran\\n"); process.exit(1);`);
+    const first = path.join(tmp(), "first.js");
+    fs.writeFileSync(first, `const fs = require("fs"); const real = fs.realpathSync.native; let looks = 0;
+fs.realpathSync.native = (file, ...rest) => {
+  const at = real(file, ...rest);
+  if (String(file) === ${JSON.stringify(own)} && ++looks === 2) { ${swap} }
+  return at;
+};`);
+    const before = snap(film);
+    const r = cliWith(when === "after them" ? { NODE_OPTIONS: preload(first) } : {}, "plan", "https://acme-notes.example", "--out", film, "--easybrandkit", kit, "--words", path.join(fixture, "words.json"));
+    assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${said(own)}\nlaunch-film: ${film} is as it was.\n`], when);
+    // What the other program did is all that changed.
+    fs.unlinkSync(own);
+    fs.renameSync(`${own}.was`, own);
+    assert.deepEqual(snap(film), before, when);
+    assert.deepEqual(fs.readdirSync(outside), ["notes.txt"], when);
+  }
 });
 
 // Where no --out names a folder, a plan, the film in one go and the stills of

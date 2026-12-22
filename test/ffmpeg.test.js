@@ -222,6 +222,44 @@ test("ffmpeg and ffprobe are started by their whole paths, so a program of eithe
   assert.ok(!fs.existsSync(ran), `ran: ${fs.existsSync(ran) && fs.readFileSync(ran, "utf8")}`);
 });
 
+// With LAUNCH_FILM_CONFINE set, what a film.json names is handed to ffprobe
+// and ffmpeg at the place it was found at, and what they say of it names it
+// as the film.json does. image2, which picks its decoder by a name's ending,
+// is given the name where the place ends otherwise. This ffprobe and this
+// ffmpeg say what they are given and fail.
+test("with LAUNCH_FILM_CONFINE set, a file a film.json names is opened at its real place and told of by its name", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+  const base = tmp();
+  const film = path.join(base, "film");
+  const deep = path.join(film, "kept", ...Array.from({ length: 5 }, (_, i) => `${i}${"d".repeat(219)}`));
+  fs.mkdirSync(deep, { recursive: true });
+  const kept = { "shot.png": "\x89PNG\r\n\x1a\n", "look.tga": "a tga", "other": "a tga", "deep.tga": "a tga" };
+  for (const [name, text] of Object.entries(kept)) fs.writeFileSync(path.join(name === "deep.tga" ? deep : path.join(film, "kept"), name), text, "latin1");
+  const links = { "shot.png": path.join("kept", "shot.png"), "same.tga": path.join("kept", "look.tga"), "other.tga": path.join("kept", "other"), "deep.tga": path.relative(film, path.join(deep, "deep.tga")) };
+  for (const [name, to] of Object.entries(links)) fs.symlinkSync(to, path.join(film, name));
+  const log = path.join(base, "calls.log");
+  const program = path.join(base, "ffprobe");
+  fs.writeFileSync(program, `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -i ] && at=$2; shift; done\nprintf '%s\\n%s\\n' "$PWD" "$at" >> '${log}'\nprintf '%s: made to fail\\n' "$at" >&2\nexit 1\n`, { mode: 0o755 });
+  const steps = `const confine = require(${JSON.stringify(path.join(__dirname, "..", "src", "confine.js"))}), f = require(${JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"))}), path = require("path");
+const film = ${JSON.stringify(film)};
+const said = ${JSON.stringify(Object.keys(links))}.map((name) => {
+  if (confine.outside(film, name, "film.json") !== null) throw new Error(name);
+  return f.probe(path.join(film, name), { picture: true }).failed;
+});
+process.stdout.write(JSON.stringify(said));`;
+  const start = fs.realpathSync.native(tmp());
+  const real = fs.realpathSync.native(film);
+  const given = (setting) => {
+    fs.rmSync(log, { force: true });
+    const r = require("child_process").spawnSync(process.execPath, ["-e", steps], { cwd: start, encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_CONFINE: setting, LAUNCH_FILM_FFPROBE: program } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), Object.keys(links).map((name) => `ffprobe failed: ${path.join(film, name)}: made to fail`));
+    const lines = fs.readFileSync(log, "utf8").trim().split("\n");
+    return Object.keys(links).map((_, i) => [lines[2 * i], lines[2 * i + 1]]);
+  };
+  assert.deepEqual(given("1"), [[start, path.join(real, links["shot.png"])], [start, path.join(real, links["same.tga"])], [start, path.join(film, "other.tga")], [path.join(real, path.dirname(links["deep.tga"])), "./deep.tga"]]);
+  assert.deepEqual(given(""), Object.keys(links).map((name) => [start, path.join(film, name)]));
+});
+
 // The lead's conditions for ./<name> (N1): the name always after its ./,
 // never bare; the folder only as the cwd ffmpeg starts in, a whole path,
 // never on its command line; the same guards as for a whole path, no %

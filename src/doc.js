@@ -12,6 +12,7 @@
 // order mark included, so JSON.parse reads it as it read the whole file.
 
 const fs = require("fs");
+const { placeOf } = require("./confine");
 
 // What a file is that is no regular file, in the words a track's refusal
 // has for it (film.js checkMusic, media.js). null for a regular file.
@@ -53,10 +54,12 @@ function lookAt(file, most, name = file) {
 // read no further than the size the system gave then: a file that grows
 // meanwhile is read as it was, and one of size 0, as a file of /proc that
 // reads on past that, as empty. Throws the refusal (lookAt), or the
-// system's error, as for a file that is not there.
+// system's error, as for a file that is not there. One that a film.json
+// names is opened at the place it is found at (confine.js, placeOf).
 function readDoc(file, most, name = file) {
-  lookAt(file, most, name);
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  const at = placeOf(file);
+  lookAt(at, most, name);
+  const fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
   try {
     const stat = fs.fstatSync(fd);
     const refused = refusal(stat, most, name);

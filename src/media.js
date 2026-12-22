@@ -509,8 +509,9 @@ function looked(file, look) {
     if (kind) throw refused(file, `is ${kind}, not a file`, { kind });
     if (!stat.size) throw refused(file, "is empty", { empty: true });
   };
-  no(fs.statSync(file));
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
+  const at = confine.placeOf(file);
+  no(fs.statSync(at));
+  const fd = fs.openSync(at, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
   try {
     const stat = fs.fstatSync(fd);
     no(stat);

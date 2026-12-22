@@ -250,14 +250,16 @@ function musicfitRun({ from, name = "", of = "the track it was made from", folde
 // and its path when it is found beside the fit or beside film.json (`dir`).
 // With LAUNCH_FILM_CONFINE set, a path outside film.json's folder is not
 // looked at: the command would tell whether any file of the machine is
-// there. A cues.json that is no file, as a pipe or a device, or that is
-// larger than musicfit writes one (cues.js, CUES_MOST), is passed over
-// unread, as one that is not there is (doc.js).
+// there. A cues.json that a link leads out of it is passed over unread then,
+// and so is one that is no file, as a pipe or a device, or that is larger
+// than musicfit writes one (cues.js, CUES_MOST), as one that is not there is
+// (doc.js).
 function earlierFit(track, folder, dir) {
   const beside = path.dirname(track);
+  const list = path.join(beside, "cues.json");
   let cues = null;
   try {
-    const read = JSON.parse(readDoc(path.join(beside, "cues.json"), CUES_MOST));
+    const read = confine.outside(dir, list, "film.json") ? null : JSON.parse(readDoc(list, CUES_MOST));
     if (read && typeof read === "object" && read.musicfit !== undefined) cues = read;
   } catch {
     // No cues.json of musicfit's there.
@@ -422,7 +424,8 @@ const UNDRAWN = new Set([null, "tiff_pipe", "svg_pipe"]);
 // it fits, its size going with its pixels; `named` says which picture of the
 // film's it is, should none fit.
 async function pagePicture(file, { maxW, maxH = Infinity, part = null, out, what, named = file }) {
-  if (fs.statSync(file).size <= PAGE_FILE_MAX && !UNDRAWN.has(tellPicture(file))) return fs.readFileSync(file);
+  const at = confine.placeOf(file);
+  if (fs.statSync(at).size <= PAGE_FILE_MAX && !UNDRAWN.has(tellPicture(file))) return fs.readFileSync(at);
   const info = pictureSize(file);
   const shown = part ? part(info.width, info.height) : { x: 0, y: 0, w: info.width, h: info.height };
   const crop = part ? `crop=${shown.w}:${shown.h}:${shown.x}:${shown.y},` : "";

@@ -9,11 +9,12 @@ const { once } = require("events");
 const { spawnSync } = require("child_process");
 const { readBrand, pickLook } = require("../src/brand");
 const { planFilm, copyFrom, markEnd, findNumber, withoutName, fit } = require("../src/plan");
-const { loadFilm, checkMusic, musicfitRun, trackNote } = require("../src/film");
+const { loadFilm, checkMusic, musicfitRun, trackNote, pagePicture } = require("../src/film");
 const { MUSICFIT } = require("../src/pins");
 const { MOODS, Bus, SR, writeWav } = require("../src/audio");
-const { available } = require("../src/ffmpeg");
-const { SOUNDS } = require("../src/media");
+const { available, readSound } = require("../src/ffmpeg");
+const { SOUNDS, tell } = require("../src/media");
+const { readDoc } = require("../src/doc");
 const { tmp, farLink } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
@@ -178,7 +179,6 @@ test("a film.json that grows past 1 MB between the look and the read is read no 
 // included, and reads a file no further than the size the system gives for
 // it, which for a file of /proc that reads on is 0.
 test("a document is read as the text it holds, so a film.json with a byte order mark is refused as no JSON, as before", () => {
-  const { readDoc } = require("../src/doc");
   const file = path.join(tmp(), "film.json");
   fs.writeFileSync(file, `\ufeff${filmOf(0)}`);
   const [problem, ...more] = loadFilm(file).problems;
@@ -433,22 +433,40 @@ test("with LAUNCH_FILM_CONFINE set, a film.json or brand.json that names a file 
   }
 });
 
-// A link to a file the system opens and cannot say the place of, as its
-// whole path is longer than it takes, passed for one that is not there.
-test("with LAUNCH_FILM_CONFINE set, a link to a file whose real place the system does not say is refused", { skip: process.platform !== "linux" && "the longest path is another there" }, () => {
-  const { dir } = filmWithMusic();
-  const elsewhere = path.join(tmp(), "private.png");
-  fs.copyFileSync(path.join(fixture, "screenshot-1.png"), elsewhere);
-  const apart = farLink(dir, "way.png", elsewhere);
+// A link is judged by where the system goes, which its text alone does not
+// say: x.mp3 leads to the z.mp3 two folders up, not to the one beside it. And
+// a link to a file the system opens and cannot say the place of, as its whole
+// path is longer than it takes, passed for one that is not there.
+test("with LAUNCH_FILM_CONFINE set, a picture and a track are judged by where the system follows a link to, and one whose real place it does not say is refused", { skip: process.platform !== "linux" && "the longest path is another there" }, async () => {
+  const { dir } = filmWithMusic(path.join("in", "film"));
+  const elsewhere = tmp();
+  fs.copyFileSync(path.join(fixture, "screenshot-1.png"), path.join(elsewhere, "private.png"));
+  fs.writeFileSync(path.join(elsewhere, "private.mp3"), "a track");
+  const apart = farLink(dir, "way", elsewhere);
   const saved = process.env.LAUNCH_FILM_CONFINE;
   try {
     const file = path.join(dir, "film.json");
-    fs.writeFileSync(file, JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: [{ kind: "screen", seconds: 2.5, image: "way.png" }, { kind: "screen", seconds: 2.5, image: "gone.png" }] }));
+    fs.symlinkSync(path.join("way", "private.png"), path.join(dir, "way.png"));
+    fs.symlinkSync(path.join("way", "private.mp3"), path.join(dir, "way.mp3"));
     fs.symlinkSync(path.join(dir, "nowhere.png"), path.join(dir, "gone.png"));
+    fs.writeFileSync(path.join(dir, "..", "..", "z.mp3"), "beside the folder's own folder");
+    fs.writeFileSync(path.join(dir, "z.mp3"), "the film's own");
+    fs.symlinkSync("..", path.join(dir, "y"));
+    fs.symlinkSync("y/../z.mp3", path.join(dir, "x.mp3"));
+    const film = (music) => fs.writeFileSync(file, JSON.stringify({ brand: "brand/brand.json", look: "launch", music, clips: [{ kind: "screen", seconds: 2.5, image: "way.png" }, { kind: "screen", seconds: 2.5, image: "gone.png" }] }));
+    film(false);
     process.env.LAUNCH_FILM_CONFINE = "";
     assert.deepEqual(loadFilm(file).problems, ['clips[1].image "gone.png" is not a file']);
     process.env.LAUNCH_FILM_CONFINE = "1";
-    assert.deepEqual(loadFilm(file).problems, ['clips[0].image "way.png" leads out of film.json\'s folder through a link, and LAUNCH_FILM_CONFINE allows only files in it', 'clips[1].image "gone.png" is not a file']);
+    const rule = "leads out of film.json's folder through a link, and LAUNCH_FILM_CONFINE allows only files in it";
+    for (const track of ["way.mp3", "x.mp3"]) {
+      assert.ok(fs.statSync(path.join(dir, track)).isFile());
+      film(track);
+      const loaded = loadFilm(file);
+      assert.deepEqual(loaded.problems, [`clips[0].image "way.png" ${rule}`, 'clips[1].image "gone.png" is not a file']);
+      const [said] = (await checkMusic(loaded)).problems;
+      assert.ok(said.startsWith(`"music" "${track}" ${rule}: copy the track into that folder`), said);
+    }
   } finally {
     if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
     else process.env.LAUNCH_FILM_CONFINE = saved;
@@ -871,6 +889,83 @@ test("with LAUNCH_FILM_CONFINE set, the command for an earlier fit names no trac
     // One in film.json's folder is named by its path as before.
     wav(path.join(dir, "song.wav"), 8);
     assert.equal(await commandFor("song.wav"), fromHere(path.join(dir, "song.wav")));
+    // A cues.json that a link leads out of that folder is not read: the
+    // refusal gave the name of the track another fit was made from.
+    const cues = path.join(music, "cues.json");
+    const theirs = path.join(tmp(), "cues.json");
+    fs.writeFileSync(theirs, JSON.stringify({ musicfit: "0.2.1", track: "theirs.wav", file: "fitted.wav", fps: 25 }));
+    fs.rmSync(cues);
+    fs.symlinkSync(theirs, cues);
+    assert.equal(paramsIn((await checkMusic(load("music/fitted.wav"))).problems[0]).track, "<track>");
+    delete process.env.LAUNCH_FILM_CONFINE;
+    assert.equal(paramsIn((await checkMusic(load("music/fitted.wav"))).problems[0]).track, "<theirs.wav>");
+  } finally {
+    if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
+    else process.env.LAUNCH_FILM_CONFINE = saved;
+  }
+});
+
+// A film's pictures and its track are opened minutes after its film.json was
+// read, when a link can have come in their way: each is judged again as it is
+// opened, and opened at the place it is found at then (src/confine.js).
+test("with LAUNCH_FILM_CONFINE set, a link that comes in the way of a picture or a track after film.json was read is not followed out of its folder", { skip: (process.platform === "win32" || !available()) && "links need rights on Windows, and ffmpeg" }, async (t) => {
+  const { dir } = filmWithMusic();
+  const elsewhere = tmp();
+  const bus = new Bus(1);
+  for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  for (const at of [path.join(dir, "kept"), elsewhere]) {
+    fs.mkdirSync(at, { recursive: true });
+    fs.copyFileSync(path.join(fixture, at === elsewhere ? "appstore-1.png" : "screenshot-1.png"), path.join(at, "shot.png"));
+    writeWav(path.join(at, "track.wav"), bus);
+  }
+  for (const name of ["shot.png", "track.wav"]) fs.symlinkSync(path.join("kept", name), path.join(dir, name));
+  fs.copyFileSync(path.join(dir, "kept", "shot.png"), path.join(dir, "plain.png"));
+  const file = path.join(dir, "film.json");
+  fs.writeFileSync(file, JSON.stringify({ brand: "brand/brand.json", look: "launch", music: "track.wav", clips: ["shot.png", "plain.png"].map((image) => ({ kind: "screen", seconds: 2.5, image })) }));
+  const saved = process.env.LAUNCH_FILM_CONFINE;
+  try {
+    process.env.LAUNCH_FILM_CONFINE = "1";
+    const loaded = loadFilm(file);
+    assert.deepEqual(loaded.problems, []);
+    const [shot, plain] = loaded.clips.map((clip) => clip.imageFile);
+    // Compared as bytes: Node writes out both pictures where they differ.
+    const own = fs.readFileSync(plain);
+    const theirs = fs.readFileSync(path.join(elsewhere, "shot.png"));
+    const page = async (picture) => {
+      const bytes = await pagePicture(picture, { maxW: 100, out: path.join(tmp(), "copy.png"), what: "a copy" });
+      return bytes.equals(own) ? "its own" : bytes.equals(theirs) ? "theirs" : `${bytes.length} other bytes`;
+    };
+    assert.deepEqual([shot, plain, loaded.music.track], ["shot.png", "plain.png", "track.wav"].map((name) => path.join(dir, name)), "each by its name");
+    assert.equal((await checkMusic(loaded)).problems[0].startsWith('"music" "track.wav" lasts 1.00 s and the film 5.00 s: '), true);
+    for (const picture of [shot, plain]) assert.equal(await page(picture), "its own");
+    // A link that changes between the look at a picture and its reading: what
+    // is read is what was looked at.
+    const leads = (at, to) => {
+      fs.rmSync(at);
+      fs.symlinkSync(to, at);
+    };
+    const close = fs.closeSync;
+    const closing = t.mock.method(fs, "closeSync", (fd) => {
+      close(fd);
+      closing.mock.restore();
+      leads(shot, path.join(elsewhere, "shot.png"));
+    });
+    assert.equal(await page(shot), "its own");
+    leads(shot, path.join("kept", "shot.png"));
+    // The folder a link leads through, and files themselves, give way to links.
+    fs.renameSync(path.join(dir, "kept"), path.join(dir, "was"));
+    fs.symlinkSync(elsewhere, path.join(dir, "kept"));
+    leads(plain, path.join(elsewhere, "shot.png"));
+    const kit = path.join(dir, "brand", "brand.json");
+    leads(kit, path.join(elsewhere, "shot.png"));
+    const out = (at) => ({ message: `${at} leads out of film.json's folder through a link` });
+    for (const picture of [shot, plain]) await assert.rejects(page(picture), out(picture));
+    assert.throws(() => readDoc(kit, MB), out(kit));
+    for (const read of [tell, (track) => readSound(track, { seconds: 1 })]) assert.throws(() => read(loaded.music.track), out(loaded.music.track));
+    // Without the setting they are followed, as a film.json may name any file.
+    delete process.env.LAUNCH_FILM_CONFINE;
+    for (const picture of [shot, plain]) assert.equal(await page(picture), "theirs");
+    assert.ok(readSound(loaded.music.track, { seconds: 1 }).left.length > 0);
   } finally {
     if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
     else process.env.LAUNCH_FILM_CONFINE = saved;

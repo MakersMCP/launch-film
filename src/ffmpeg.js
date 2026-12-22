@@ -96,12 +96,16 @@ const PICTURE_PATH_MOST = 1023;
 // is copied first into the folder ffmpeg starts in, under a name of the
 // run's own, .launch-film-read-<pid>-<n> and its extension, which image2
 // picks its decoder by. The copy goes once the command has ended, and with
-// the run's folder, which it is in, should the run be stopped first.
+// the run's folder, which it is in, should the run be stopped first. A file
+// that a film.json or a brand.json names is read at the place confine.js
+// finds it at (placeOf), and told of by its name; image2 is given the name
+// where the place ends in another extension.
 let reads = 0;
 function forFfmpeg(args, cwd = null) {
   const list = [...args];
   let at = cwd;
   const named = [];
+  const placed = [];
   const copies = [];
   const shorten = (i) => {
     const file = path.resolve(list[i]);
@@ -134,13 +138,20 @@ function forFfmpeg(args, cwd = null) {
   };
   // -update 1 <file> (picture), and -f image2 ... -i <file> (image2).
   const update = list.lastIndexOf("-update");
-  if (update >= 0) shorten(update + 2);
   const image2 = list.findIndex((arg, i) => arg === "image2" && list[i - 1] === "-f");
-  if (image2 >= 0) shorten(list.indexOf("-i", image2) + 1);
+  const read = image2 >= 0 ? list.indexOf("-i", image2) + 1 : 0;
+  for (let i = list.indexOf("-i") + 1; i; i = list.indexOf("-i", i) + 1) {
+    const place = confine.placeOf(list[i]);
+    if (place === list[i] || (i === read && path.extname(place) !== path.extname(list[i]))) continue;
+    placed.push([place, list[i]]);
+    list[i] = place;
+  }
+  if (update >= 0) shorten(update + 2);
+  if (read) shorten(read);
   return {
     args: list,
     cwd: at,
-    said: (text) => named.reduce((all, [alone, whole]) => all.split(alone).join(whole), String(text)),
+    said: (text) => [...named, ...placed].reduce((all, [given, name]) => all.split(given).join(name), String(text)),
     done: () => {
       for (const copy of copies) fs.rmSync(copy, { force: true });
     },
