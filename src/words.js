@@ -114,9 +114,13 @@ function fromHtml(html) {
   }
   for (const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
+      // Text alone: JSON-LD gives a value as an object or a list too, which a
+      // film said as "[object Object]", and one nested thousands deep ended
+      // the plan as it wrote its words.json.
+      const said = (value) => (typeof value === "string" ? value : "");
       const data = JSON.parse(m[1].trim());
       for (const item of [data, ...(Array.isArray(data) ? data : []), ...((data && data["@graph"]) || [])]) {
-        if (item && typeof item === "object" && !Array.isArray(item)) out.jsonld.push({ name: item.name || "", description: item.description || "", slogan: item.slogan || "" });
+        if (item && typeof item === "object" && !Array.isArray(item)) out.jsonld.push({ name: said(item.name), description: said(item.description), slogan: said(item.slogan) });
       }
     } catch {
       // Not JSON.

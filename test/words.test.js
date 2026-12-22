@@ -1620,3 +1620,22 @@ test("a dialog a page opens in the tab it is read in is accepted at once, before
   assert.deepEqual(one.calls, [...asking(1), "Page.handleJavaScriptDialog T1", "Page.handleJavaScriptDialog T1", "Page.handleJavaScriptDialog T1"]);
   assert.deepEqual(one.unexpected, []);
 });
+
+// JSON-LD gives a value as an object, such as { "@value": "...", "@language":
+// "en" }, or as a list, as well as text. A slogan that was one stood in the
+// film as "[object Object]", and one nested thousands deep ended the plan in
+// Node's own words, "Maximum call stack size exceeded", as its words.json was
+// written.
+test("a page's JSON-LD gives its text alone, and one with a value nested thousands deep is read", () => {
+  const { wordsText } = require("../src/words");
+  const { copyFrom } = require("../src/plan");
+  const deep = `${"[".repeat(50000)}${"]".repeat(50000)}`;
+  const page = (slogan) => PAGE.replace('"Notes that link themselves"', slogan).replace("<h1>Notes that <em>think</em> with you</h1>", "");
+  for (const slogan of ['{"@value":"Notes that link themselves","@language":"en"}', '["Notes that link themselves"]', "7", deep]) {
+    const words = fromHtml(page(slogan));
+    assert.deepEqual(words.jsonld, [{ name: "Acme", description: "", slogan: "" }]);
+    assert.equal(JSON.parse(wordsText(words).text).jsonld[0].slogan, "");
+    assert.doesNotMatch(JSON.stringify(copyFrom({ name: "Acme", profiles: [] }, words)), /object Object/);
+  }
+  assert.equal(fromHtml(page('"Notes that link themselves"')).jsonld[0].slogan, "Notes that link themselves");
+});

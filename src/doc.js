@@ -8,12 +8,15 @@
 // to it held the run for good, and a device was read on until the run was
 // killed. Each is read here only as a regular file of at most a bound its
 // reader gives, said beside that bound with what it rests on (kit lessons
-// 3.2 and 5.12), and as the text it holds: nothing is taken off it, a byte
-// order mark included, so JSON.parse reads it as it read the whole file.
+// 3.2 and 5.12), and as the text it holds but for a byte order mark at its
+// start, which Windows PowerShell 5 and Notepad write and JSON.parse takes for
+// a fault: a film.json saved so was refused as one that "breaks at line 1,
+// column 1", where the same text given as --params was read.
 
 const fs = require("fs");
 const { placeOf, judge } = require("./confine");
 const { ofFile } = require("./given");
+const { outOfBounds } = require("./params");
 
 // What a file is that is no regular file, in the words a track's refusal
 // has for it (film.js checkMusic, media.js). null for a regular file.
@@ -46,6 +49,13 @@ function lookAt(file, most, name = file) {
   if (refused) throw refused;
 }
 
+// The deepest the lists and objects of a document may nest, as reframekit
+// holds the files it reads: those launch-film reads nest theirs five or six
+// deep. One nested thousands deep, as a file someone else made can be, is JSON
+// all the same, and JSON.stringify of a value in it, for a message or for the
+// words.json of a plan, ended in "Maximum call stack size exceeded".
+const DEEPEST = 64;
+
 // The text of the document `file`, named `name` in messages, read only as
 // a regular file of at most `most` bytes. It is looked at before it is
 // opened, so a pipe, a socket or a device is refused before any open: a
@@ -67,7 +77,9 @@ function readDoc(file, most, name = file) {
     const refused = refusal(stat, most, name);
     if (refused) throw refused;
     judge(fd, file);
-    return readWhole(fd, stat.size).toString("utf8");
+    const text = readWhole(fd, stat.size).toString("utf8").replace(/^\ufeff/, "");
+    if (outOfBounds(text, DEEPEST, Infinity, Infinity)) throw Object.assign(new Error(`${name} nests lists and objects more than ${DEEPEST} deep, and launch-film reads no file that does: give another`), { refused: true });
+    return text;
   } finally {
     fs.closeSync(fd);
   }
