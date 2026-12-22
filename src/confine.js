@@ -32,11 +32,17 @@ function outside(folder, name, of) {
   if (!confined()) return null;
   const at = path.resolve(folder, String(name));
   if (!inside(folder, at)) return `is outside ${of}'s folder`;
+  return leadsOut(folder, at) ? `leads out of ${of}'s folder through a link` : null;
+}
+
+// Whether what is at `at`, a path in `folder`, is outside it, every link on
+// the way followed, whatever LAUNCH_FILM_CONFINE says.
+function leadsOut(folder, at) {
   let real;
   try {
     real = fs.realpathSync(at);
   } catch {
-    return null;
+    return false;
   }
   let base = folder;
   try {
@@ -44,7 +50,7 @@ function outside(folder, name, of) {
   } catch {
     // The folder as it is named.
   }
-  return inside(base, real) ? null : `leads out of ${of}'s folder through a link`;
+  return !inside(base, real);
 }
 
 // The characters that act on a terminal, start a line of their own, turn
@@ -122,4 +128,4 @@ function needed(c, before) {
   return /[\u180b-\u180f]/.test(c) && /(?=\p{L})\p{Script=Mongolian}/u.test(last);
 }
 
-module.exports = { confined, outside, said, saidPath, fromStart, oneLine, md, HIDDEN };
+module.exports = { confined, outside, leadsOut, said, saidPath, fromStart, oneLine, md, HIDDEN };

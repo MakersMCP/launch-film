@@ -20,7 +20,7 @@ const path = require("path");
 const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, remove, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
-const { oneLine, fromStart } = require("../src/confine");
+const { oneLine, fromStart, leadsOut } = require("../src/confine");
 const { readUrl } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
@@ -119,7 +119,8 @@ file's own first bytes say it is, not by its name; only a picture of a kind
 they do not tell, as a TGA, is read by its name's ending. A list of other
 files for ffmpeg to open, such as an HLS playlist, is refused, and so is a
 track or a film of a kind launch-film does not read.
-A kit that a plan copies may hold no link that leads out of it.
+A kit that a plan copies may hold no link that leads out of it, and a
+brand/ in the folder it writes to may not be one that leads out of that.
 Set LAUNCH_FILM_CONFINE=1 when others give launch-film their film.json or
 brand.json: each may then name only files in its own folder.
 The address given, whose host has to be an IPv4 address or a name with a
@@ -485,7 +486,7 @@ function build(r, start = null) {
   };
   // Each is noted as well, for the run to ask the disk for (asked). `linked`
   // is what to do where a folder nobody named, the one a command makes beside
-  // what it reads, is a link.
+  // what it reads or where it is started, is a link.
   const writes = [];
   const writable = (folder, room, what, who, give, linked = null) => {
     if (knows(folder)) writes.push({ folder: at(folder), room, what, who, give, linked });
@@ -597,7 +598,8 @@ function build(r, start = null) {
     // call.
     if (flags.out !== undefined || start) {
       const who = { make: "the film in one go", plan: "a plan", stills: "a run of stills" }[command];
-      writable(folder, FILM_ROOM, flags.out !== undefined ? `--out ${cut(flags.out)}` : `The film's folder by default, ${cut(folder)},`, who, flags.out !== undefined ? "give a folder" : "give a folder with --out,");
+      writable(folder, FILM_ROOM, flags.out !== undefined ? `--out ${cut(flags.out)}` : `The film's folder by default, ${cut(folder)},`, who, flags.out !== undefined ? "give a folder" : "give a folder with --out,",
+        flags.out !== undefined ? null : "give the folder with --out");
     }
   }
   return { ...options, command, takes, rest, flags, writes };
@@ -673,9 +675,11 @@ function settled(options) {
 // A check/, frames/ or stills/ beside the film or the film.json that is a
 // link leads to a folder nobody named, and the film's own folder can come
 // from someone else: the run would put its files there, over any of the same
-// names, so it is refused. A folder given with --out is the person's choice
-// and may be a link, and so may the frames/ of a film in one go and the
-// stills/ of a site's, in the folder that run makes or is given.
+// names, so it is refused. So is the launch-film-<site> a run that reads a
+// site makes by default in the folder it is started in. A folder given with
+// --out is the person's choice and may be a link, and so may the frames/ of a
+// film in one go and the stills/ of a site's, in the folder that run makes or
+// is given.
 function asked({ takes, rest, flags, writes }) {
   const bytes = (text) => Buffer.byteLength(text);
   const refuse = (past, what, long) => {
@@ -828,14 +832,26 @@ function folderFor(url, flags) {
   return path.resolve(flags.start || "", flags.out || `launch-film-${host.replace(/[^a-z0-9.-]/gi, "-")}`);
 }
 
+// The brand/ of the folder a plan writes to, `dir`, which a plan without
+// --brand copies for easybrandkit to make its kit again in. Where it is a
+// link, the folder it leads to is copied whole, a kit or not, so it may lead
+// to one in `dir` alone, whoever runs the plan: a project can come from
+// someone else, and a plan would make any folder of the machine a part of it.
+function ownBrand(dir) {
+  const own = path.join(dir, "brand");
+  if (isDir(own) && leadsOut(dir, own)) throw new Error(`${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand`);
+  return own;
+}
+
 // What a plan is given, read before anything else, the programs it runs
 // too: the words.json of --words, and the brand.json of the kit --brand
 // names. A wrong one refuses the plan before anything is fetched or started.
-// So does a plan without --brand into a folder whose brand/ holds files and
-// no brand.json at all: easybrandkit, which makes its kit again in the run's
-// copy of brand/ (makePlan), makes none in a folder of files that are not a
-// kit's, and every release of it refuses one. A brand/ that is a link is
-// left to makePlan, and so is a plan of an App Store page, which is read
+// So does a plan without --brand into a folder whose brand/ is a link that
+// leads out of it (ownBrand), or holds files and no brand.json at all:
+// easybrandkit, which makes its kit again in the run's copy of brand/
+// (makePlan), makes none in a folder of files that are not a kit's, and
+// every release of it refuses one. What another brand/ that is a link holds
+// is left to makePlan, and so is a plan of an App Store page, which is read
 // from the store when easybrandkit cannot read it. An earlier file of the
 // folder's that the run would not replace, among `outputs`, refuses it too,
 // before the site is read (out.js heldBack), and so does a folder among them
@@ -844,8 +860,8 @@ function folderFor(url, flags) {
 // one, refuses it too, before it is read (src/doc.js), the kit's before it
 // is copied.
 function planArgs(flags, url, outputs) {
-  if (!flags.brand && !require("../src/store").appStoreId(url)) {
-    const own = path.join(folderFor(url, flags), "brand");
+  const own = flags.brand ? null : ownBrand(folderFor(url, flags));
+  if (own && !require("../src/store").appStoreId(url)) {
     let names = [];
     try {
       if (!fs.lstatSync(own).isSymbolicLink()) names = fs.readdirSync(own);
@@ -897,12 +913,12 @@ async function makePlan(url, flags, run, inputs) {
   const { isStoreUrl, appStoreId, storeBrand } = require("../src/store");
   // The film refers to the brand by a path from its own folder. A kit is
   // copied as plain files, every link in it followed, so nothing this run
-  // does to the copy reaches where a link leads (a brand/ that links to a
-  // kit other films share, or a kit with a link in it). A link in the kit
-  // may lead only to what is in the kit too, whoever runs the plan: a kit
-  // can come from someone else, and so can a project with its brand/, and
-  // the copy would make any file or folder of the machine that a link leads
-  // to a part of the project's brand/.
+  // does to the copy reaches where a link leads (a brand/ that links to
+  // another folder of the film's, or a kit with a link in it). A link in the
+  // kit may lead only to what is in the kit too, whoever runs the plan: a
+  // kit can come from someone else, and so can a project with its brand/,
+  // and the copy would make any file or folder of the machine that a link
+  // leads to a part of the project's brand/.
   const confine = require("../src/confine");
   const local = run.folder("brand");
   const copy = (from, whose) => {
@@ -929,14 +945,9 @@ async function makePlan(url, flags, run, inputs) {
     if (barred && barred !== require("../src/address").UNRESOLVED) throw new Error(`the page ${url} could not be read (it ${barred}): check the address and the network, or give a kit you already have with --brand and the page's words with --words`);
     // easybrandkit makes its kit again where an earlier one is, keeping the
     // files that are not a kit's: it works on a copy of the folder's own,
-    // which with LAUNCH_FILM_CONFINE set may not be a link out of the folder,
-    // as film.json's brand may not.
-    const own = path.join(run.dir, "brand");
-    if (isDir(own)) {
-      const out = confine.outside(run.dir, "brand", "the film");
-      if (out) throw new Error(`${own} ${out}, and LAUNCH_FILM_CONFINE allows only files in it`);
-      copy(own, "the folder's own brand/");
-    }
+    // looked at again as it is copied, in case it changed since (planArgs).
+    const own = ownBrand(run.dir);
+    if (isDir(own)) copy(own, "the folder's own brand/");
     if (isStoreUrl(url)) {
       // easybrandkit reads a store listing and the maker's site it names.
       // When it cannot, an App Store listing is read here from Apple's
