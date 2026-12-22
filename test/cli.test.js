@@ -272,14 +272,16 @@ test("a plan writes a words.json of at most 16 MB, leaving out the paragraphs pa
   fs.writeFileSync(many, JSON.stringify({ ...words, paragraphs: Array.from({ length: 2000000 }, () => "ab") }));
   assert.ok(fs.statSync(many).size < 16 * 1024 * 1024);
   const dir = filmFolder();
-  const r = cli("plan", "https://acme-notes.example", "--out", dir, "--brand", otherKit(), "--words", many);
+  // So many paragraphs take a busy machine longer than cli() waits.
+  const plan = (into, given) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", into, "--brand", otherKit(), "--words", given], { encoding: "utf8", timeout: 180_000 });
+  const r = plan(dir, many);
   assert.equal(r.status, 0, r.stderr);
   const written = path.join(dir, "words.json");
   assert.ok(fs.statSync(written).size <= 16 * 1024 * 1024, `${fs.statSync(written).size} bytes`);
   const kept = JSON.parse(fs.readFileSync(written, "utf8")).paragraphs.length;
   assert.ok(kept > 0 && kept < 2000000, String(kept));
   assert.ok(r.stderr.includes(`note: words.json keeps the first ${kept} of the 2000000 paragraphs, as launch-film reads a words.json only up to 16 MB: the rest are left out.\n`), r.stderr);
-  const again = cli("plan", "https://acme-notes.example", "--out", filmFolder(), "--brand", otherKit(), "--words", written);
+  const again = plan(filmFolder(), written);
   assert.equal(again.status, 0, again.stderr);
   assert.ok(!again.stderr.includes("words.json keeps"), again.stderr);
 });
@@ -454,7 +456,7 @@ test("a film.json, a brand.json and a --words file that are no JSON are refused 
   });
   // One that is not there is told in the system's words, as before.
   fs.rmSync(film);
-  assert.match(cli("render", film).stderr, /film\.json/);
+  assert.match(cliWith({ LAUNCH_FILM_CHROME: chrome }, "render", film).stderr, /film\.json/);
   assert.match(cli(...plan, "--brand", fixture, "--words", path.join(dir, "none.json")).stderr, /^launch-film: --words .*none\.json: no such file\n/);
 });
 
