@@ -604,7 +604,7 @@ test("with LAUNCH_FILM_CONFINE set, a list of other files behind ID3v2 tags is r
 
 // The run of musicfit a refusal of a short track gives is musicfit's
 // parameters as one JSON object, for the reader to write into a file and
-// run with npx -y musicfit@0.3.1 --params-once: no name stands on a command
+// run with npx -y musicfit@0.3.2 --params-once: no name stands on a command
 // line a shell reads, where 0.3.5 gave one with each name quoted for a POSIX
 // shell, or in double quotes on Windows, where PowerShell still acted on a
 // typographic quote and fish on other words (the injection audit, 3.19).
@@ -629,13 +629,54 @@ test("the run of musicfit a short track's refusal gives is musicfit's parameters
     runOf({ track: "<track>", length: 5, hit: 2.5, fps: 25, out: `.${path.sep}music` }, ", <track> being the path of the track to fit"));
 });
 
-// musicfit 0.3.1's members, as its build reads them and 0.3.0's did: the
+// musicfit 0.3.2's members, as its build reads them and 0.3.0's did: the
 // track, the length and the hit as seconds, the frame rate and the folder.
-test("the run of musicfit a refusal gives names only members musicfit 0.3.1 takes, its numbers as JSON numbers", () => {
+test("the run of musicfit a refusal gives names only members musicfit 0.3.2 takes, its numbers as JSON numbers", () => {
   const object = paramsIn(`: ${musicfitRun({ from: path.join(process.cwd(), "song.wav"), folder: path.join(process.cwd(), "music"), seconds: 29.33333, hit: 24.5 })}`);
   assert.deepEqual(Object.keys(object), ["track", "length", "hit", "fps", "out"]);
   for (const key of ["length", "hit", "fps"]) assert.equal(typeof object[key], "number", key);
-  assert.equal(MUSICFIT.release, "0.3.1");
+  assert.equal(MUSICFIT.release, "0.3.2");
+});
+
+// musicfit 0.3.2 writes to no folder that is a link, nor through one that
+// leads out of the folder it is run from: a film kept elsewhere and reached
+// through such a link had a run that musicfit refused, as every path in it
+// is given from the folder the run was started in.
+test("the run of musicfit a short track's refusal gives names the fit's folder through no link, so it works as it is written where the film's folder, or the music folder in it, is reached through one", { skip: (process.platform === "win32" || !available()) && "links, and ffmpeg" }, () => {
+  const { dir, load } = filmWithMusic("film");
+  const bus = new Bus(1);
+  for (let i = 0; i < bus.length; i++) bus.L[i] = bus.R[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / SR);
+  writeWav(path.join(dir, "short.wav"), bus);
+  load("short.wav");
+  // A run started in `from`, which names the film's folder as `named`: what
+  // its refusal gives, the folder of the fit as a run there reads it.
+  const given = (from, named, env = {}) => {
+    const r = spawnSync(process.execPath, ["-e", `const f = require(${filmModule}); f.checkMusic(f.loadFilm(process.argv[1])).then((r) => process.stdout.write(r.problems[0]))`, path.join(named, "film.json")],
+      { cwd: from, encoding: "utf8", timeout: 30_000, env: { ...process.env, ...env } });
+    assert.equal(r.status, 0, r.stderr);
+    const { track, out } = paramsIn(r.stdout);
+    return { track, out, at: path.resolve(fs.realpathSync(from), out) };
+  };
+  const real = fs.realpathSync(dir);
+  const start = fs.realpathSync(tmp());
+  // The film's folder itself, and one in the folder the run was started in.
+  assert.equal(given(path.dirname(dir), "film").out, "./film/music");
+  // Through a link that leads out of that folder, at its name or on its way.
+  fs.symlinkSync(dir, path.join(start, "film"));
+  fs.symlinkSync(path.dirname(dir), path.join(start, "work"));
+  for (const named of ["film", "work/film"]) {
+    const fit = given(start, named);
+    assert.equal(fit.at, path.join(real, "music"), named);
+    assert.equal(fit.out, path.relative(start, path.join(real, "music")), named);
+    assert.equal(fit.track, `./${named}/short.wav`, named);
+  }
+  // A music folder that is a link itself, which is not followed for others.
+  const kept = fs.realpathSync(tmp());
+  fs.symlinkSync(kept, path.join(dir, "music"));
+  assert.equal(given(path.dirname(dir), "film").at, kept);
+  assert.equal(given(start, "film").at, kept);
+  assert.equal(given(path.dirname(dir), "film", { LAUNCH_FILM_CONFINE: "1" }).out, "./film/music");
+  assert.equal(given(start, "film", { LAUNCH_FILM_CONFINE: "1" }).at, path.join(real, "music"));
 });
 
 test("a track with no sound, a silent one and one shorter than the film are refused", { skip: !available() && "ffmpeg not found" }, async () => {

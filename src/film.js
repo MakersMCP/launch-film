@@ -197,6 +197,26 @@ function fromHere(file) {
   return path.isAbsolute(rel) || rel === ".." || rel.startsWith(`..${path.sep}`) ? rel : `.${path.sep}${rel}`;
 }
 
+// The folder a fit goes into, `folder`, as the run of musicfit names it: as
+// it is, or by its real place where a link stands at its name or on its way.
+// musicfit writes to no folder that is a link, nor to one below a link that
+// leads out of the folder it is run from or that another user made (0.3.2),
+// so the run works as it is written for a film kept elsewhere and reached
+// through a link in the folder the run was started in too. With
+// LAUNCH_FILM_CONFINE set, a link at its own name, which is in film.json's
+// folder, is not followed, as whoever gave the film can have put it there
+// to learn where on the machine it leads.
+function realPlace(folder) {
+  for (let at = path.resolve(confine.confined() ? path.dirname(folder) : folder); path.dirname(at) !== at; at = path.dirname(at)) {
+    try {
+      if (fs.lstatSync(at).isSymbolicLink()) return path.join(fs.realpathSync.native(at), path.relative(at, folder));
+    } catch {
+      // Not there yet, or a link that leads nowhere, which musicfit names.
+    }
+  }
+  return folder;
+}
+
 // The run of musicfit that fits a track to the film, `seconds` long with
 // its hit at `hit`, into `folder`, as the refusal of a short track gives
 // it: musicfit's parameters as one JSON object, for the reader to write
@@ -204,15 +224,16 @@ function fromHere(file) {
 // --params-once and that file alone (pins.js), so no name of a file stands
 // on a command line a shell reads, where a name with a quote, a $ or a %
 // in it acted in one shell or another (kit lessons 3.19 and 7.65). Each
-// path is given from the folder the run was started in (fromHere), and
-// JSON writes every name as it is. `from` is the track to fit, by its
-// path, or null when it was not found, and `name` the name of that track,
-// when known, else `of` says which track the word in its place stands for:
-// a word in angle brackets, whose name goes after the object.
+// path is given from the folder the run was started in (fromHere), the
+// folder's through no link (realPlace), and JSON writes every name as it is.
+// `from` is the track to fit, by its path, or null when it was not found,
+// and `name` the name of that track, when known, else `of` says which track
+// the word in its place stands for: a word in angle brackets, whose name
+// goes after the object.
 function musicfitRun({ from, name = "", of = "the track it was made from", folder, seconds, hit }) {
   const shown = name ? confine.said(name) : "";
   const stand = `<${shown || "track"}>`;
-  const object = { track: from ? fromHere(from) : stand, length: +seconds.toFixed(3), hit: +hit.toFixed(3), fps: FPS, out: fromHere(folder) };
+  const object = { track: from ? fromHere(from) : stand, length: +seconds.toFixed(3), hit: +hit.toFixed(3), fps: FPS, out: fromHere(realPlace(folder)) };
   const text = `{${Object.entries(object).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")}}`;
   return `write ${text} into a new file and run npx -y musicfit@${MUSICFIT.release} --params-once with that file from the folder this run was started in${from ? "" : `, ${stand} being the path of ${shown || of}`}`;
 }
