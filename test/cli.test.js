@@ -820,6 +820,29 @@ console.log("Read " + out + "/BRAND.md for the details.");`);
   }
 });
 
+// Where easybrandkit cannot read an App Store listing, launch-film makes the
+// kit itself in the folder easybrandkit had: what is left of easybrandkit's
+// would be part of it. Node 24's removal can leave a folder and say nothing,
+// as the one of a file loaded first does here.
+test("a plan of an App Store listing whose easybrandkit fails, and leaves files that cannot be removed, says so and makes no kit among them", { skip: noChromeHere }, () => {
+  const dir = path.join(tmp(), "film");
+  const kit = path.join(tmp(), "easybrandkit.js");
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(out + "/logo-01.png", "half a logo");
+console.error("the listing could not be read");
+process.exit(1);`);
+  const silent = path.join(tmp(), "silent.js");
+  fs.writeFileSync(silent, `const fs = require("fs");
+const real = fs.rmSync;
+fs.rmSync = (at, options) => (require("path").basename(String(at)) === "brand" ? undefined : real(at, options));`);
+  const r = cliWith({ NODE_OPTIONS: preload(silent) }, "plan", "https://apps.apple.com/us/app/acme-notes/id1234567", "--out", dir, "--easybrandkit", kit);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /reading it from the App Store instead\.\n/);
+  assert.ok(r.stderr.endsWith(`launch-film: what easybrandkit left in the new ${path.join(dir, "brand")} could not be removed (directory not empty (ENOTEMPTY)), so no kit is made there from the App Store: run again\nlaunch-film: ${dir} was not made.\n`), r.stderr);
+  assert.ok(!fs.existsSync(dir));
+});
+
 // A run whose plan is made and whose next step fails: Chrome does not start.
 for (const [what, args] of [["the one-go command", []], ["stills of an address", ["stills"]]]) {
   test(`${what} puts the plan in with what it makes, or not at all`, { skip: ((process.platform === "win32" && "the stand-in Chrome is a shell script") || (!available() && "ffmpeg not found")) || noChromeHere }, () => {

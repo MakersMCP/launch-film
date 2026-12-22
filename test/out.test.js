@@ -139,6 +139,71 @@ test("a system error's reason is the same in the words of Node 22 and of Node 24
   ]) assert.equal(out.reason(new Error(message)), said, message);
 });
 
+// Node 24's fs.rmSync gives up without an error, and leaves the folder, once
+// something in it is gone before it comes to it, as when a Chrome that is
+// ending removes its own files: a failed run said its folder was as it was
+// with its part folder still in it, and a temp folder stayed. The other
+// process here has the names of the 400 files, and removes them from the
+// moment the run removes their folder.
+const EMPTIES = `const fs = require("fs"); const path = require("path");
+const [folder, go] = process.argv.slice(1);
+const names = fs.readdirSync(folder);
+process.stdout.write("ready");
+while (!fs.existsSync(go));
+for (const name of names) try { fs.unlinkSync(path.join(folder, name)); } catch {}`;
+test("a part folder and a temp folder are gone where another process empties them as they are removed, and a failed run says its folder is as it was", { timeout: 60_000 }, async () => {
+  const dir = tmp();
+  const target = path.join(dir, "film");
+  fs.mkdirSync(target);
+  let nth = 0;
+  const emptied = async (folder, removal) => {
+    for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(folder, `f${i}`), "");
+    const go = path.join(dir, `go-${nth++}`);
+    const other = spawn(process.execPath, ["-e", EMPTIES, folder, go], { stdio: ["ignore", "pipe", "inherit"] });
+    const over = new Promise((resolve) => other.once("exit", resolve));
+    await new Promise((resolve) => other.stdout.once("data", resolve));
+    fs.writeFileSync(go, "");
+    removal();
+    await over;
+  };
+  for (let i = 0; i < 3; i++) {
+    const run = out.begin(target);
+    await emptied(run.part, () => run.discard());
+    assert.deepEqual([fs.readdirSync(target), out.aftermath()], [[], [`${target} is as it was`]]);
+    const temp = out.tempDir("launch-film-test-");
+    await emptied(temp, () => out.release(temp));
+    assert.ok(!fs.existsSync(temp), "the temp folder is still there");
+  }
+});
+
+test("a part folder that a removal leaves without an error is told as one that is there, with why, and an empty one goes", () => {
+  const target = path.join(tmp(), "film");
+  fs.mkdirSync(target);
+  const real = fs.rmSync;
+  fs.rmSync = () => {};
+  try {
+    const run = out.begin(target);
+    fs.writeFileSync(path.join(run.part, "a.txt"), "work");
+    run.discard();
+    assert.deepEqual(out.aftermath(), [`${target} holds ${path.basename(run.part)}, the folder the run made its files in, which could not be removed (directory not empty (ENOTEMPTY)): remove it`]);
+    assert.deepEqual(fs.readdirSync(target), [path.basename(run.part)]);
+    fs.unlinkSync(path.join(run.part, "a.txt"));
+    fs.rmdirSync(run.part);
+    out.begin(target).discard();
+    assert.deepEqual([fs.readdirSync(target), out.aftermath()], [[], [`${target} is as it was`]]);
+  } finally {
+    fs.rmSync = real;
+  }
+});
+
+// A removal elsewhere would take Node 24's word for a folder that is gone.
+test("launch-film removes a folder in out.js alone, which looks whether it is gone", () => {
+  const root = path.join(__dirname, "..");
+  const files = ["bin/launch-film.js", ...fs.readdirSync(path.join(root, "src")).filter((name) => name.endsWith(".js")).map((name) => `src/${name}`)];
+  const removals = files.flatMap((file) => fs.readFileSync(path.join(root, file), "utf8").split("\n").filter((line) => /\brm(?:Sync)?\(.*\brecursive\b/.test(line)).map(() => file));
+  assert.deepEqual(removals, ["src/out.js", "src/out.js"]);
+});
+
 test("a run that makes its folder puts it there whole, or makes nothing", async () => {
   const base = tmp();
   const dir = path.join(base, "films", "acme");

@@ -17,7 +17,7 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
+const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, remove, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, fromStart } = require("../src/confine");
@@ -920,7 +920,9 @@ async function makePlan(url, flags, run, inputs) {
       } catch (err) {
         if (!appStoreId(url)) throw err;
         say(`easybrandkit could not read the listing (${oneLine(shown(err.message.split(". ")[0]))}); reading it from the App Store instead.\n`);
-        fs.rmSync(local, { recursive: true, force: true });
+        // What easybrandkit left of its kit goes, as another is made there.
+        let why = null;
+        if (!remove(local, (e) => (why = e))) throw new Error(`what easybrandkit left in ${local} could not be removed (${reason(why)}), so no kit is made there from the App Store: run again`);
         const made = await storeBrand(url, local, { runEasybrandkit: (u, d, o) => runEasybrandkit(u, d, { ...o, command: flags.easybrandkit }), log: sayLine, guard: require("../src/web").run() });
         brandFile = made.brandFile;
       }

@@ -302,15 +302,43 @@ function copyPlain(from, to, { held = false } = {}) {
 const ESCAPES = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
 const plain = (name) => String(name).replace(/[\\\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => ESCAPES[c] || (c.codePointAt(0) > 0xffff ? `\\u{${c.codePointAt(0).toString(16)}}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
 
-// Whether it is gone: a folder another program is still writing to, or
-// holds open (on Windows), may stay, and why(err) is told the reason.
+// Removes what is at `at`, under a name no other run gives, and returns
+// whether it is gone: a folder another program is still writing to, or holds
+// open (on Windows), may stay, and why(err) is told the reason. It is tried
+// six times over 1.5 s, and looked for after each: Node 24's fs.rmSync gives
+// up without an error, and leaves the folder, once something in it is gone
+// before it comes to it, as when a Chrome that is ending removes its own
+// files (of 20 folders of 400 files that another process emptied meanwhile
+// it left 20, and Node 22 none), and its own retries do not wait. A folder
+// still there is removed by the system's own call, which takes an empty one
+// and says why another stays.
+const AGAIN = new Set(["EBUSY", "EMFILE", "ENFILE", "ENOENT", "ENOTEMPTY", "EPERM"]);
 function remove(at, why = () => {}) {
+  for (let tries = 1; ; tries++) {
+    try {
+      fs.rmSync(at, { recursive: true, force: true });
+      const left = lstat(at);
+      if (left && left.isDirectory()) fs.rmdirSync(at);
+      else if (left) fs.unlinkSync(at);
+      return true;
+    } catch (err) {
+      // Node 24 gives an error it has no words for no code.
+      if (tries > 5 || (err.code && !AGAIN.has(err.code))) {
+        why(err);
+        return false;
+      }
+    }
+    pause(100 * tries);
+  }
+}
+// Removes what is at `at`, a name every run gives, as a lock's, in one go: a
+// run that waits for it makes its own there at once, which a second look
+// would take for this one.
+function removeOnce(at) {
   try {
     fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    return true;
-  } catch (err) {
-    why(err);
-    return false;
+  } catch {
+    // Taken over by its age.
   }
 }
 
@@ -610,13 +638,13 @@ async function lock(dir, base = dir) {
       fs.mkdirSync(at);
       made = true;
       fs.writeFileSync(path.join(at, "pid"), String(process.pid));
-      return () => remove(at);
+      return () => removeOnce(at);
     } catch (err) {
       // Taken over before it got its pid, its run held up for seconds: it
       // is lost, and the next try is as good as the first.
       if (!(made && err.code === "ENOENT")) {
         // One that could not get its pid, as on a full disk, is not left.
-        if (made) remove(at);
+        if (made) removeOnce(at);
         if (made || err.code !== "EEXIST") throw Object.assign(err, { at: path.relative(base, at) });
       }
     }
@@ -1479,7 +1507,7 @@ function sweep(folder) {
     const m = PART.exec(entry.name);
     const at = path.join(folder, entry.name);
     // What a run killed as it took over a lock left next to it.
-    if (LEFT.test(entry.name) && mine(at) && Date.now() - touched(at) >= STALE) remove(at);
+    if (LEFT.test(entry.name) && mine(at) && Date.now() - touched(at) >= STALE) removeOnce(at);
     if (!m || !entry.isDirectory() || ours.has(at) || !mine(at)) continue;
     const pid = Number(m[1]);
     if (Date.now() - touched(at) < STALE || (pid !== process.pid && running(pid))) continue;
@@ -1501,5 +1529,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, say, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
+module.exports = { begin, within, heldBackIn, shown, said, say, aftermath, noticed, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };
