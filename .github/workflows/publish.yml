@@ -15,6 +15,9 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
         node: [22, 24]
     runs-on: ${{ matrix.os }}
+    # Twice the longest run of late, 27 minutes: GitHub's own limit would let
+    # one that hangs go on for six hours.
+    timeout-minutes: 60
 
     permissions:
       contents: read
@@ -33,7 +36,9 @@ jobs:
       - name: Let Chrome start
         run: if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
 
+      # It takes half a minute, and apt-get has hung for 15 minutes.
       - name: Install ffmpeg
+        timeout-minutes: 10
         run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
 
       - name: Test
@@ -42,6 +47,8 @@ jobs:
   publish:
     needs: test
     runs-on: ubuntu-latest
+    # It takes 15 seconds.
+    timeout-minutes: 15
 
     permissions:
       contents: read

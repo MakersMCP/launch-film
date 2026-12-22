@@ -129,3 +129,19 @@ test("the workflows test on ubuntu-22.04, ubuntu-24.04 and ubuntu-latest with No
   assert.match(publish, /^ {4}needs: test$/m);
   assert.match(publish, /npm publish --provenance --access public/);
 });
+
+// GitHub lets a job go on for six hours, and an apt-get that hangs holds it for
+// as long. A release's tag is no branch: its tests ran twice at once.
+test("each job of the workflows ends by itself, and so does each step that runs apt-get, and test.yml runs for branches and no tag", () => {
+  const limits = { "test.yml": { test: 60, "ffmpeg-4-4": 20 }, "publish.yml": { test: 60, publish: 15 } };
+  for (const [file, jobs] of Object.entries(limits)) {
+    const lines = jobsOf(file);
+    assert.deepEqual(Object.keys(lines), Object.keys(jobs), file);
+    for (const [job, minutes] of Object.entries(jobs)) {
+      assert.deepEqual([...lines[job].matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((m) => Number(m[1])), [minutes], `${file} ${job}`);
+      for (const step of lines[job].split(/^ {6}- /m).slice(1)) if (step.includes("apt-get")) assert.match(step, /^ {8}timeout-minutes: 10$/m, `${file} ${job}: ${step}`);
+    }
+  }
+  const text = fs.readFileSync(path.join(__dirname, "..", ".github", "workflows", "test.yml"), "utf8");
+  assert.match(text, /^on:\n {2}push:\n {4}branches: \["\*\*"\]\n {2}pull_request:\n/m);
+});
