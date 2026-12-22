@@ -1344,6 +1344,17 @@ function endAll() {
   temps.clear();
 }
 
+// A text said on stderr: a progress line, a note or the last line, written
+// whole before anything goes on, as the process can end right after it
+// (params.js writeAll). A reader that has taken nothing for the 10 s
+// writeAll waits is not waited for again until it has taken something, and
+// what the pipe has room for goes in at once, so a run with more to say, as
+// a plan with --verbose has all of easybrandkit's words, waits on it once.
+let unread = false;
+function say(text) {
+  unread = !writeAll(2, text, unread ? 0 : undefined);
+}
+
 // Ctrl-C, SIGTERM or SIGHUP: the signal goes on to the processes the runs
 // started, so easybrandkit under npx and Chrome can end on their own; those
 // still running after STOP_WAIT are killed. Then the runs and temp folders
@@ -1355,10 +1366,8 @@ function onSignal(name) {
   stopping = name;
   settle(name, () => {
     endAll();
-    // Written whole at once, as the process ends by the signal right after
-    // (params.js writeAll, which gives up once a reader has taken nothing
-    // for 10 s).
-    writeAll(2, `launch-film: stopped${told.length ? `, so ${[...new Set(told)].join(" and ")}` : ""}\n`);
+    // Written whole at once, as the process ends by the signal right after.
+    say(`launch-film: stopped${told.length ? `, so ${[...new Set(told)].join(" and ")}` : ""}\n`);
     for (const s of SIGNALS) process.removeListener(s, onSignal);
     // Where the signal does not end the process (Windows), the exit code
     // a shell gives for it.
@@ -1489,5 +1498,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { begin, within, heldBackIn, shown, said, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
+module.exports = { begin, within, heldBackIn, shown, said, say, aftermath, noticed, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, fetching, socketFits, PART_NAME_MOST, PID_MOST, STALE, LOCK, SOCKET_ROOM };

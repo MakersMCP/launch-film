@@ -13,7 +13,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
-const { tmp, preload } = require("./tmp");
+const { tmp, preload, EASYBRANDKIT_START } = require("./tmp");
 
 const root = path.join(__dirname, "..");
 const CLI = path.join(root, "bin", "launch-film.js");
@@ -300,17 +300,22 @@ test("a long refusal or failure reaches a reader that reads slowly whole, and th
 // launch-film's verify: with a reader of stderr that never reads, the same
 // failure held the process for good, past a SIGTERM too, as the write that
 // waits for the pipe to take its words had no end. It gives up once the
-// pipe has taken nothing for 10 s, and the process ends.
-test("a failure written to a stderr nobody reads ends the process once the pipe has taken nothing for 10 s, a SIGTERM sent meanwhile too, and leaves no process", async () => {
+// pipe has taken nothing for 10 s, and the process ends. A run with more to
+// say waits so once: a plan with --verbose, whose easybrandkit said more
+// than a pipe holds, waited 10 s for each part of it.
+test("a failure written to a stderr nobody reads ends the process once the pipe has taken nothing for 10 s, a SIGTERM sent meanwhile too, as does a plan with --verbose whose easybrandkit says more than a pipe holds, and none leaves a process", async () => {
   const kitDir = path.join(dir, "stuck-kit");
   fs.cpSync(fixture, kitDir, { recursive: true });
   const brandFile = path.join(kitDir, "brand.json");
   const brand = JSON.parse(fs.readFileSync(brandFile, "utf8"));
   brand.logos = Array.from({ length: 3000 }, (_, i) => ({ file: `/outside/of/the/kit/logo-${i}-${"x".repeat(40)}.png`, where: "header" }));
   fs.writeFileSync(brandFile, JSON.stringify(brand));
-  for (const signal of [null, "SIGTERM"]) {
+  const loud = path.join(dir, "stuck-loud");
+  fs.mkdirSync(loud);
+  fs.writeFileSync(path.join(loud, "easybrandkit.js"), `${EASYBRANDKIT_START}process.stderr.write(("x".repeat(99) + "\\n").repeat(4500), () => process.exit(1));\n`);
+  await Promise.all([["failure", null, "--brand", kitDir], ["stopped", "SIGTERM", "--brand", kitDir], ["verbose", null, "--easybrandkit", path.join(loud, "easybrandkit.js"), "--verbose"]].map(async ([name, signal, ...more]) => {
     const started = Date.now();
-    const child = spawn(process.execPath, [CLI, "plan", "https://acme-notes.example", "--brand", kitDir, "--words", words, "--out", path.join(dir, `stuck-out-${signal}`)],
+    const child = spawn(process.execPath, [CLI, "plan", "https://acme-notes.example", "--words", words, "--out", path.join(dir, `stuck-out-${name}`), ...more],
       { cwd: dir, env: { ...process.env, LAUNCH_FILM_CONFINE: "1" }, stdio: ["ignore", "ignore", "pipe"] });
     // Never read: the pipe fills and stays full.
     child.stderr.pause();
@@ -319,11 +324,11 @@ test("a failure written to a stderr nobody reads ends the process once the pipe 
     const took = Date.now() - started;
     if (!ended) child.kill("SIGKILL");
     child.stderr.destroy();
-    assert.ok(ended, `the process still ran after ${took} ms`);
-    assert.ok(took < 20000, `it took ${took} ms`);
-    assert.ok(took >= 9000, `it gave up after ${took} ms, before the reader had taken nothing for 10 s`);
+    assert.ok(ended, `${name}: the process still ran after ${took} ms`);
+    assert.ok(took < 20000, `${name}: it took ${took} ms`);
+    assert.ok(took >= 9000, `${name}: it gave up after ${took} ms, before the reader had taken nothing for 10 s`);
     assert.throws(() => process.kill(child.pid, 0), { code: "ESRCH" });
-  }
+  }));
 });
 
 // What the flags' tests refuse, through the parameters: the same exit code

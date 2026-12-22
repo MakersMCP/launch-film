@@ -17,8 +17,8 @@ if (require.main === module && !process.env.UV_THREADPOOL_SIZE) process.env.UV_T
 
 const fs = require("fs");
 const path = require("path");
-const { listen, within, heldBackIn, shown, said, aftermath, noticed, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
-const { paramsForm, takeParams, removedWords, endInTime, writeAll, cut, cutJson } = require("../src/params");
+const { listen, within, heldBackIn, shown, said, say, aftermath, noticed, stopping, exit, reason, save, copyPlain, pastDisk, PART_NAME_MOST, PID_MOST } = require("../src/out");
+const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, fromStart } = require("../src/confine");
 const { toJson } = require("../src/json");
@@ -714,9 +714,6 @@ const passedOn = (text) => shown(text).replace(/\r\n/g, "\n").split("\n").map(on
 // listing's site or easybrandkit's last words (store.js): on one line, its
 // controls written as their escapes.
 const sayLine = (text) => say(`${oneLine(shown(String(text).replace(/\n$/, "")))}\n`);
-// Written whole before anything goes on, as the process can end right
-// after (params.js, writeAll): a progress line, a note or the last line.
-const say = (text) => writeAll(2, text);
 // A message as the line that says it: after "launch-film: ", unless it names
 // launch-film itself first, as "launch-film needs ffmpeg, and ..." does.
 const lineOf = (text) => `${/^launch-film /.test(text) ? "" : "launch-film: "}${text}\n`;
