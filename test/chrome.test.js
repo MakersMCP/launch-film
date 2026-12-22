@@ -355,9 +355,10 @@ fs.createReadStream("", { fd: 3 }).on("data", (d) => {
 });
 setTimeout(() => process.exit(0), 40000);
 `, { mode: 0o755 });
-  // launch-film's wait for an answer cut from 60 s to 2.
+  // launch-film's wait for an answer cut from 60 s to 2, but for the first one,
+  // which the stand-in answers: a busy machine takes longer than 2 s to start it.
   const stub = path.join(dir, "stub.js");
-  fs.writeFileSync(stub, "const real = global.setTimeout;\nglobal.setTimeout = (fn, ms, ...rest) => real(fn, ms === 60000 ? 2000 : ms, ...rest);\n");
+  fs.writeFileSync(stub, "const real = global.setTimeout;\nlet waits = 0;\nglobal.setTimeout = (fn, ms, ...rest) => real(fn, ms === 60000 && waits++ ? 2000 : ms, ...rest);\n");
   const temp = tmp();
   const pid = path.join(dir, "chrome.pid");
   const r = spawnSync(process.execPath, ["--require", stub, "-e", `require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).launch({ W: 320, H: 240 }).then(() => console.log("started"), (err) => console.log(err.message))`],
