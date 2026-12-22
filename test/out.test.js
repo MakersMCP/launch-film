@@ -1240,6 +1240,29 @@ test("several runs that find a lock a killed run left take it over one at a time
   }
 });
 
+// A lock has one name for every run, so a run lets go of its own by one
+// removal: one that looks again whether anything is left there, as the
+// removal of a part folder does, finds the lock the next run has just made
+// and takes that, and two runs then put their files in place at once.
+test("a run that lets go of its lock leaves the one another run makes there as soon as it is gone", async () => {
+  const dir = tmp();
+  const lock = path.join(dir, ".launch-film-commit");
+  const real = fs.rmSync;
+  let removed = 0;
+  fs.rmSync = (at, ...rest) => {
+    real(at, ...rest);
+    if (String(at) !== lock || removed++) return;
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, "pid"), String(process.ppid));
+  };
+  try {
+    await out.within(dir, async (run) => fs.writeFileSync(run.out("film.mp4"), "a film"));
+  } finally {
+    fs.rmSync = real;
+  }
+  assert.deepEqual([removed, snap(dir)], [1, { ".launch-film-commit/": "folder", ".launch-film-commit/pid": String(process.ppid), "film.mp4": "a film" }]);
+});
+
 test("a lock that lost its way to another run before it got its pid is tried again", async () => {
   const dir = tmp();
   write(dir, { "film.mp4": "old film" });
