@@ -517,12 +517,10 @@ function copyPlain(from, to, real = fs.realpathSync.native(from)) {
   }, [real]);
 }
 
-// A name on one line: a line break or another control character in it, a
-// format character such as a bidi control, which turns what follows around
-// (kit lessons 3.18), and a backslash, are written escaped, as in
-// launch-film-kept.txt, which a person reads with cat.
-const ESCAPES = { "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
-const plain = (name) => String(name).replace(/[\\\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => ESCAPES[c] || (c.codePointAt(0) > 0xffff ? `\\u{${c.codePointAt(0).toString(16)}}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+// A name on one line, as a message has it (confine.js, oneLine), and a
+// backslash in it doubled, as in launch-film-kept.txt, which a person reads
+// with cat.
+const plain = (name) => oneLine(String(name).replace(/\\/g, "\\\\"));
 
 // Removes what is at `at`, under a name no other run gives, and returns
 // whether it is gone: a folder another program is still writing to, or holds

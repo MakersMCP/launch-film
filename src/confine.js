@@ -13,6 +13,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { UNSHOWN, unneeded } = require("./unseen");
 
 function confined() {
   const value = process.env.LAUNCH_FILM_CONFINE;
@@ -101,12 +102,11 @@ function realOf(folder) {
 
 // The characters that act on a terminal, start a line of their own, turn
 // what follows around or show nothing, one set for a message (oneLine), a
-// report (md) and JSON (json.js, toJson): the controls, the line and
-// paragraph separators, the format characters, as the bidi controls, the
-// zero-width ones and the tags are, the others Unicode has a reader pass
-// over, as the Hangul fillers and the selectors of a character's variants
-// are, and half a character (kit lessons 3.18).
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029\p{Default_Ignorable_Code_Point}]/gu;
+// report (md), JSON (json.js, toJson) and the note a run leaves on files it
+// set aside (out.js): the controls, the line and paragraph separators, half
+// a character, and those no screen shows (unseen.js; kit lessons 3.18).
+const HIDES = String.raw`\p{Cc}\p{Cs}\u2028\u2029${UNSHOWN}`;
+const HIDDEN = new RegExp(`[${HIDES}]`, "gu");
 
 // A name as a message shows it, on one line: a line break or another
 // character of HIDDEN in it is written escaped, as a line of its own could
@@ -150,28 +150,17 @@ function fromStart(file) {
 // A name from outside, as a film's file name, a timeline's labels or a
 // font's name, for a Markdown report (CHECK.md, STILLS.md): as it is when it
 // is plain, letters, digits, _, . and - but not first; else on one line,
-// each character of HIDDEN as ? but one a word or an emoji needs (needed),
-// and each that Markdown reads as code, emphasis, a link, HTML, a heading or
-// a table cell after a backslash, so it adds no line, heading or link of its
-// own to a report agents read (kit lessons 3.18; reframekit's lib/text.js
-// md). A film named with an escape and U+202E put both into CHECK.md's
-// heading as they were.
+// each character of HIDDEN as ? but one a word or an emoji needs, by the
+// rule every kit has (unseen.js, unneeded), and each that Markdown reads as
+// code, emphasis, a link, HTML, a heading or a table cell after a backslash,
+// so it adds no line, heading or link of its own to a report agents read
+// (kit lessons 3.18; reframekit's lib/text.js md). A film named with an
+// escape and U+202E put both into CHECK.md's heading as they were.
 const PLAIN = /^\w[\w.-]*$/;
+const NEEDLESS = unneeded(HIDES);
 const md = (name) => {
   const text = String(name);
-  return PLAIN.test(text) ? text : text.replace(HIDDEN, (c, at) => (needed(c, text.slice(Math.max(0, at - 2), at)) ? c : "?")).replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
+  return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]/g, "\\$&").replace(/^[-+]/, "\\$&");
 };
-
-// Whether the text before `c` needs it: a joiner after a letter outside
-// ASCII, a mark, an emoji or its skin tone, as Persian, the scripts of India
-// and emoji have them, and a selector after a character that has variants.
-// As easycaptionkit's lib/text.js keptHidden reads it.
-function needed(c, before) {
-  const last = Array.from(before).pop() || "";
-  if (/[\u200c\u200d]/.test(c)) return last > "\u007f" && /[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]/u.test(last);
-  if (/[\ufe0e\ufe0f]/.test(c)) return /[\p{Extended_Pictographic}\p{Ideographic}#*0-9]/u.test(last);
-  if (/[\ufe00-\ufe0d\u{e0100}-\u{e01ef}]/u.test(c)) return /\p{Ideographic}/u.test(last);
-  return /[\u180b-\u180f]/.test(c) && /(?=\p{L})\p{Script=Mongolian}/u.test(last);
-}
 
 module.exports = { confined, outside, placeOf, placeIn, realOf, said, saidPath, fromStart, oneLine, md, HIDDEN };
