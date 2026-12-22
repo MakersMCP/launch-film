@@ -114,7 +114,7 @@ function easybrandkitCommands(given = "") {
 // newer: it is asked its version, with its path and --version alone on its
 // command line, as easybrandkit answers it with its release alone. One
 // that does not answer so, as an easybrandkit that cannot start, is told of
-// as giving none.
+// as giving none, with the error Node ended it with (lastLines).
 //
 // Each command is asked once in a run, its answer kept with the file it
 // runs as it was then: a plan asks it as the run begins, where an older one
@@ -148,7 +148,11 @@ function versionProblem([cmd, ...pre]) {
   const said = String(r.stdout || "").trim();
   const m = /^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-\S+)?$/.exec(said);
   if (r.error || r.status !== 0 || !m) {
-    const why = r.error ? (r.error.code === "ETIMEDOUT" ? "it did not answer within two minutes" : `it could not be started, ${r.error.code || r.error.message}`) : r.status !== 0 ? `it ended with ${r.signal || `exit code ${r.status}`}` : "it gave none";
+    const kept = lastLines();
+    kept.add(String(r.stderr || ""));
+    const thrown = kept.thrown();
+    const why = r.error ? (r.error.code === "ETIMEDOUT" ? "it did not answer within two minutes" : `it could not be started, ${r.error.code || r.error.message}`)
+      : r.status !== 0 ? `it ended with ${r.signal || `exit code ${r.status}`}${thrown ? `: ${confine.said(thrown, 300)}` : ""}` : "it gave none";
     return `gave no version of easybrandkit's when asked with --version (${why})`;
   }
   const needed = EASYBRANDKIT.takesParams.split(".").map(Number);
@@ -462,8 +466,8 @@ function runOnce(command, url, dir, log, namedBy = "") {
       if (code === 0 && fs.existsSync(path.join(dir, "brand.json"))) return resolve(path.join(dir, "brand.json"));
       // npm's notices and warnings, as the one npx prints as it ends when a
       // newer npm is out, are not easybrandkit's words: its last two lines
-      // are.
-      const said = out.trim().split("\n").filter((line) => line.trim() && !/^npm (?:notice|warn)\b/i.test(line)).slice(-2).join(" ");
+      // are, or, where Node ended it on an error, that error's line.
+      const said = kept.thrown() || out.trim().split("\n").filter((line) => line.trim() && !/^npm (?:notice|warn)\b/i.test(line)).slice(-2).join(" ");
       // npm's own error lines mean npx could not fetch easybrandkit (no such
       // package, no network) before it ran; easybrandkit never prints them.
       const npm = /^npm (?:error|ERR!) code \S+/m.exec(out) || /^npm (?:error|ERR!) .+/m.exec(out);
@@ -481,11 +485,16 @@ function runOnce(command, url, dir, log, namedBy = "") {
 // line of a folder it could not make cut in its middle, where its reason,
 // "(ENAMETOOLONG)", stood between two paths of 4000 bytes. A line that is
 // still longer keeps its start and its end; of a line that comes longer
-// than LINE_HELD, only its start and its end are held as it comes.
+// than LINE_HELD, only its start and its end are held as it comes. Where Node
+// ended the program on an error nothing caught, thrown() gives the line that
+// names the error, held apart, as more lines than LINES_KEPT can follow it:
+// the calls that led to it, and Node's own version, the last. "" elsewhere.
 const LINE_MOST = 3000;
 const LINES_KEPT = 8;
 const WORD_MOST = 200;
 const LINE_HELD = 65536;
+const THROWN = /^(?:Uncaught )?[\w$]*(?:Error|Exception)\b[^:]*: \S/;
+const NODE_ENDED = /^Node\.js v\d+\.\d+\.\d+/;
 const toldLine = (line) => {
   const short = line.replace(new RegExp(`\\S{${WORD_MOST + 1},}`, "g"), (word) => `${word.slice(0, WORD_MOST / 2 - 2)}...${word.slice(2 - WORD_MOST / 2)}`);
   return short.length > LINE_MOST ? `${short.slice(0, LINE_MOST / 2)}...${short.slice(-LINE_MOST / 2)}` : short;
@@ -493,10 +502,12 @@ const toldLine = (line) => {
 function lastLines() {
   const lines = [];
   let line = "";
+  let thrown = "";
   return {
     add(text) {
       for (const [i, piece] of String(text).split("\n").entries()) {
         if (i > 0) {
+          if (THROWN.test(line)) thrown = toldLine(line);
           lines.push(toldLine(line));
           if (lines.length > LINES_KEPT) lines.shift();
           line = "";
@@ -506,6 +517,7 @@ function lastLines() {
       }
     },
     text: () => [...lines, toldLine(line)].join("\n"),
+    thrown: () => (NODE_ENDED.test([...lines, line].filter((one) => one.trim()).pop() || "") ? thrown : ""),
   };
 }
 

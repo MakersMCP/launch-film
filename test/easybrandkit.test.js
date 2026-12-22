@@ -535,6 +535,31 @@ test("npm's notices and warnings are not given as the reason easybrandkit failed
   });
 });
 
+// Node ends a program on an error it did not catch with the error's line, the
+// calls that led to it and its own version: the last two of those lines, as
+// "at node:internal/... Node.js v22.22.1", said nothing of why.
+test("an easybrandkit that Node ends on an error it did not catch is told by that error's line, as it is asked its version and as it runs, and one that ends otherwise by its own last lines", { skip: noChromeHere }, async () => {
+  const dir = fs.realpathSync.native(tmp());
+  const file = path.join(dir, "easybrandkit.js");
+  const failing = async (code, asked = 'console.log("0.5.0"); process.exit(0);') => {
+    fs.writeFileSync(file, `if (process.argv.includes("--version")) { ${asked} }\nlet read = ""; process.stdin.on("data", (d) => (read += d)).on("end", () => { console.log("Opening the site..."); ${code} });`);
+    return (await runEasybrandkit("https://acme-notes.example/", path.join(dir, "out"), { command: file }).then(() => ({ message: "made" }), (err) => err)).message;
+  };
+  const deep = "const down = (n) => (n ? down(n - 1) : (() => { throw new RangeError('its own words'); })()); setTimeout(() => down(20), 1);";
+  assert.equal(await failing(deep), "easybrandkit failed (exit 1): RangeError: its own words");
+  assert.equal(await failing("Promise.reject(Object.assign(new TypeError('of a promise\\nand more'), { code: 'EOWN' }));"), "easybrandkit failed (exit 1): TypeError: of a promise");
+  // An error it caught and told of, or that is none of Node's, is its own to tell.
+  assert.equal(await failing("console.error('TypeError: passed over\\neasybrandkit: Could not open it.'); process.exitCode = 1;"), "easybrandkit failed (exit 1): TypeError: passed over easybrandkit: Could not open it.");
+  assert.match(await failing("", "throw new Error('its \\u001b[2Jwords');"), /gave no version of easybrandkit's when asked with --version \(it ended with exit code 1: Error: its \\u001b\[2Jwords\), and /);
+  // A hook NODE_OPTIONS names from the folder the run starts in is not in the
+  // one easybrandkit starts in, so launch-film starts and easybrandkit does
+  // not, where up to 0.3.5 it started in the run's folder too.
+  fs.writeFileSync(path.join(dir, "hook.js"), "");
+  const r = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", path.join(dir, "film"), "--easybrandkit", file], { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...process.env, NODE_OPTIONS: "--require ./hook.js" } });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, /^launch-film: --easybrandkit "[^"]+" gave no version of easybrandkit's when asked with --version \(it ended with exit code 1: Error: Cannot find module '\.\/hook\.js'\), and /);
+});
+
 test("a bot check says what to do instead", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
