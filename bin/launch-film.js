@@ -480,10 +480,12 @@ function build(r, start = null) {
     named(value, what);
     if (knows(value) && bytes(at(value)) > PATH_MOST) throw new ArgumentError(`${what} ${cut(value)} is ${bytes(at(value))} bytes as a whole path, longer than the ${PATH_MOST} a path may have: give ${give} whose whole path takes at most ${PATH_MOST} bytes`);
   };
-  // Each is noted as well, for the run to ask the disk for (asked).
+  // Each is noted as well, for the run to ask the disk for (asked). `linked`
+  // is what to do where a folder nobody named, the one a command makes beside
+  // what it reads, is a link.
   const writes = [];
-  const writable = (folder, room, what, who, give) => {
-    if (knows(folder)) writes.push({ folder: at(folder), room, what, who, give });
+  const writable = (folder, room, what, who, give, linked = null) => {
+    if (knows(folder)) writes.push({ folder: at(folder), room, what, who, give, linked });
     if (knows(folder) && bytes(at(folder)) + room > PATH_MOST) throw new ArgumentError(`${what} is ${bytes(at(folder))} bytes as a whole path, and ${who} makes paths up to ${room} bytes longer in it, past the ${PATH_MOST} a path may have: ${give} whose whole path takes at most ${PATH_MOST - room} bytes`);
   };
   const reads = rest[0];
@@ -503,14 +505,14 @@ function build(r, start = null) {
   // given, or the one it makes beside what it reads.
   const beside = (name) => path.join(path.dirname(at(reads)), name);
   if ((command === "check" || command === "frames") && raw.has("out")) writable(raw.get("out"), SCAN_ROOM, `--out ${cut(raw.get("out"))}`, command, "give a folder");
-  else if ((command === "check" || command === "frames") && knows(reads)) writable(beside(command), SCAN_ROOM, `The folder by default, ${cut(beside(command))},`, command, "give a folder with --out,");
+  else if ((command === "check" || command === "frames") && knows(reads)) writable(beside(command), SCAN_ROOM, `The folder by default, ${cut(beside(command))},`, command, "give a folder with --out,", "give the folder with --out");
   if (command === "render" && raw.has("output") && knows(raw.get("output"))) {
     const film = at(raw.get("output"));
     writable(path.dirname(film), renderRoom(path.basename(film)), `The folder of --output ${cut(raw.get("output"))}`, "a render", "give a file in a folder");
   } else if (command === "render" && !raw.has("output") && knows(reads)) {
     writable(beside("."), renderRoom("film.mp4"), `The film's folder, ${cut(beside("."))},`, "a render", "give --output a file in a folder");
   }
-  if (takes === "stills <film.json>" && knows(reads)) writable(beside("stills"), STILLS_ROOM, `The stills' folder, ${cut(beside("stills"))},`, "a run of stills", "move the film's folder, for a stills/ in it");
+  if (takes === "stills <film.json>" && knows(reads)) writable(beside("stills"), STILLS_ROOM, `The stills' folder, ${cut(beside("stills"))},`, "a run of stills", "move the film's folder, for a stills/ in it", "take it away, and the stills go in a new folder there");
   const length = (value) => (Array.isArray(value) ? value.reduce((sum, item) => sum + bytes(item) + 1, 0) : bytes(value));
   for (const key of LISTS) if (raw.has(key) && length(raw.get(key)) > LIST_MOST) throw new ArgumentError(`--${key} is ${Math.ceil(length(raw.get(key)) / 1024)} KB, more than the ${LIST_MOST / 1024} KB it may hold`);
   if (raw.has("cuts") && length(raw.get("cuts")) > CUTS_MOST) throw new ArgumentError(`--cuts is ${Math.ceil(length(raw.get("cuts")) / 1024)} KB, more than the ${CUTS_MOST / 1024} KB a file of cuts may hold`);
@@ -664,6 +666,13 @@ function settled(options) {
 // to its end, and then failed in Node's words. A whole path within the bound
 // build holds it to can still be too long for macOS, which counts it with the
 // links on it followed, as /tmp is a link to /private/tmp there.
+//
+// A check/, frames/ or stills/ beside the film or the film.json that is a
+// link leads to a folder nobody named, and the film's own folder can come
+// from someone else: the run would put its files there, over any of the same
+// names, so it is refused. A folder given with --out is the person's choice
+// and may be a link, and so may the frames/ of a film in one go and the
+// stills/ of a site's, in the folder that run makes or is given.
 function asked({ takes, rest, flags, writes }) {
   const bytes = (text) => Buffer.byteLength(text);
   const refuse = (past, what, long) => {
@@ -676,7 +685,10 @@ function asked({ takes, rest, flags, writes }) {
     if (flags[key] !== undefined && !(key === "easybrandkit" && isBare(flags[key]))) files.push([flags[key], `--${key} ${cut(flags[key])}`]);
   }
   for (const [file, what] of files) refuse(pastDisk(file), what, "longer than the system takes: give one");
-  for (const { folder, room, what, who, give } of writes) refuse(pastDisk(folder, room), what, `and ${who} makes paths up to ${room} bytes longer in it, longer than the system takes: ${give}`);
+  for (const { folder, room, what, who, give, linked } of writes) {
+    refuse(pastDisk(folder, room), what, `and ${who} makes paths up to ${room} bytes longer in it, longer than the system takes: ${give}`);
+    if (linked && isLink(folder)) throw new Error(`${what} is a link: ${linked}`);
+  }
   if (flags.output === undefined) return;
   // The film's own name and its timeline's, in the folder asked for above.
   const film = path.resolve(flags.output);
@@ -761,6 +773,13 @@ const where = (file) => oneLine(fromStart(shown(file)) || shown(file));
 const isDir = (file) => {
   try {
     return fs.statSync(file).isDirectory();
+  } catch {
+    return false;
+  }
+};
+const isLink = (file) => {
+  try {
+    return fs.lstatSync(file).isSymbolicLink();
   } catch {
     return false;
   }

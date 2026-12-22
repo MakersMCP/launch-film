@@ -11,6 +11,7 @@ const { checkFilm, parseExpect, parseSeconds, parseAllow, judgeStretches } = req
 const { readCues } = require("../src/cues");
 const { detectCuts, givenCuts, readTimeline, saveFrames } = require("../src/frames");
 const draw = require("../src/draw");
+const { cut } = require("../src/params");
 
 const skip = !available() ? "ffmpeg not found" : false;
 const { tmp, preload, sh } = require("./tmp");
@@ -602,6 +603,37 @@ test("a check next to a film in a folder it cannot write in names that folder", 
   } finally {
     fs.chmodSync(dir, 0o755);
   }
+});
+
+// Where no --out names a folder, check, frames and stills write to one beside
+// what they read. One there that was a link took the new files in the folder
+// it led to, over files of the same names, though nobody had named that
+// folder: the film's own folder can come from someone else.
+test("a check/, frames/ or stills/ beside the film that is a link is refused before any work, and a link given with --out takes the files", { skip: process.platform === "win32" ? "links need rights on Windows" : skip }, async () => {
+  const dir = tmp();
+  const file = await film(dir);
+  fs.writeFileSync(path.join(dir, "film.json"), "{}");
+  const elsewhere = tmp();
+  const own = { "CHECK.md": "the user's own report", "sheet.jpg": "the user's own sheet" };
+  for (const [name, text] of Object.entries(own)) fs.writeFileSync(path.join(elsewhere, name), text);
+  const there = () => Object.fromEntries(fs.readdirSync(elsewhere).map((name) => [name, fs.readFileSync(path.join(elsewhere, name), "utf8")]));
+  for (const name of ["check", "frames"]) fs.symlinkSync(elsewhere, path.join(dir, name));
+  // One that leads nowhere is refused as the link it is too.
+  fs.symlinkSync(path.join(dir, "none"), path.join(dir, "stills"));
+  const said = (what, name, then) => `launch-film: ${what} ${cut(path.join(dir, name))}, is a link: ${then}\n`;
+  const runs = [["check", file], ["frames", file], ["stills", path.join(dir, "film.json")]].map((args) => cli(args));
+  assert.deepEqual(runs.map((r) => [r.status, r.stderr]), [
+    [1, said("The folder by default,", "check", "give the folder with --out")],
+    [1, said("The folder by default,", "frames", "give the folder with --out")],
+    [1, said("The stills' folder,", "stills", "take it away, and the stills go in a new folder there")],
+  ]);
+  assert.deepEqual(there(), own);
+  // Named, each is the person's choice, and the files go where it leads.
+  assert.equal(cli(["frames", file, "--out", path.join(dir, "frames")]).status, 0);
+  assert.ok(there()["clip-1-a.jpg"] && there()["sheet.jpg"] !== own["sheet.jpg"]);
+  assert.equal(cli(["check", file, "--out", path.join(dir, "check")]).status, 0);
+  assert.match(there()["CHECK.md"], /^# /);
+  assert.ok(["check", "frames"].every((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink()));
 });
 
 test("a check that cannot take over a lock left in its folder says why once", { skip: noShell }, async () => {
