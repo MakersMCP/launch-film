@@ -14,7 +14,7 @@ const { readBrand } = require("../src/brand");
 const { readDoc, copyRead } = require("../src/doc");
 const { tell, tellPicture } = require("../src/media");
 const { available, probe } = require("../src/ffmpeg");
-const { outside, placeOf } = require("../src/confine");
+const { onePlace, outside, placeOf } = require("../src/confine");
 const { tmp } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
@@ -179,6 +179,28 @@ for (const proc of [true, false]) {
     });
   });
 }
+
+// On a disk that ignores letter case Linux says where an open file is with each
+// name as it was first looked up: once a program had opened film/, every file
+// of a film given as Film/ was said to be in no folder of the film's.
+test("with LAUNCH_FILM_CONFINE set, a film's file is in its folder in whatever letters a disk that ignores letter case knows that folder, and not in another folder of such a name", { skip: process.platform !== "linux" && "/proc is Linux's" }, async (t) => {
+  const { base, film, file, write } = folders();
+  write({ brand: "brand.json" });
+  const [own, other] = ["film", "FILM"].map((name) => path.join(fs.realpathSync.native(base), name));
+  const { readlinkSync, lstatSync } = fs;
+  t.mock.method(fs, "readlinkSync", (at, ...rest) => {
+    const text = readlinkSync(at, ...rest);
+    return String(at).startsWith("/proc/self/fd/") ? text.replace(own, other) : text;
+  });
+  const problems = () => confined("1", () => loadFilm(file).problems);
+  const refused = [`the brand could not be read from brand.json: ${path.join(film, "brand.json")} ${NONE("film.json")}`];
+  assert.deepEqual(await problems(), refused, "nothing has that name");
+  fs.mkdirSync(other);
+  assert.deepEqual(await problems(), refused, "another folder has it");
+  t.mock.method(fs, "lstatSync", (at, ...rest) => lstatSync(String(at).replace(other, own), ...rest));
+  assert.deepEqual(await problems(), []);
+  assert.deepEqual([[other, own], [other, path.dirname(own)], [path.dirname(other), own]].map(([one, two]) => onePlace(one, two)), [true, false, false]);
+});
 
 // A run reads each file it is given once more, to know it again (given.js). It
 // did so before the name was held to the folder in one state of 0.4.2, and a

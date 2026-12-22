@@ -3263,6 +3263,61 @@ test("a file whose folder has another in its place as it is copied, or that is a
   }
 });
 
+// A disk that ignores letter case finds a name in any letters, and Linux says
+// where an open file is with each name as it was first looked up. A plan given
+// Marketing/brand that a program had opened as marketing/brand before was
+// refused as another's, at every try.
+test("a kit on a disk that ignores letter case is copied whatever letters its names were first looked up with, and a folder or a link by such a name is not taken for it", { skip: !LINUX && "only Linux tells where an open file is" }, (t) => {
+  const base = tmp();
+  const [from, to] = ["Kit", "copy"].map((name) => path.join(base, name));
+  write(from, { "Deep/Page.md": "page" });
+  const { readlinkSync, lstatSync } = fs;
+  const first = () => t.mock.method(fs, "readlinkSync", (at, ...rest) => {
+    const text = readlinkSync(at, ...rest);
+    return String(at).startsWith("/proc/self/fd/") && text.startsWith(from) ? base + text.slice(base.length).toUpperCase() : text;
+  });
+  first();
+  t.mock.method(fs, "lstatSync", (at, ...rest) => lstatSync(String(at).replace(/\/KIT\b/, "/Kit").replace(/\/DEEP\b/, "/Deep").replace(/\/PAGE\.MD$/, "/Page.md"), ...rest));
+  out.copyPlain(from, to);
+  t.mock.restoreAll();
+  assert.deepEqual(snap(to), { "Deep/": "folder", "Deep/Page.md": "page" });
+  // On any other disk what has such a name is another file.
+  for (const [what, make] of [
+    ["nothing", () => {}],
+    ["a link to it", () => fs.symlinkSync("Kit", path.join(base, "KIT"))],
+    ["a folder", () => {
+      fs.unlinkSync(path.join(base, "KIT"));
+      write(base, { "KIT/DEEP/PAGE.MD": "theirs" });
+    }],
+  ]) {
+    make();
+    first();
+    assert.throws(() => out.copyPlain(from, `${to}-2`), { message: "something else came in its place as it was copied: run again" }, what);
+    t.mock.restoreAll();
+  }
+});
+
+// Such a disk itself, where one can be made: a tmpfs that folds letter case.
+const FOLDS = 'mount -t tmpfs -o casefold,size=2m none "$1" && mkdir "$1/d" && chattr +F "$1/d" || exit 77; shift; exec "$@"';
+const folding = (...command) => spawnSync("unshare", ["-rm", "sh", "-c", FOLDS, "sh", ...command], { encoding: "utf8", timeout: 60_000 });
+test("on a disk that ignores letter case a kit is copied, and with LAUNCH_FILM_CONFINE set a film's file is read, in other letters than their folders were first looked up with", { skip: (!LINUX && "only Linux tells where an open file is") || (folding(tmp(), "true").status !== 0 && "no disk that ignores letter case can be made here") }, () => {
+  const mount = tmp();
+  const r = folding(mount, process.execPath, "-e", `const fs = require("fs");
+const [dir, src] = process.argv.slice(1);
+fs.mkdirSync(dir + "/marketing/brand", { recursive: true });
+fs.writeFileSync(dir + "/marketing/brand/brand.json", "the kit");
+require(src + "/out").copyPlain(dir + "/Marketing/Brand", dir + "/copy");
+process.env.LAUNCH_FILM_CONFINE = "1";
+const { outside, placeOf, judge } = require(src + "/confine");
+const why = outside(dir + "/Marketing/Brand", "brand.json", "film.json");
+const file = dir + "/Marketing/Brand/brand.json";
+const fd = fs.openSync(placeOf(file), "r");
+judge(fd, file);
+console.log(JSON.stringify([fs.readFileSync(dir + "/copy/brand.json", "utf8"), why, fs.readlinkSync("/proc/self/fd/" + fd).slice(dir.length)]));`, path.join(mount, "d"), path.join(__dirname, "..", "src"));
+  assert.equal(r.stderr, "");
+  assert.deepEqual(JSON.parse(r.stdout), ["the kit", null, "/marketing/brand/brand.json"]);
+});
+
 // ─── what a refusal says ───────────────────────────────────────────────────
 // The text of a link names the place as whoever made it wrote it. A .. in it
 // climbs from where the link before it leads.

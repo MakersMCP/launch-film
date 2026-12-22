@@ -72,7 +72,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
-const { oneLine, saidPath, placeIn, realOf } = require("./confine");
+const { oneLine, onePlace, saidPath, placeIn, realOf } = require("./confine");
 const { readDoc, asGiven, allAsGiven } = require("./doc");
 const { homeOf } = require("./given");
 const { holdWay, linkOnWay } = require("./links");
@@ -707,7 +707,7 @@ function copyFile(from, to) {
   try {
     let by = from;
     if (process.platform === "linux" && fs.existsSync(`/proc/self/fd/${fd}`)) by = `/proc/self/fd/${fd}`;
-    if (!fs.fstatSync(fd).isFile() || (by !== from && fs.readlinkSync(by) !== from)) throw new Error("something else came in its place as it was copied: run again");
+    if (!fs.fstatSync(fd).isFile() || (by !== from && !onePlace(fs.readlinkSync(by), from))) throw new Error("something else came in its place as it was copied: run again");
     fs.copyFileSync(by, to);
   } finally {
     fs.closeSync(fd);

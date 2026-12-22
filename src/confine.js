@@ -25,6 +25,28 @@ const inside = (folder, at) => {
   return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
+// Whether `a` and `b` are one place, two whole paths with no link on them, as
+// the system gives an open file's and realpath() a name's. On a disk that
+// ignores letter case a name can be written in more ways than one, and Linux
+// says where an open file is with each name as it was first looked up, whatever
+// the run wrote and the disk lists. Where two names differ, both have to lead
+// to the same file or folder, and neither may be a link.
+const lookAt = (at) => {
+  try {
+    return fs.lstatSync(at, { bigint: true });
+  } catch {
+    return null;
+  }
+};
+function onePlace(a, b) {
+  const [one, other] = [a, b].map((at) => at.split(path.sep));
+  return one.length === other.length && one.every((name, i) => {
+    if (name === other[i]) return true;
+    const [x, y] = [one, other].map((names) => lookAt(names.slice(0, i + 1).join(path.sep)));
+    return Boolean(x && y && x.ino) && !x.isSymbolicLink() && x.dev === y.dev && x.ino === y.ino;
+  });
+}
+
 // The files film.json and brand.json name in their folders, by their whole
 // paths, each with every folder it is held to, by its real place, and the name
 // of the file whose folder that is (outside, placeOf). A name is held before it
@@ -111,7 +133,8 @@ function judge(fd, file) {
 function openedIn(base, fd, file) {
   if (process.platform === "linux") {
     try {
-      return inside(base, fs.readlinkSync(`/proc/self/fd/${fd}`));
+      const at = fs.readlinkSync(`/proc/self/fd/${fd}`);
+      return inside(base, at) || onePlace(at.split(path.sep).slice(0, base.split(path.sep).length).join(path.sep), base);
     } catch {
       // No /proc, or a path longer than it gives.
     }
@@ -231,4 +254,4 @@ const md = (name) => {
   return PLAIN.test(text) ? text : text.replace(NEEDLESS, "?").replace(/[\\`*_[\]<>#|!~]|&(?=[a-z][a-z0-9]*;)/gi, (c) => REFERENCES[c] || `\\${c}`).replace(/^[-+]/, "\\$&");
 };
 
-module.exports = { confined, inside, outside, missing, placeOf, judge, placeIn, realOf, unsigned, said, saidPath, fromStart, oneLine, md, HIDDEN };
+module.exports = { confined, inside, onePlace, outside, missing, placeOf, judge, placeIn, realOf, unsigned, said, saidPath, fromStart, oneLine, md, HIDDEN };
