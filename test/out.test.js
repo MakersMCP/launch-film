@@ -1770,6 +1770,47 @@ test("ffmpeg writes over no file where something else takes the part folder's na
   }
 });
 
+// TMPDIR can name a folder in which others may change names too. /tmp is
+// none, as with its sticky bit each changes only their own.
+test("a temp folder where others may change names is held and marked as a part folder is, so something else under its name stays whole", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
+  const was = process.env.TMPDIR;
+  const temp = path.join(tmp(), "team");
+  fs.mkdirSync(temp);
+  fs.chmodSync(temp, 0o777);
+  process.env.TMPDIR = temp;
+  try {
+    for (const link of [true, false]) {
+      const prefix = `launch-film-${link ? "one" : "two"}-`;
+      // Of two that killed runs left, the one with their mark goes.
+      const [marked, bare] = ["aB3dE6", "Zz9Yy8"].map((end) => path.join(temp, `${prefix}4194000-${end}`));
+      write(marked, OTHER);
+      mark(marked);
+      write(bare, ALIKE);
+      const dir = out.tempDir(prefix);
+      assert.deepEqual([path.dirname(dir), fs.readdirSync(dir), fs.statSync(dir).mode & 0o777, fs.existsSync(marked)], [temp, [MARK], 0o700, false]);
+      whole(bare, ALIKE, "with no mark");
+      out.save(path.join(dir, "index.html"), "a page");
+      fs.renameSync(dir, path.join(temp, "moved"));
+      if (link) fs.symlinkSync(bare, dir);
+      else fs.renameSync(bare, dir);
+      const said = `${path.basename(dir)}, a folder a run made in ${temp}, is not there any more, or something else stands in its place, so nothing is moved or removed through that name; it is ${path.join(temp, "moved")} now`;
+      assert.throws(() => out.save(path.join(dir, "film.mp4"), "a film"), { message: said });
+      out.release(dir);
+      assert.deepEqual(out.noticed(), [said]);
+      whole(dir, ALIKE, "after the run");
+      // One that keeps its name goes, with all there is in it.
+      const next = out.tempDir(prefix);
+      write(next, OTHER);
+      out.release(next);
+      assert.equal(fs.existsSync(next), false);
+      fs.rmSync(path.join(temp, "moved"), { recursive: true });
+    }
+  } finally {
+    if (was === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = was;
+  }
+});
+
 test("a run stopped once something else has its part folder's name leaves that whole, and says where its own folder is", { skip: noSignals }, async () => {
   for (const link of [true, false]) {
     const base = tmp();
@@ -2602,6 +2643,7 @@ test("a run whose Chrome has a profile named lf- removes, of the folders so name
   write(temp, { [`lf-${gone}-NoTeS1/notes/keep.txt`]: "another program's", [`lf-${gone}-ChRoMe/Default/Preferences`]: prefs("/home/someone/Downloads") });
   const kept = snap(temp);
   write(temp, { [`lf-${gone}-LeFtBy/Default/Preferences`]: prefs(path.join(temp, `lf-${gone}-LeFtBy`, "Downloads")) });
+  mark(path.join(temp, `lf-${gone}-LeFtBy`));
   const user = spawn(process.execPath, ["-e", WAITS, "--", `--user-data-dir=${chrome}`], { stdio: "ignore" });
   const uses = () => {
     try {
@@ -2642,7 +2684,11 @@ test("a run removes the temp folders of runs that are gone", () => {
   const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
   const prefix = "launch-film-sweep-test-";
   const names = [`${prefix}${gone}-aB3dE6`, `${prefix}${process.pid}-Zz9Yy8`, `${prefix}${process.ppid}-Qq1Ww2`, `${prefix}Kk4Ll5`];
-  for (const name of names) fs.mkdirSync(path.join(os.tmpdir(), name));
+  for (const name of names) {
+    fs.mkdirSync(path.join(os.tmpdir(), name));
+    // As a run leaves it in a temp folder where others may change names.
+    mark(path.join(os.tmpdir(), name));
+  }
   const cleaned = [];
   const made = out.tempDir(prefix, (dir) => cleaned.push(path.basename(dir)));
   try {

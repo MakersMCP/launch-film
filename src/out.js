@@ -1369,6 +1369,22 @@ function aftermath() {
 }
 
 // ─── temp folders and processes ────────────────────────────────────────────
+// Whether others may give what this user has in the folder `place` another
+// name: it is theirs, or they may write in it and it has no sticky bit, with
+// which /tmp leaves each their own. TMPDIR can name one, as a team's folder.
+// There a temp folder is made, held and known by its mark as a part folder
+// is, and one with no such mark stays.
+function othersRename(place) {
+  if (uid() === null) return false;
+  try {
+    const s = fs.statSync(place);
+    return ![0, uid()].includes(s.uid) || (Boolean(s.mode & 0o022) && !(s.mode & 0o1000));
+  } catch {
+    // Not there: what is asked for in it says so.
+    return false;
+  }
+}
+
 // A new folder in the system's temp folder, or in the folder `place`, its
 // name `start` and six more characters. A temp folder that is not there or
 // that takes none of this user's, as TMPDIR can name one, is told as that,
@@ -1377,7 +1393,10 @@ function aftermath() {
 const NO_FOLDER = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EROFS"]);
 function newTemp(start, place = os.tmpdir()) {
   try {
-    return fs.mkdtempSync(path.join(place, start));
+    if (!othersRename(place)) return fs.mkdtempSync(path.join(place, start));
+    const dir = path.join(place, `${start}${crypto.randomBytes(3).toString("hex")}`);
+    makePart(dir);
+    return dir;
   } catch (err) {
     if (!NO_FOLDER.has(err.code)) throw err;
     throw new Error(`launch-film cannot make a folder in the temp folder ${saidPath(place)}: ${reason(err)}. Set ${process.platform === "win32" ? "TEMP" : "TMPDIR"} to a folder that is there and that you may write in`);
@@ -1471,6 +1490,10 @@ function sweepTemps(prefix, before, ours, place = os.tmpdir()) {
     const pid = Number(m[1]);
     if (pid !== process.pid && running(pid)) continue;
     if (ours && !ours(at)) continue;
+    if (othersRename(place) && !(hold(at) && known(at))) {
+      drop(at);
+      continue;
+    }
     if (before) {
       try {
         before(at);
@@ -1479,10 +1502,16 @@ function sweepTemps(prefix, before, ours, place = os.tmpdir()) {
       }
     }
     remove(at);
+    drop(at);
   }
 }
 
 function clear(dir) {
+  const other = changed(dir);
+  if (other) {
+    found.push(other.message);
+    return true;
+  }
   const before = temps.get(dir);
   if (before) {
     try {
@@ -1491,11 +1520,13 @@ function clear(dir) {
       // The folder goes all the same.
     }
   }
-  return remove(dir);
+  return remove(dir, (err) => err.changed && found.push(err.message));
 }
 
 function release(dir) {
-  if (clear(dir)) temps.delete(dir);
+  if (!clear(dir)) return;
+  temps.delete(dir);
+  drop(dir);
 }
 
 function signal(child, name) {

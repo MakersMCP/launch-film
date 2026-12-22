@@ -364,7 +364,7 @@ test("npx is started in the root folder, with an empty folder of the run's own a
     }
     assert.deepEqual(asked(), [NPM_SPEC, GITHUB_SPEC]);
     assert.notEqual(projects[0], projects[1], "each run has a project of its own");
-    assert.deepEqual(fs.readFileSync(path.join(dir, "npx.seen"), "utf8").trim().split("\n"), ["a folder"], "the project was an empty folder");
+    assert.deepEqual(fs.readFileSync(path.join(dir, "npx.seen"), "utf8").trim().split("\n").filter((name) => name !== ".launch-film-part"), ["a folder"], "the project was an empty folder but for the run's mark");
   });
 });
 
@@ -1083,7 +1083,8 @@ test("easybrandkit, named or installed, starts with launch-film's Node in an emp
       const seen = JSON.parse(fs.readFileSync(saw, "utf8"));
       assert.match(path.basename(seen.cwd), /^launch-film-work-\d+-[A-Za-z0-9]{6}$/, label);
       assert.equal(path.dirname(seen.cwd), temp, label);
-      assert.deepEqual(seen.held, [], `${label}: the folder it started in held files`);
+      // Where others may change names in the temp folder, the run's mark is in it.
+      assert.deepEqual(seen.held.filter((name) => name !== ".launch-film-part"), [], `${label}: the folder it started in held files`);
       assert.ok(!fs.existsSync(seen.cwd), `${label}: the folder it started in was left`);
       assert.deepEqual(seen.PATH.split(path.delimiter).filter((dir) => !path.isAbsolute(dir)), [], label);
       assert.equal(seen.chrome, chrome, label);
