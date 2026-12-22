@@ -37,6 +37,7 @@ const { spawn } = require("child_process");
 const { startProxy, keyOf, OWN_NAME } = require("./proxy");
 const { UNRESOLVED } = require("./address");
 const confine = require("./confine");
+const { readDoc } = require("./doc");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
 const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, socketTemp, fetching, PID_MOST } = require("./out");
@@ -430,12 +431,15 @@ function chromeArgs({ W = 1920, H = 1080, network = false, profile, proxy = 9 })
 // Preferences launch writes there before Chrome starts, which Chrome keeps,
 // naming the folder's own Downloads. Other programs may name their folders
 // lf- too, so of the folders so named that killed runs may have left, only
-// such a profile goes (out.js, tempDir). Only a plain file is read: a pipe
-// of that name would keep the read waiting.
+// such a profile goes (out.js, tempDir). It is read as a document is, by one
+// open and up to PREFERENCES_MOST (doc.js): a pipe of that name would keep the
+// read waiting, and one could come to it after a look. The 38 profiles that
+// tests of these kits had left on one machine held 19 to 35 KB of it each.
+const PREFERENCES_MOST = 1024 * 1024;
 function ownProfile(dir) {
   const file = path.join(dir, "Default", "Preferences");
   try {
-    return fs.lstatSync(file).isFile() && JSON.parse(fs.readFileSync(file, "utf8")).download.default_directory === path.join(dir, "Downloads");
+    return fs.lstatSync(file).isFile() && JSON.parse(readDoc(file, PREFERENCES_MOST)).download.default_directory === path.join(dir, "Downloads");
   } catch {
     return false;
   }

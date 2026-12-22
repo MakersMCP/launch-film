@@ -3243,3 +3243,36 @@ test("no refusal of the out folder's holds a long path whole", { skip: noLinks }
     for (const word of text.split(/[\s:;,()]+/)) assert.ok(word.length <= 320, `${what}: ${word.length} characters in one word: ${text}`);
   }
 });
+
+// ─── what an earlier run left ──────────────────────────────────────────────
+// Whether a folder named lf- is a profile launch-film left is told by the
+// Preferences in it (src/chrome.js ownProfile). They were looked at, and then
+// read by their name: a pipe there by then held the run for good.
+test("a run that clears what killed runs left does not wait at a pipe that takes the place of a profile's Preferences", { skip: process.platform !== "linux" && "the shorter name is Linux's" }, () => {
+  const base = shortTmp();
+  const temp = path.join(base, "x".repeat(40 - base.length - 1));
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+  const left = path.join(temp, `lf-${gone}-LeFtBy`);
+  write(left, { "Default/Preferences": "{}" });
+  mark(left);
+  const script = `
+const fs = require("fs");
+const { lstatSync } = fs;
+fs.lstatSync = (at, ...rest) => {
+  const seen = lstatSync(at, ...rest);
+  if (String(at).endsWith("/Default/Preferences") && seen.isFile()) {
+    fs.unlinkSync(at);
+    require("child_process").execFileSync("mkfifo", [at]);
+  }
+  return seen;
+};
+const { launch } = require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))});
+launch({ W: 100, H: 100, network: true }).then((browser) => {
+  browser.close();
+  setInterval(() => fs.readdirSync(process.env.TMPDIR).some((name) => name.startsWith("lf-" + process.pid + "-")) || process.exit(0), 20);
+});
+`;
+  const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 20_000, env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: standInChrome(tmp()), STAND_IN: "fetching", STAND_IN_SAW: path.join(tmp(), "saw") } });
+  assert.deepEqual([r.status, r.stderr], [0, ""]);
+  assert.ok(fs.lstatSync(path.join(left, "Default", "Preferences")).isFIFO(), "the pipe came to the name, and stays");
+});

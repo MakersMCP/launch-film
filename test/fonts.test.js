@@ -176,3 +176,27 @@ test("a cache folder that cannot be made, or in which no file can, leaves the ru
     web.get = saved[1];
   }
 });
+
+// The read of a pipe with nothing writing to it never ends, so the run is a
+// process of its own here, given 20 s.
+test("a cached family whose name a pipe has, or a file larger than any family is, is fetched, and its file takes the place", { skip: process.platform === "win32" && "no named pipes" }, () => {
+  const file = (dir) => path.join(dir, "fonts", "Acme_Sans-400.css");
+  const script = `
+const web = require(${JSON.stringify(path.join(__dirname, "..", "src", "web.js"))});
+web.get = async (url) => ({ ok: true, status: 200, url, headers: {}, body: /gstatic/.test(url) ? Buffer.from([1, 2, 3]) : Buffer.from(${JSON.stringify(CSS)}) });
+require(${JSON.stringify(path.join(__dirname, "..", "src", "fonts.js"))}).loadFont("Acme Sans", [400]).then((css) => process.stdout.write(css));
+`;
+  for (const put of [(at) => assert.equal(spawnSync("mkfifo", [at]).status, 0), (at) => {
+    fs.writeFileSync(at, "not the family's }");
+    fs.truncateSync(at, 17 * 1024 * 1024);
+    fs.appendFileSync(at, "}");
+  }]) {
+    const dir = tmp();
+    fs.mkdirSync(path.dirname(file(dir)));
+    put(file(dir));
+    const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 20_000, env: { ...process.env, LAUNCH_FILM_CACHE: dir } });
+    assert.deepEqual([r.status, r.stderr], [0, ""]);
+    assert.match(r.stdout, /src: url\(data:font\/woff2;base64,AQID\)/);
+    assert.equal(fs.readFileSync(file(dir), "utf8"), r.stdout);
+  }
+});

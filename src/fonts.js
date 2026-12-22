@@ -22,9 +22,13 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const web = require("./web");
+const { readDoc } = require("./doc");
 const { makeFolder } = require("./out");
 
 const MISSING_FOR = 24 * 60 * 60 * 1000;
+// The most of a kept file that is read. The largest of the 25 kept on one
+// machine holds 537 KB.
+const KEPT_MOST = 16 * 1024 * 1024;
 
 // The folder the faces are kept in, or null where it cannot be made, as
 // one whose path is longer than the system takes, or one in a folder this
@@ -61,11 +65,14 @@ async function loadFont(family, weights = [400, 700]) {
   const stem = name.replace(/ /g, "_");
   const file = dir && path.join(dir, `${stem}-${weights.join("_")}.css`);
   try {
-    const cached = fs.readFileSync(file, "utf8");
+    // Read as a document is (doc.js): runs of other people can share the
+    // cache, and a pipe of that name held the run for good.
+    const cached = readDoc(file, KEPT_MOST);
     // A file cut short (by an older release killed mid-write) is fetched again.
     if (cached.trimEnd().endsWith("}")) return cached;
   } catch {
-    // Not fetched yet.
+    // Not fetched yet, or not a file to read: the family is fetched, and its
+    // file takes that name.
   }
   // Google tells names apart by case, as the file names of a Mac or of
   // Windows do not: the note carries a digest of the name as it is asked.
