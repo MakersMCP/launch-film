@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { available, why, probe, readPixels, writePng, coverPng, mustRun, whole } = require("../src/ffmpeg");
+const { saidPath } = require("../src/confine");
 
 const skip = !available() ? "ffmpeg not found" : false;
 const { tmp } = require("./tmp");
@@ -338,7 +339,7 @@ for (const key of ["spawn", "spawnSync"]) {
 // A picture past 1023 bytes in a folder this user may not enter: ffmpeg is
 // started in that folder (forFfmpeg), which fails, and was told of as an
 // ffprobe that "could not be started: permission denied".
-test("a picture past 1023 bytes in a folder that cannot be entered is told of as that, by its whole path", { skip: noShell || (process.getuid && process.getuid() === 0 && "root enters every folder") }, () => {
+test("a picture past 1023 bytes in a folder that cannot be entered is told of as that, by its path cut in the middle", { skip: noShell || (process.getuid && process.getuid() === 0 && "root enters every folder") }, () => {
   const base = tmp();
   const at = path.join(base, ...Array.from({ length: 5 }, (_, i) => `${i}${"e".repeat(219)}`));
   fs.mkdirSync(at, { recursive: true });
@@ -349,7 +350,8 @@ test("a picture past 1023 bytes in a folder that cannot be entered is told of as
   fs.renameSync(made, tga);
   fs.chmodSync(at, 0o600);
   try {
-    assert.throws(() => readPixels(tga, 8), { message: `the folder of ${tga} cannot be entered: permission denied (EACCES)` });
+    assert.throws(() => readPixels(tga, 8), { message: `the folder of ${saidPath(tga)} cannot be entered: permission denied (EACCES)` });
+    assert.ok(saidPath(tga).endsWith("/shot.tga") && saidPath(tga).length <= 300, saidPath(tga));
   } finally {
     fs.chmodSync(at, 0o755);
   }

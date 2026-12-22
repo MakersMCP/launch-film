@@ -115,8 +115,9 @@ function forFfmpeg(args, cwd = null) {
     if (Buffer.byteLength(file) <= PICTURE_PATH_MOST || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
     // A folder this user may not enter can neither be started in nor hold
     // a picture ffmpeg could read or write: said so, naming the picture by
-    // its whole path, where the start in it failed as if ffmpeg could not
-    // be started ("ffprobe could not be started: permission denied").
+    // its path, cut in the middle as every long one, where the start in it
+    // failed as if ffmpeg could not be started ("ffprobe could not be
+    // started: permission denied").
     try {
       fs.accessSync(folder, fs.constants.X_OK);
     } catch (err) {
