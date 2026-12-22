@@ -110,6 +110,22 @@ async function stillPictures({ screen = null, shots = [], work }) {
   return files;
 }
 
+// The film's real screens, as a still's page is given them: the site's, and
+// the store screenshots or else a phone's one picture. A file that is no
+// picture is refused, as the render refuses it.
+function realScreens(clips) {
+  const serve = (file, as, named) => {
+    const info = pictureSize(file);
+    return { file: `${as}${path.extname(file).toLowerCase() === ".png" ? ".png" : ".jpg"}`, w: info.width, h: info.height, src: file, named };
+  };
+  const screenClip = clips.find((c) => c.kind === "screen");
+  const shotsClip = clips.find((c) => c.kind === "shots") || clips.find((c) => c.kind === "phone");
+  const screen = screenClip ? serve(screenClip.imageFile, "screen", `clips[${screenClip.index}].image "${said(screenClip.image)}"`) : null;
+  const shots = !shotsClip ? [] : shotsClip.imageFiles ? shotsClip.imageFiles.map((f, k) => serve(f, `shot-${k}`, `clips[${shotsClip.index}].images[${k}] "${said(shotsClip.images[k])}"`))
+    : [serve(shotsClip.imageFile, "shot-0", `clips[${shotsClip.index}].image "${said(shotsClip.image)}"`)];
+  return { screen, shots };
+}
+
 const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scene` : { screen: "the site's screen", shots: "the store screenshots", phone: "the phone", scroll: "the page scrolling", logo: "the logo close" }[clip.kind]);
 
 // Makes the stills of a film.json. Returns { dir, files, notes }. They take
@@ -176,17 +192,7 @@ async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, ru
     }
   }
 
-  // The real screens: the site's, else the store screenshots. A file that is
-  // no picture is refused, as the render refuses it.
-  const serve = (file, as, named) => {
-    const info = pictureSize(file);
-    return { file: `${as}${path.extname(file).toLowerCase() === ".png" ? ".png" : ".jpg"}`, w: info.width, h: info.height, src: file, named };
-  };
-  const screenClip = clips.find((c) => c.kind === "screen");
-  const shotsClip = clips.find((c) => c.kind === "shots") || clips.find((c) => c.kind === "phone");
-  const screen = screenClip ? serve(screenClip.imageFile, "screen", `clips[${screenClip.index}].image "${said(screenClip.image)}"`) : null;
-  const shots = !shotsClip ? [] : shotsClip.imageFiles ? shotsClip.imageFiles.map((f, k) => serve(f, `shot-${k}`, `clips[${shotsClip.index}].images[${k}] "${said(shotsClip.images[k])}"`))
-    : [serve(shotsClip.imageFile, "shot-0", `clips[${shotsClip.index}].image "${said(shotsClip.image)}"`)];
+  const { screen, shots } = realScreens(clips);
   const files = {
     ...(mark.file ? { "mark.png": fs.readFileSync(mark.file) } : {}),
     ...(square ? { "square.png": fs.readFileSync(square.file) } : {}),
@@ -252,4 +258,4 @@ function stillsReport({ outDir, filmFile, look, made, notes }) {
   return lines.join("\n");
 }
 
-module.exports = { makeStills, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, TARGETS };
+module.exports = { makeStills, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, TARGETS };

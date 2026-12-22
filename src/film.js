@@ -137,22 +137,36 @@ function loadFilm(file) {
       else if (list) problems.push(`${at}.${what} "${confine.said(rel)}" ${listed(list, CONFINED)}: give the picture itself`);
       return abs;
     };
-    const clip = { ...c, index: i, seconds };
+    // launch-film's own clip, made of the members it reads and no other, each
+    // taken by its name and judged: a clip of film.json's never goes into it
+    // whole. It did up to 0.4.1, so a member there with the name of one of
+    // launch-film's own (iconFile, logoFile, imageFile, imageFiles) stood for
+    // it, and the file it named was opened as it stood, by no rule of
+    // LAUNCH_FILM_CONFINE's (kit lessons 3.41).
+    const clip = { index: i, kind: c.kind, seconds };
     if (c.kind === "scene") {
       const { scene, problems: p } = parseScene(c.scene, { look: film.look, portrait: film.aspect === "9:16", brand: brandColours(brand) });
       p.forEach((msg) => problems.push(`${at}.scene: ${msg}`));
       clip.parsed = scene;
+      // Its words as film.json has them, which the stills say (stills.js).
+      const { type, title, text } = c.scene || {};
+      clip.scene = { type, title, text };
     } else if (c.kind === "shots") {
       const list = Array.isArray(c.images) ? c.images : [];
       if (list.length < 1 || list.length > 3) problems.push(`${at}.images must list 1-3 pictures`);
-      clip.imageFiles = list.slice(0, 3).map((rel, k) => fileOf(rel, `images[${k}]`));
+      clip.images = list.slice(0, 3);
+      clip.imageFiles = clip.images.map((rel, k) => fileOf(rel, `images[${k}]`));
     } else if (c.kind === "logo") {
       if (c.icon) clip.iconFile = fileOf(c.icon, "icon");
       else clip.logoFile = fileOf(c.logo, "logo");
+      clip.site = c.site;
     } else {
+      clip.image = c.image;
       clip.imageFile = fileOf(c.image, "image");
-      if (c.kind === "screen" && c.mode === "zoom" && !(Array.isArray(c.box) && c.box.length === 4 && c.box.every((v) => v >= 0))) {
-        problems.push(`${at}.box must be [x, y, w, h] in the picture's pixels for a zoom`);
+      if (c.kind === "screen") {
+        const box = Array.isArray(c.box) ? c.box : null;
+        if (c.mode === "zoom" && !(box && box.length === 4 && box.every((v) => v >= 0))) problems.push(`${at}.box must be [x, y, w, h] in the picture's pixels for a zoom`);
+        Object.assign(clip, { mode: c.mode, box, side: c.side });
       }
     }
     out.push(clip);

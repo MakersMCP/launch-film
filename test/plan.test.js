@@ -9,7 +9,8 @@ const { once } = require("events");
 const { spawnSync } = require("child_process");
 const { readBrand, pickLook } = require("../src/brand");
 const { planFilm, copyFrom, markEnd, findNumber, withoutName, fit } = require("../src/plan");
-const { loadFilm, checkMusic, musicfitRun, trackNote, pagePicture } = require("../src/film");
+const { loadFilm, checkMusic, musicfitRun, trackNote, pagePicture, markFor } = require("../src/film");
+const { realScreens } = require("../src/stills");
 const { MUSICFIT } = require("../src/pins");
 const { MOODS, Bus, SR, writeWav } = require("../src/audio");
 const { available, readSound } = require("../src/ffmpeg");
@@ -431,6 +432,75 @@ test("with LAUNCH_FILM_CONFINE set, a film.json or brand.json that names a file 
     if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
     else process.env.LAUNCH_FILM_CONFINE = saved;
   }
+});
+
+// launch-film keeps the path of each file it has judged in its own clip, as
+// iconFile, logoFile, imageFile or imageFiles, and up to 0.4.1 that clip
+// began as film.json's own, whole: one that held such a member had the file
+// it names there opened as it stood, with LAUNCH_FILM_CONFINE set too.
+const ofEveryKind = () => [
+  { kind: "scene", scene: { type: "opener", title: "Acme Notes", text: "Notes that think with you" } },
+  { kind: "screen", image: "brand/screenshot-1.png", mode: "zoom", box: [10, 10, 200, 100], side: "top" },
+  { kind: "phone", image: "brand/appstore-1.png" },
+  { kind: "scroll", image: "brand/screenshot-1.png" },
+  { kind: "shots", images: ["brand/appstore-1.png", "brand/screenshot-1.png"] },
+  { kind: "logo", logo: "brand/logo-header.png", site: "acme-notes.example" },
+  { kind: "logo", icon: "brand/app-icon.png" }].map((clip) => ({ ...clip, seconds: 2.5 }));
+const namedIn = (clip) => [clip.iconFile, clip.logoFile, clip.imageFile, ...(clip.imageFiles || [])].filter((file) => file !== undefined);
+for (const name of ["iconFile", "logoFile", "imageFile", "imageFiles"]) {
+  test(`a clip of film.json that holds ${name}, a name of launch-film's own, has no file opened by it, with LAUNCH_FILM_CONFINE set or not`, { skip: !available() && "ffmpeg not found" }, async () => {
+    const { dir } = filmWithMusic();
+    const elsewhere = path.join(tmp(), "private.png");
+    fs.copyFileSync(path.join(fixture, "screenshot-1.png"), elsewhere);
+    const file = path.join(dir, "film.json");
+    const saved = process.env.LAUNCH_FILM_CONFINE;
+    try {
+      for (const set of ["1", ""]) {
+        process.env.LAUNCH_FILM_CONFINE = set;
+        fs.writeFileSync(file, JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: ofEveryKind() }));
+        const plain = loadFilm(file);
+        assert.deepEqual(plain.problems, []);
+        fs.writeFileSync(file, JSON.stringify({ brand: "brand/brand.json", look: "launch", clips: ofEveryKind().map((clip) => ({ ...clip, [name]: name === "imageFiles" ? [elsewhere] : elsewhere })) }));
+        const loaded = loadFilm(file);
+        assert.deepEqual(loaded.problems, []);
+        assert.deepEqual(loaded.clips.map(namedIn), plain.clips.map(namedIn));
+        assert.deepEqual(loaded.clips, plain.clips);
+        // The mark a close shows, and the screens a still shows, which are
+        // opened by these names.
+        const close = loaded.clips.find((clip) => clip.kind === "logo");
+        const mark = await markFor({ logoFile: close.logoFile, iconFile: close.iconFile, out: path.join(tmp(), "mark.png"), what: "The logo close" });
+        assert.equal(Boolean(mark.icon), false, "the close shows its logo, not a file named beside it");
+        for (const kind of ["shots", "phone"]) {
+          const { shots } = realScreens(loaded.clips.filter((clip) => clip.kind === kind));
+          assert.deepEqual(shots.map((shot) => path.dirname(shot.src)), shots.map(() => path.join(dir, "brand")), kind);
+        }
+      }
+    } finally {
+      if (saved === undefined) delete process.env.LAUNCH_FILM_CONFINE;
+      else process.env.LAUNCH_FILM_CONFINE = saved;
+    }
+  });
+}
+
+test("a clip launch-film works with holds the members it reads and no other of film.json's", () => {
+  const { dir } = filmWithMusic();
+  const file = path.join(dir, "film.json");
+  const members = (clips) => clips.map((clip) => Object.keys(clip).sort().join(" "));
+  fs.writeFileSync(file, JSON.stringify({ look: "launch", clips: ofEveryKind() }));
+  const plain = loadFilm(file);
+  assert.deepEqual(plain.problems, []);
+  assert.deepEqual(members(plain.clips), ["index kind parsed scene seconds", "box image imageFile index kind mode seconds side", "image imageFile index kind seconds", "image imageFile index kind seconds",
+    "imageFiles images index kind seconds", "index kind logoFile seconds site", "iconFile index kind seconds site"]);
+  assert.deepEqual(plain.clips[0].scene, { type: "opener", title: "Acme Notes", text: "Notes that think with you" });
+  // Every name launch-film uses on a clip of its own, and some it does not,
+  // on a clip of each kind: what a clip of another kind takes is not taken.
+  const more = { index: 7, parsed: { type: "../../x" }, render: 99, start: 99, images: ["brand/app-icon.png"], constructor: 1, toString: 1, title: "x", length: 3 };
+  const taken = { scene: [], screen: [], phone: [], scroll: [], shots: ["images"], logo: [] };
+  const text = JSON.stringify({ look: "launch", clips: ofEveryKind().map((clip) => ({ ...Object.fromEntries(Object.entries(more).filter(([key]) => !taken[clip.kind].includes(key))), ...clip })) });
+  fs.writeFileSync(file, text.replaceAll('{"index":7', '{"__proto__":{"imageFile":"/etc/passwd"},"index":7'));
+  const loaded = loadFilm(file);
+  assert.deepEqual(loaded.problems, []);
+  assert.deepEqual(loaded.clips, plain.clips);
 });
 
 // A link is judged by where the system goes, which its text alone does not
