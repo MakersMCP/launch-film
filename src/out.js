@@ -48,6 +48,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { oneLine, saidPath, placeIn } = require("./confine");
+const { readDoc } = require("./doc");
 const { writeAll } = require("./params");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
@@ -594,13 +595,14 @@ function leftBehind(pid, made) {
 }
 
 // What is in the lock at `at`: the pid it holds (0 when it has none yet) and
-// its stat, null once it is gone.
+// its stat, null once it is gone. The pid is read as a document is (doc.js),
+// as a run that found a named pipe of that name there waited on it for good.
 function readLock(at) {
   let pid = 0;
   try {
-    pid = Number(fs.readFileSync(path.join(at, "pid"), "utf8")) || 0;
+    pid = Number(readDoc(path.join(at, "pid"), PID_MOST)) || 0;
   } catch {
-    // Not written yet, or let go meanwhile.
+    // Not written yet, let go meanwhile, or no pid of a run's.
   }
   return { pid, s: lstat(at) };
 }

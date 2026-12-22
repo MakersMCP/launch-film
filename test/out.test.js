@@ -1360,6 +1360,29 @@ test("a run that lets go of its lock leaves the one another run makes there as s
   assert.deepEqual([removed, snap(dir)], [1, { ".launch-film-commit/": "folder", ".launch-film-commit/pid": String(process.ppid), "film.mp4": "a film" }]);
 });
 
+// The pid in a lock is read as a document is (src/doc.js). A run that found a
+// named pipe of that name, which nothing writes to, waited on it for good,
+// where it takes the lock over as one that never got its pid. The run is a
+// process of its own here, killed after a time, as Node waits on a pipe with
+// all it does held.
+test("a lock whose pid is a named pipe, or a link to one, holds no run for good", { skip: process.platform === "win32" && "Windows has no such pipe" }, () => {
+  for (const link of [false, true]) {
+    const dir = tmp();
+    const pid = path.join(dir, out.LOCK, "pid");
+    const pipe = link ? path.join(tmp(), "pipe") : pid;
+    fs.mkdirSync(path.dirname(pid));
+    assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
+    if (link) fs.symlinkSync(pipe, pid);
+    // Left longer ago than a run takes to write its pid.
+    const ago = new Date(Date.now() - 10_000);
+    fs.utimesSync(path.dirname(pid), ago, ago);
+    const steps = `require(${JSON.stringify(path.join(__dirname, "..", "src", "out.js"))}).within(${JSON.stringify(dir)}, async (run) => require("fs").writeFileSync(run.out("film.mp4"), "a film")).then(() => console.log("in place"));`;
+    const r = spawnSync(process.execPath, ["-e", steps], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
+    assert.deepEqual([r.status, r.signal, r.stdout, r.stderr], [0, null, "in place\n", ""], link ? "a link to a pipe" : "a pipe");
+    assert.deepEqual(snap(dir), { "film.mp4": "a film" });
+  }
+});
+
 test("a lock that lost its way to another run before it got its pid is tried again", async () => {
   const dir = tmp();
   write(dir, { "film.mp4": "old film" });
