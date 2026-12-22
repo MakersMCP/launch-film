@@ -114,9 +114,10 @@ a dash is read as one, not as an option.
 
 A run that fails or is stopped leaves the folder it writes to as it was.
 A track, a film given to check or frames and a picture are read as what the
-file's own first bytes say it is, not by its name: a list of other files
-for ffmpeg to open, such as an HLS playlist, is refused, and so is a track
-or a film of a kind launch-film does not read.
+file's own first bytes say it is, not by its name; only a picture of a kind
+they do not tell, as a TGA, is read by its name's ending. A list of other
+files for ffmpeg to open, such as an HLS playlist, is refused, and so is a
+track or a film of a kind launch-film does not read.
 A kit that a plan copies may hold no link that leads out of it.
 Set LAUNCH_FILM_CONFINE=1 when others give launch-film their film.json or
 brand.json: each may then name only files in its own folder.
