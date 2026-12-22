@@ -11,7 +11,7 @@ const { loadFilm } = require("../src/film");
 const { readBrand } = require("../src/brand");
 const { readCues } = require("../src/cues");
 const { givenCuts, readTimeline } = require("../src/frames");
-const { available, FFMPEG } = require("../src/ffmpeg");
+const { available, FFMPEG, FFPROBE } = require("../src/ffmpeg");
 const { tmp, sh, preload } = require("./tmp");
 
 const root = path.join(__dirname, "..");
@@ -163,8 +163,9 @@ const again = async (read, at, change) => { forgetGiven(); for (const twice of [
 // Two of the reads of a film are ffmpeg's: its cuts are looked for along it,
 // and then each still is taken. A film written over by a render that ran beside
 // it gave stills of both, with exit code 0. This ffmpeg has it written over at
-// the call told, once it has read it, or as it reads it, and then fails.
-test("frames of a film that is written over while it works end with that said and no picture, at a later read, after the last and as ffmpeg reads it", { skip: noShell }, () => {
+// the call told, once it has read it, or as it reads it, and then fails, and so
+// does this ffprobe.
+test("frames of a film that is written over while it works end with that said and no picture, at a later read, after the last and as ffmpeg or ffprobe reads it", { skip: noShell }, () => {
   const dir = tmp();
   const film = path.join(dir, "film.mp4");
   assert.equal(spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", film]).status, 0);
@@ -174,12 +175,14 @@ test("frames of a film that is written over while it works end with that said an
     "a later read": `case "$*" in *scdet*) ${sh(FFMPEG)} "$@"; r=$?; ${over}; exit $r;; esac`,
     "after the last read": `case "$*" in *rawvideo*rgba*-update*) ${over};; esac`,
     "as ffmpeg reads it": `case "$*" in *scdet*) ${over}; echo "moov atom not found" >&2; exit 1;; esac`,
+    "as ffprobe reads it": `case "$*" in *${path.basename(film)}*) ${over}; echo "moov atom not found" >&2; exit 1;; esac`,
   };
   for (const [when, line] of Object.entries(at)) {
     fs.writeFileSync(film, own);
-    const ffmpeg = path.join(tmp(), "ffmpeg");
-    fs.writeFileSync(ffmpeg, `#!/bin/sh\n${line}\nexec ${sh(FFMPEG)} "$@"\n`, { mode: 0o755 });
-    const r = cli({ LAUNCH_FILM_FFMPEG: ffmpeg }, "frames", film);
+    const [variable, real] = when.startsWith("as ffprobe") ? ["LAUNCH_FILM_FFPROBE", FFPROBE] : ["LAUNCH_FILM_FFMPEG", FFMPEG];
+    const program = path.join(tmp(), path.basename(real));
+    fs.writeFileSync(program, `#!/bin/sh\n${line}\nexec ${sh(real)} "$@"\n`, { mode: 0o755 });
+    const r = cli({ [variable]: program }, "frames", film);
     assert.equal(r.status, 1, when);
     assert.ok(r.stderr.startsWith(`launch-film: Cannot read ${film}: ${CHANGED}\n`), `${when}: ${r.stderr}`);
     assert.deepEqual(fs.readdirSync(dir), ["film.mp4"], when);
@@ -218,4 +221,42 @@ fs.writeFileSync = (at, ...rest) => {
     }
     assert.ok(fs.readFileSync(file, "utf8").endsWith(" "), "it was not written over");
   }
+});
+
+// Two files launch-film reads for itself, which nobody gave it: a program, to
+// tell what kind it is, and on Windows the package.json beside an
+// easybrandkit.cmd. Each was opened by its name as a file is, and a named pipe
+// that had the name, or had it by then, held the run for good, where no signal
+// reached it. Each is read here in a process of its own, given 20 s.
+test("a named pipe at the name of a program or of an installed easybrandkit's package.json holds no run", { skip: process.platform === "win32" && "no named pipes" }, () => {
+  const read = (script, env = {}) => {
+    const r = spawnSync(process.execPath, ["-e", `
+const fs = require("fs");
+const pipe = (at) => { fs.rmSync(at); require("child_process").execFileSync("mkfifo", [at]); };
+const src = (name) => require(require("path").join(${JSON.stringify(path.join(root, "src"))}, name));
+Promise.resolve((() => {${script}})()).then((said) => process.stdout.write(JSON.stringify(said)));`], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: { ...process.env, ...env } });
+    assert.deepEqual([r.signal, r.status, r.stderr], [null, 0, ""], script);
+    return JSON.parse(r.stdout);
+  };
+  const dir = fs.realpathSync.native(tmp());
+  const put = (name, text = "") => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text, { mode: 0o755 });
+    return path.join(dir, name);
+  };
+  // One that comes to the name once the program there has been looked at.
+  const program = put("ffmpeg", "#!/bin/sh\n");
+  assert.deepEqual(read(`const at = ${JSON.stringify(program)}, may = fs.accessSync;
+fs.accessSync = (file, ...rest) => { may(file, ...rest); if (file === at) pipe(at); };
+return src("programs").look(at);`), { trouble: "" });
+  assert.ok(fs.lstatSync(program).isFIFO());
+  // As on Windows: where the script behind easybrandkit.cmd cannot be told, npx
+  // fetches easybrandkit.
+  const npx = put("npx.cmd");
+  put("easybrandkit.cmd");
+  const kit = put("node_modules/easybrandkit/package.json");
+  const commands = read(`Object.defineProperty(process, "platform", { value: "win32" });
+pipe(${JSON.stringify(kit)});
+return src("brand").easybrandkitCommands();`, { PATH: `${dir}:${process.env.PATH}`, TEMP: dir, LAUNCH_FILM_EASYBRANDKIT: "" });
+  assert.deepEqual(commands.map(([first]) => first), [npx, npx]);
 });

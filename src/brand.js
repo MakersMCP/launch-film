@@ -14,6 +14,7 @@ const { findProgram, wholePath, isBare } = require("./program");
 const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readGiven, lookAt } = require("./doc");
+const { ofFile } = require("./given");
 const { whereItBreaks } = require("./json");
 const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
@@ -260,7 +261,7 @@ function somethingAt(file) {
 function scriptOfInstalled(cmd) {
   const folder = path.join(path.dirname(cmd), "node_modules", "easybrandkit");
   try {
-    const { bin } = JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8"));
+    const { bin } = JSON.parse(ofFile(path.join(folder, "package.json"), (fd) => fs.readFileSync(fd, "utf8")));
     const script = path.join(folder, typeof bin === "string" ? bin : bin.easybrandkit);
     if (fs.existsSync(script)) return [process.execPath, script];
   } catch {
