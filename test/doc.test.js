@@ -122,8 +122,10 @@ const readers = {
   "brand/logo-header.png as a mark": (at) => film.markFor({ logoFile: at, brand: { logos: [{ file: path.join(dir, "brand", "app-icon.png") }] }, out: path.join(out, "mark.png"), what: "The logo close" }),
   "brand/appstore-1.png copied": (at) => doc.copyRead(at, path.join(out, "copy.png")),
 };
-const later = (at) => { const was = fs.statSync(at); fs.writeFileSync(at, fs.readFileSync(at)); fs.utimesSync(at, was.atime, new Date(was.mtimeMs + 2000)); };
-const replaced = (at) => { fs.copyFileSync(at, at + ".new"); fs.renameSync(at + ".new", at); };
+const later = (at) => fs.appendFileSync(at, " ");
+const replaced = (at) => { fs.copyFileSync(at, at + ".new"); fs.appendFileSync(at + ".new", " "); fs.renameSync(at + ".new", at); };
+// Saved again as it was, as an editor does that is told to save.
+const touched = (at) => { const was = fs.statSync(at); fs.writeFileSync(at, fs.readFileSync(at)); fs.utimesSync(at, was.atime, new Date(was.mtimeMs + 2000)); };
 const { forgetGiven } = src("given");
 const tried = (fn) => Promise.resolve().then(fn).then(() => "read", (err) => err.message);
 const again = async (read, at, change) => { forgetGiven(); for (const twice of [false, true]) { fs.rmSync(path.join(out, "copy.png"), { force: true }); if (twice) change(at); else await read(at); } return tried(() => read(at)); };
@@ -134,10 +136,12 @@ const again = async (read, at, change) => { forgetGiven(); for (const twice of [
   const picture = path.join(dir, "brand", "screenshot-1.png"), probed = readers["brand/screenshot-1.png probed"];
   said.unchanged = await again(probed, picture, () => {});
   said.replaced = await again(probed, picture, replaced);
-  // Nothing reads it again: it is asked about right before the run's own go in.
-  for (const [name, change] of [["last", later], ["never", () => {}]]) {
+  said.touched = await again(probed, picture, touched);
+  // Nothing reads it again: it is asked about right before the run's own go in,
+  // but for a document, which the run holds from its one read on.
+  for (const [name, change, read, at] of [["last", later, probed, picture], ["never", () => {}, probed, picture], ["next", later, readers["film.json"], path.join(dir, "film.json")]]) {
     forgetGiven();
-    said[name] = await tried(() => within(path.join(dir, name), async (run) => { await probed(picture); fs.writeFileSync(run.out("made.txt"), "made"); change(picture); }));
+    said[name] = await tried(() => within(path.join(dir, name), async (run) => { await read(at); fs.writeFileSync(run.out("made.txt"), "made"); change(at); }));
     said[name + " made"] = fs.existsSync(path.join(dir, name, "made.txt"));
   }
   // One of the run's own, in its part folder and in a render's work folder.
@@ -151,12 +155,12 @@ const again = async (read, at, change) => { forgetGiven(); for (const twice of [
   const r = spawnSync(process.execPath, ["-e", script, dir], { encoding: "utf8", timeout: 120_000 });
   assert.equal(r.status, 0, r.stderr);
   const said = JSON.parse(r.stdout);
-  const { unchanged, replaced, last, "last made": lastMade, never, "never made": neverMade, ".launch-film-part-1-0123abcd": part, "launch-film-work-aB3dE6": work, ...read } = said;
+  const { unchanged, replaced, touched, last, "last made": lastMade, never, "never made": neverMade, next, "next made": nextMade, ".launch-film-part-1-0123abcd": part, "launch-film-work-aB3dE6": work, ...read } = said;
   assert.equal(Object.keys(read).length, 14);
   for (const [what, got] of Object.entries(read)) assert.equal(got, `Cannot read ${path.join(dir, what.split(" ")[0])}: ${CHANGED}`, what);
   const picture = path.join(dir, "brand", "screenshot-1.png");
-  assert.deepEqual([unchanged, replaced], ["read", `Cannot read ${picture}: ${OTHER}`]);
-  assert.deepEqual([last, lastMade, never, neverMade], [`Cannot read ${picture}: ${CHANGED}`, false, "read", true]);
+  assert.deepEqual([unchanged, replaced, touched], ["read", `Cannot read ${picture}: ${OTHER}`, "read"]);
+  assert.deepEqual([last, lastMade, never, neverMade, next, nextMade], [`Cannot read ${picture}: ${CHANGED}`, false, "read", true, "read", true]);
   assert.deepEqual([part, work], ["read", "read"]);
 });
 
@@ -193,9 +197,9 @@ test("frames of a film that is written over while it works end with that said an
 // saved again in between was in it as it had been, and nothing said so. Each is
 // written over here as the plan writes its film.json, its last file. A hidden
 // file, as the .DS_Store the Finder writes where it likes, is no reason to end
-// the run.
-test("a plan whose kit or words are written over while it works ends with that said, and the folder is as it was", () => {
-  for (const [name, ends] of [["words", true], ["kit/brand.json", true], ["kit/logo-header.png", true], ["kit/.DS_Store", false]]) {
+// the run, nor are the words, which the plan has held since it read them.
+test("a plan whose kit is written over while it works ends with that said, and the folder is as it was", () => {
+  for (const [name, ends] of [["words", false], ["kit/brand.json", true], ["kit/logo-header.png", true], ["kit/.DS_Store", false]]) {
     const plan = planOf();
     fs.writeFileSync(path.join(plan.kit, ".DS_Store"), "the Finder's");
     const file = name === "words" ? plan.said : path.join(plan.dir, name);

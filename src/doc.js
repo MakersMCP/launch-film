@@ -106,8 +106,9 @@ function readWhole(fd, size) {
 // The bytes of a picture that a film.json or a brand.json names, or null for
 // one of more than `most`, and for what is no regular file by then.
 function readBytes(file, most) {
+  const at = placeOf(file);
   asGiven(file);
-  return ofFile(placeOf(file), (fd, stat) => {
+  return ofFile(at, (fd, stat) => {
     judge(fd, file);
     return stat.size <= most ? readWhole(fd, stat.size) : null;
   });
@@ -116,8 +117,9 @@ function readBytes(file, most) {
 // A copy at `to`, a name of the run's own, of a file readBytes() would read,
 // whatever its size: false where it is no regular file by then.
 function copyRead(file, to) {
+  const at = placeOf(file);
   asGiven(file);
-  return Boolean(ofFile(placeOf(file), (fd) => {
+  return Boolean(ofFile(at, (fd) => {
     judge(fd, file);
     const out = fs.openSync(to, "wx");
     try {
@@ -146,10 +148,11 @@ const OWN = /[\\/](?:\.launch-film-part-|launch-film-work-)[^\\/]+[\\/]/;
 const notAsGiven = ({ file, why }) => Object.assign(new Error(`Cannot read ${saidPath(file)}: ${why}`), { given: true });
 
 // Refuses `file`, which the run was given and is about to open, itself or by
-// ffmpeg or ffprobe, where it is no longer the file the run opened first.
-function asGiven(file) {
+// ffmpeg or ffprobe, where it is no longer the file the run opened first. One
+// read whole in one go, `once`, is not asked about by allAsGiven().
+function asGiven(file, once = false) {
   if (!oneRun || OWN.test(file)) return;
-  const why = keepGiven(file);
+  const why = keepGiven(file, { once });
   if (why) throw notAsGiven({ file, why });
 }
 
@@ -159,10 +162,13 @@ function allAsGiven() {
   if (changed) throw notAsGiven(changed);
 }
 
-// readDoc() of a document the run was given, whose refusals are all marked so.
+// readDoc() of a document the run was given, whose refusals are all marked so:
+// a film.json, a brand.json, words, cues or cuts, which the run holds from then
+// on. What is saved there while a film renders is the next render's.
 function readGiven(file, most, name = file) {
   try {
-    asGiven(file);
+    placeOf(file);
+    asGiven(file, true);
   } catch (err) {
     throw Object.assign(err, { refused: true });
   }
