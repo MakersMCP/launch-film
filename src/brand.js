@@ -458,14 +458,19 @@ function runOnce(command, url, dir, log, namedBy = "") {
     // and the password that one may have (address.js withoutUser).
     const { username, password } = readUrl(url) || {};
     const user = username || password ? `//${username}${password ? `:${password}` : ""}@` : "";
-    const heard = (d) => {
-      const text = user ? String(d).replaceAll(user, "//") : String(d);
+    const heard = (text) => {
+      if (!text) return;
       kept.add(text);
       log(text);
     };
-    child.stdout.on("data", heard);
-    child.stderr.on("data", heard);
+    const streams = [child.stdout, child.stderr].map((from) => {
+      const plain = without(user, "//");
+      from.setEncoding("utf8");
+      from.on("data", (text) => heard(plain.add(text)));
+      return plain;
+    });
     child.on("close", (code) => {
+      for (const plain of streams) heard(plain.rest());
       done();
       const out = kept.text();
       if (code === 0 && fs.existsSync(path.join(dir, "brand.json"))) return resolve(path.join(dir, "brand.json"));
@@ -481,6 +486,27 @@ function runOnce(command, url, dir, log, namedBy = "") {
       else reject(Object.assign(new Error(`easybrandkit failed (exit ${code})${said ? `: ${said}` : ""}`), { ownWords: true }));
     });
   });
+}
+
+// What a program writes, `word` in it given as `instead`, also where it comes in
+// two pieces: add(text) gives a piece but for an end that may be the start of
+// `word`, which waits for the next one, and rest() what waits at the end.
+function without(word, instead) {
+  let held = "";
+  return {
+    add(text) {
+      const all = word ? (held + text).replaceAll(word, instead) : text;
+      let n = Math.min(Math.max(word.length - 1, 0), all.length);
+      while (n && !word.startsWith(all.slice(all.length - n))) n -= 1;
+      held = all.slice(all.length - n);
+      return all.slice(0, all.length - n);
+    },
+    rest() {
+      const last = held;
+      held = "";
+      return last;
+    },
+  };
 }
 
 // The last lines a program wrote, as it writes them in pieces: the last

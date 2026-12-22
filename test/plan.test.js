@@ -1087,6 +1087,9 @@ test("a kit's notes on what easybrandkit's browser did not reach are passed on, 
   };
   assert.deepEqual(write([note(1), "No logo was found on the page itself.", `${note(2)}\nlaunch-film: done`, 7, null, "2 more addresses the browser asked for were not reached either.", "While easybrandkit read x, the browser asked for y: it was not reached."]),
     [note(1), "2 more addresses the browser asked for were not reached either."]);
+  // Neither the user name nor the password of the site's own address is said.
+  const signed = note(1).replaceAll("https://", "https://ann:s3cret@").replaceAll("http://127", "http://ann:s3cret@127");
+  assert.deepEqual(write([signed]), [signed.replaceAll("ann:s3cret@", "...@")]);
   const [cut] = write([long]);
   assert.ok(cut.length <= 600 && cut.includes("...") && cut.endsWith(": it was not reached."), cut);
   assert.deepEqual(write([1, 2, 3, 4, 5].map(note)), [1, 2, 3, 4].map(note));

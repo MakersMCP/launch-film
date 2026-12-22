@@ -182,9 +182,12 @@ const oneLine = (name) => String(name).replace(HIDDEN, (c) => {
 
 // A name as it is said in a message: on one line (oneLine), and cut in the
 // middle when it is longer than `room`, as one made to slip past a check,
-// which runs to thousands of characters, is.
+// which runs to thousands of characters, is. A web address in it, as in a note
+// easybrandkit wrote in a kit, or as a path made from one, is said without the
+// user name and the password it may have (address.js withoutUser).
+const SIGNED = /\b(https?:\/\/?)[^\s/?#]*@/gi;
 const said = (name, room = 100) => {
-  const text = oneLine(name);
+  const text = oneLine(name).replace(SIGNED, "$1...@");
   const head = Math.round(room / 2);
   return text.length > room ? `${text.slice(0, head)}...${text.slice(-(room - head - 10))}` : text;
 };

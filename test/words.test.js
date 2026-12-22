@@ -484,7 +484,11 @@ test("a site behind a password prompt is planned from its address with the user 
   fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
 fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true, force: true });
 fs.writeFileSync(out + "/brand.json", JSON.stringify({ ...JSON.parse(fs.readFileSync(out + "/brand.json", "utf8")), url: params.url }));
-console.log("Reading " + params.url);`);
+// In one piece, and cut in the middle of the password.
+console.log("Reading " + params.url);
+const line = "Drew " + params.url + "!\\n", half = line.indexOf("cret");
+process.stderr.write(line.slice(0, half));
+setTimeout(() => process.stderr.write(line.slice(half)), 300);`);
   const out = path.join(dir, "film");
   const plan = await new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://ann:s3cret@${at}`, "--easybrandkit", kit, "--out", out, "--verbose"], { stdio: ["ignore", "pipe", "pipe"] });
@@ -495,7 +499,7 @@ console.log("Reading " + params.url);`);
   assert.equal(plan.code, 0, plan.said);
   assert.ok(answers.includes(true), "the page was read with the password");
   const lines = plan.said.split("\n");
-  for (const line of [`Reading the brand of http://${at} with easybrandkit...`, `Reading http://${at}`, "The page could not be fetched (its address has a user name or a password in it); reading it in Chrome."]) assert.ok(lines.includes(line), `${line}\n${plan.said}`);
+  for (const line of [`Reading the brand of http://${at} with easybrandkit...`, `Reading http://${at}`, `Drew http://${at}!`, "The page could not be fetched (its address has a user name or a password in it); reading it in Chrome."]) assert.ok(lines.includes(line), `${line}\n${plan.said}`);
   const read = (name) => fs.readFileSync(path.join(out, name), "utf8");
   for (const text of [plan.said, read("film.json"), read("words.json")]) assert.doesNotMatch(text, /ann[:@]|s3cret/);
   assert.equal(JSON.parse(read("film.json")).url, `http://${at}`);

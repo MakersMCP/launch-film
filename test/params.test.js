@@ -901,6 +901,10 @@ test("no refusal of an address says back what stands before an @ in it, and a we
   }
   // One too many, and ones given for a file.
   assert.throws(() => build(readArgv(["plan", "acme.example", "https://ann:s3cret@acme.example/"])), { message: 'launch-film plan takes one address, so "https://...@acme.example/" would not be read.' });
+  assert.throws(() => build(readArgv(["frames", "film.mp4", "https://ann:s3cret@acme.example/"])), { message: 'launch-film frames takes one film, so "https://...@acme.example/" would not be read.' });
+  assert.throws(() => build(readArgv(["frames", "film.mp4", "ann@2x.mp4"])), { message: 'launch-film frames takes one film, so "ann@2x.mp4" would not be read.' });
+  // One that is too long only once it is written in full.
+  for (const args of [["plan"], []]) assert.throws(() => build(readArgv([...args, `https://ann:s3cret@acme.example/${"\u00e9".repeat(3000)}`])), (err) => err.message.includes("6032 bytes, and 18032 written in full") && err.message.includes(": https://acme.example/") && !/ann|s3cret/.test(err.message));
   const asFile = "https://...@acme.example/film.json is a web address, and launch-film reads a file there: save it to a file and give the file's path";
   assert.throws(() => build(readArgv(["render", "https://ann:s3cret@acme.example/film.json"])), { message: `The film.json ${asFile}` });
   assert.throws(() => build(readObject({ command: "plan", url: "acme.example", brand: "https://ann:s3cret@acme.example/film.json" })), { message: `--brand ${asFile}` });

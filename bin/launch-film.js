@@ -415,7 +415,8 @@ function notTaken(given, command) {
 function oneTooMany(takes, rest) {
   const extra = rest[ARGUMENTS[takes] === "no arguments" ? 0 : 1];
   if (extra === undefined || (takes === "<url>" && !normaliseUrl(rest[0]))) return null;
-  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(/address/.test(ARGUMENTS[takes]) ? unsigned(extra) : extra)}" would not be read.`;
+  const address = /address/.test(ARGUMENTS[takes]) || /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(extra);
+  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(address ? unsigned(extra) : extra)}" would not be read.`;
 }
 
 // An example run as the run itself came: a command line after flags, the
@@ -593,7 +594,7 @@ function build(r, start = null) {
     // under way and a --params-once file gone. It is held to the bound as
     // it is handed on too, here, before any work.
     if (bytes(address) > ADDRESS_MOST) {
-      throw new ArgumentError(`The address given is ${bytes(rest[0])} bytes, and ${bytes(address)} written in full as a web address, with its scheme and percent-encoding, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(rest[0])}`);
+      throw new ArgumentError(`The address given is ${bytes(rest[0])} bytes, and ${bytes(address)} written in full as a web address, with its scheme and percent-encoding, longer than the ${ADDRESS_MOST} launch-film reads: ${cut(withoutUser(rest[0]))}`);
     }
     // The film's folder by default, launch-film-<site>, is named after the
     // site's host, whose name can be longer than a disk takes (NAME_MOST).
