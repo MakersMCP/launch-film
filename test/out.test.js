@@ -2767,6 +2767,65 @@ test("a run does not begin in a folder that came in the place of the one looked 
   out.aftermath();
 });
 
+// Another run that wrote below the same new folder, and failed, takes that
+// folder away again. A run that has made nothing yet makes it anew; one that
+// has made its part folder there has lost it.
+test("a run whose new folder was to go in one that another run made and took away again makes that one anew, until it has a part folder there", async () => {
+  const base = tmp();
+  const [other, dir] = ["other", "film"].map((name) => path.join(base, "new", name));
+  const made = out.begin(other);
+  out.claim(dir);
+  made.discard();
+  assert.deepEqual(fs.readdirSync(base), []);
+  await out.within(dir, async (run) => make(run));
+  assert.equal(fs.readFileSync(path.join(dir, "film.mp4"), "utf8"), "new film");
+  const late = path.join(base, "late", "film");
+  await assert.rejects(out.within(late, async (run) => {
+    make(run);
+    fs.rmSync(path.join(base, "late"), { recursive: true });
+  }));
+  assert.deepEqual(fs.readdirSync(base), ["new"]);
+  out.aftermath();
+});
+
+// A plan's brand/ goes in whole, in the place of the one that is there. A logo
+// put in brand/ while the plan read the site went with the earlier brand/, and
+// nothing said so.
+test("a file that came to a folder that goes in whole while the run worked is not taken away with the earlier one: the run says which it is and puts nothing in", async () => {
+  const cases = [
+    // The folder as it was, what comes while the run works, and what the run
+    // says of it, or null where its files go in all the same.
+    [EARLIER, { "brand/mine.png": "mine" }, (dir) => `${path.join(dir, "brand", "mine.png")} came there while the run worked, and would go with the earlier brand: move it out of there, and run again`],
+    [EARLIER, { "brand/more/mine.png": "mine" }, (dir) => `${path.join(dir, "brand", "more", "mine.png")} came there while the run worked, and would go with the earlier brand: move it out of there, and run again`],
+    [{ "notes.txt": "mine" }, { "brand/mine.png": "mine" }, (dir) => `${path.join(dir, "brand", "mine.png")} came there while the run worked, and would go with the earlier brand: move it out of there, and run again`],
+    [null, { "brand/mine.png": "mine", "notes.txt": "mine" }, (dir) => `${path.join(dir, "brand", "mine.png")} came there while the run worked, and would go with the earlier brand: move it out of there, and run again`],
+    [EARLIER, { "brand/.DS_Store": "the Finder's", "more.txt": "mine" }, null],
+    [null, { "notes.txt": "theirs" }, null],
+  ];
+  for (const [there, comes, why] of cases) {
+    const base = tmp();
+    const dir = path.join(base, "film");
+    if (there) write(dir, there);
+    const said = `${there ? "a folder that was there" : "a new folder"}, ${Object.keys(comes)}`;
+    const run = out.within(dir, async (r) => {
+      make(r);
+      write(dir, comes);
+    });
+    if (why) {
+      await assert.rejects(run, { message: `could not put the new files in ${dir}: ${why(dir)}. ${dir} is as it was.` }, said);
+      const now = snap(dir);
+      for (const [name, text] of Object.entries({ ...there, ...comes })) assert.equal(now[name], text, `${said}: ${name}`);
+      assert.deepEqual(Object.keys(now).filter((name) => !name.endsWith("/")).sort(), Object.keys({ ...there, ...comes }).sort(), said);
+    } else {
+      await run;
+      assert.equal(snap(dir)["film.mp4"], "new film", said);
+      for (const [name, text] of Object.entries(comes)) if (!name.startsWith("brand/")) assert.equal(snap(dir)[name], text, said);
+    }
+    assert.deepEqual(fs.readdirSync(base), ["film"], said);
+    out.aftermath();
+  }
+});
+
 // The same at every step, the last look and the step itself apart: the folder
 // the run writes to, or the one its new folder goes in, is moved away, and
 // another folder, or a link to one, has the name.

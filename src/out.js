@@ -291,17 +291,19 @@ function wayTo(dir, { files = [], instead = null, byFile = "" } = {}) {
   const target = byFile ? path.join(dir, MARK) : dir;
   const given = { kit: "launch-film", start, files: files.filter((file) => file && typeof file === "string"), shown: saidPath, homeOf };
   const way = holdWay(target, given);
-  const wrong = () => {
+  const wrong = (asked) => {
     const link = instead && linkOnWay(target, given);
-    return link && instead[link.give] ? `${link.why}: ${instead[link.give]}` : way.wrong();
+    return link && instead[link.give] ? `${link.why}: ${instead[link.give]}` : way.wrong(asked);
   };
   return { to: path.join(dir, byFile), wrong };
 }
 
 // Why nothing is to be made, moved or removed by `way` now, as an error, its
-// `why` the reason alone, or null.
-function offWay(way) {
-  const why = way.wrong();
+// `why` the reason alone, or null. `made` is false until the run has made its
+// part folder: a folder above the one it writes to that another run made, and
+// took away again as it failed, is then made anew.
+function offWay(way, made = true) {
+  const why = way.wrong({ made });
   return why ? Object.assign(new Error(`Cannot write to ${saidPath(way.to)}: ${why}`), { changed: true, at: null, why }) : null;
 }
 
@@ -896,7 +898,7 @@ function begin(dir, given) {
   if (none) throw new Error(none);
   const way = [...open].some((r) => inside(target, r.part)) ? null : ways.get(target) || wayTo(dir, given);
   ways.delete(target);
-  const off = way && offWay(way);
+  const off = way && offWay(way, false);
   if (off) throw off;
   const there = Boolean(lstat(target));
   const home = there ? target : path.dirname(target);
@@ -912,6 +914,9 @@ function begin(dir, given) {
     // The folders it made for its part folder, the innermost first.
     made: [],
     outputs: new Map(),
+    // What a folder of the run's that goes in whole takes the place of, by its
+    // name, as it was when the run asked for it (cameThere).
+    had: new Map(),
     // Part folders made in folders on another disk, as the run commits.
     stages: [],
     ended: false,
@@ -977,7 +982,41 @@ function output(run, name, whole) {
   if (!name || name !== path.basename(name) || name.startsWith(".launch-film-")) throw new Error(`"${name}" cannot be an output's name`);
   still(run.part);
   run.outputs.set(name, whole || run.outputs.get(name) || false);
+  if (whole && !run.had.has(name)) run.had.set(name, new Set(namesIn(path.join(run.dir, name))));
   return path.join(run.part, name);
+}
+
+// The files in a folder and in those below it, by their paths from it: none of
+// a link, of one that is not there or this user may not look into, nor one
+// whose name starts with a dot, as a file manager's own notes do.
+function namesIn(folder) {
+  const names = [];
+  const look = (at, rel) => {
+    let there = [];
+    try {
+      if (lstat(at).isDirectory()) there = fs.readdirSync(at, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const one of there) {
+      if (one.name.startsWith(".")) continue;
+      if (one.isDirectory()) look(path.join(at, one.name), path.join(rel, one.name));
+      else names.push(path.join(rel, one.name));
+    }
+  };
+  look(folder, "");
+  return names;
+}
+
+// A file that came to a folder that goes whole while `run` worked, as a logo
+// someone put in brand/ while a plan read the site, as an error, or null: it
+// would go with the earlier folder, though it is no earlier run's.
+function cameThere(run) {
+  for (const [name, had] of run.had) {
+    const one = namesIn(path.join(run.dir, name)).find((each) => !had.has(each));
+    if (one !== undefined) return Object.assign(new Error(`${shownPath(path.join(run.dir, name, one))} came there while the run worked, and would go with the earlier ${name}: move it out of there, and run again`), { at: null });
+  }
+  return null;
 }
 
 // Runs fn(run) and puts its outputs in place when it resolves; removes them
@@ -1435,7 +1474,8 @@ async function commit(run) {
     throw failed(run, err, [], []);
   }
   try {
-    if (found.back) throw failed(run, found.back, [], []);
+    const came = found.back || cameThere(run);
+    if (came) throw failed(run, came, [], []);
     const ctx = { run, old: null, home: dir, moved: [] };
     try {
       // The earlier files go aside in a part folder in this folder: the
