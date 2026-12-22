@@ -562,7 +562,14 @@ function tell(file) {
     if (!told) {
       const list = listIn(fd, tags);
       if (list) throw refused(file, `is ${list.words}, ${list.does}`, { list });
-      told = among([...STREAMS, ...LATER]) || behindPlainTag(fd, size);
+      // Of a stream told behind the tag's size as the format has it and one
+      // behind that size as a plain number, the one that starts first is the
+      // file's: the first frame LAME writes is of another kind than the next
+      // ones, which the look further in finds behind it, and a size read as a
+      // plain number can end on any later frame.
+      const stream = among(STREAMS);
+      const plain = behindPlainTag(fd, size);
+      told = plain && !(stream && stream.skip <= plain.skip) ? plain : stream || among(LATER);
     }
     if (!told) throw refused(file, "is not a kind of file launch-film reads, or it is cut short or damaged", { unknown: true });
     if (told.format === "mov" && tag) throw refused(file, "starts with an ID3v2 tag, and ffmpeg can read an MP4, a MOV or an M4A behind one from the wrong place, or not at all: give a copy of it without the tag", { tagged: true });

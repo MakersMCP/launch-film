@@ -212,6 +212,11 @@ test("an MP3 or an AAC behind an ID3v2 tag whose size is written as a plain numb
   }
   // A size as the format has it is told as before.
   assert.deepEqual(told(id3("x".repeat(3000)), HEADS.mp3[0]), { format: "mp3", skip: 0 });
+  // 384 written as the format has it reads as 768 as a plain number, where a
+  // later frame of the sound starts: the sound is read from its first one,
+  // right behind the tag or after some other bytes.
+  const sound = frames([0xff, 0xfb, 0x14, 0], 96, 60);
+  for (const between of [0, 96]) assert.deepEqual(told(plainTag(384, 768), junk(between), sound), { format: "mp3", skip: between && 10 + 384 + between }, `${between} bytes between`);
   // Past the file's end, short of the tag's, with nothing behind it, with
   // other bytes before the sound, before another kind, and cut short.
   for (const [i, parts] of [[plainTag(200, 9000), HEADS.mp3[0]], [plainTag(150_000, 90_000), HEADS.mp3[0]], [plainTag(200)], [plainTag(150_000), junk(20), HEADS.mp3[0]], [plainTag(200), ebml("matroska"), junk(400)], [plainTag(200).subarray(0, 7)]].entries()) {
@@ -237,6 +242,26 @@ test("an MP3 behind such a tag has the length and the sound it has without it, a
   const opened = starts(log).filter((words) => words.includes(at("old.mp3")));
   assert.ok(opened.length);
   for (const words of opened) assert.deepEqual(words.slice(words.indexOf(at("old.mp3")) - 5, words.indexOf(at("old.mp3"))), ["-skip_initial_bytes", String(tag.length), "-f", "mp3", "-i"], words.join(" "));
+});
+
+// The first frame says how much of the sound is the encoder's own delay, and is
+// of another kind than the next ones, which behind a small tag lie near enough
+// for the look further in to find them. 200 and 1000 have a byte over 127, and
+// 300 and 3900 have none.
+test("an MP3 made by LAME behind such a tag is read from its first frame, and has the length and the sound it has without the tag, however small the tag is", { skip: skip || (!encoders.has("libmp3lame") && "no MP3 encoder") }, () => {
+  const dir = tmp();
+  const at = (name) => path.join(dir, name);
+  ffmpeg(...TONE, "-c:a", "libmp3lame", "-ac", "2", "-id3v2_version", "0", at("bare.mp3"));
+  const read = (name) => ({ info: probe(at(name)), sound: readSound(at(name), { seconds: 3 }) });
+  const bare = read("bare.mp3");
+  assert.ok(bare.sound.left.some((x) => Math.abs(x) > 0.05));
+  for (const length of [200, 300, 1000, 3900, 0x000249f4]) {
+    fs.writeFileSync(at("old.mp3"), Buffer.concat([plainTag(length), fs.readFileSync(at("bare.mp3"))]));
+    assert.deepEqual(tell(at("old.mp3")), { format: "mp3", skip: 10 + length }, String(length));
+    const old = read("old.mp3");
+    assert.deepEqual(old.info, bare.info, String(length));
+    assert.ok(old.sound && Buffer.from(old.sound.left.buffer).equals(Buffer.from(bare.sound.left.buffer)), `behind ${length}: ${old.sound && old.sound.seconds} s, ${bare.sound.seconds} without`);
+  }
 });
 
 test("a file of each kind whose encoder this ffmpeg has is read as its own kind under a name of another, with the size, the length and the sound it has", { skip }, () => {
