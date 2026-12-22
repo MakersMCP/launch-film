@@ -302,10 +302,10 @@ function noisePicture(dir, name, W, H, { alpha = false } = {}) {
 }
 
 // The start of a test's own easybrandkit, as launch-film runs one: asked
-// its version it answers as easybrandkit 0.5.0 does, the first release that
-// takes its options as one JSON object, and it reads the object launch-film
-// hands it as one line on stdin, so `params` and `out` hold them in the rest
-// of its script, as process.argv held the address and the folder before.
-const EASYBRANDKIT_START = 'if (process.argv.includes("--version")) { process.stdout.write("0.5.0\\n"); process.exit(0); } const params = JSON.parse(require("fs").readFileSync(0, "utf8")); const out = params.out;\n';
+// its version it answers as the oldest launch-film runs does, and it reads
+// the object launch-film hands it as one line on stdin, so `params` and
+// `out` hold them in the rest of its script, as process.argv held the
+// address and the folder before.
+const EASYBRANDKIT_START = `if (process.argv.includes("--version")) { process.stdout.write("${require("../src/pins").EASYBRANDKIT.least}\\n"); process.exit(0); } const params = JSON.parse(require("fs").readFileSync(0, "utf8")); const out = params.out;\n`;
 
 module.exports = { tmp, root, longFolder, farLink, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };

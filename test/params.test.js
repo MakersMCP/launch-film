@@ -485,7 +485,7 @@ test("every path is held to 4095 bytes, an address to 8192 before any reading of
 // before one given without a scheme, and a letter outside ASCII or a space
 // percent-encoded, three bytes for each of its bytes. That is the address a
 // plan hands easybrandkit, and its named-by for the site an App Store
-// listing names, which easybrandkit 0.5.0 refuses past 8192 bytes with exit
+// listing names, which easybrandkit 0.5.1 refuses past 8192 bytes with exit
 // 2: one within the bound as given and past it in full was taken, and
 // refused there once the run was under way, its --params-once file gone.
 test("an address is held to 8192 bytes written in full too, as launch-film hands it to easybrandkit, as its address and as named-by: one given without a scheme, with letters outside ASCII or with spaces, within the bound as given and past it in full, is refused before any work with a --params-once file left as it was, and one of 8192 bytes in full is taken", () => {

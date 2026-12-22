@@ -1337,7 +1337,7 @@ function below(pids) {
 // it nor removes its profile: a stop sent to launch-film alone left that
 // Chrome running for good, and Ctrl-C left its profile in the temp folder.
 // 0.4.5 and later end their own on a stop, and launch-film runs none older
-// than 0.5.0 (brand.js), but a stop ends easybrandkit once STOP_WAIT has
+// than 0.5.1 (brand.js), but a stop ends easybrandkit once STOP_WAIT has
 // passed, whatever it is doing.
 // So the processes below one started with { watch: true } are looked at
 // while it runs, four times a second, and again as a stop or a failure

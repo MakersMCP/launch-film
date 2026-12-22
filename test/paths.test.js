@@ -68,7 +68,7 @@ const [FILM, SCAN, STILLS] = [PATH_MOST - FILM_ROOM, PATH_MOST - SCAN_ROOM, PATH
 const RENDER = PATH_MOST - bytes("/.launch-film-part-9999999-12345678/.launch-film-sound-999999.mpeg");
 const renderTo = (timeline) => PATH_MOST - bytes(`/.launch-film-part-9999999-12345678/.old/${timeline}`);
 
-test("the room of each folder launch-film writes to holds the longest path the code makes in it, the process's number at 7 digits, and what easybrandkit 0.5.0 makes in the brand/ it is handed, and the README tells the bounds", { skip: linux }, () => {
+test("the room of each folder launch-film writes to holds the longest path the code makes in it, the process's number at 7 digits, and what easybrandkit 0.5.1 counts for the brand/ it is handed, and the README tells the bounds", { skip: linux }, () => {
   const part = "/.launch-film-part-9999999-12345678";
   const kit = `/.easybrandkit-part-9999999999-12345678/.replaced/${"n".repeat(NAME_MOST)}`;
   assert.deepEqual([PATH_MOST, NAME_MOST, SCAN, STILLS, FILM, RENDER], [4095, 255, 4036, 4016, 3744, 4029]);
@@ -76,7 +76,7 @@ test("the room of each folder launch-film writes to holds the longest path the c
   for (const inside of ["/.work/.launch-film-read-9999999-999999.jpeg", "/.work/chrome-marquee.raw.png", "/.old/chrome-marquee.png"]) assert.ok(bytes(`${part}${inside}`) <= STILLS_ROOM, inside);
   for (const inside of [`/brand${kit}`, `/.old/brand${kit}`, `${part}/.work/.launch-film-read-9999999-999999.jpeg`, `${part}/.launch-film-sound-999999.mp4`, `${part}/.scan-video-9999999.txt`, "/.old/stills/chrome-marquee.png"]) assert.ok(bytes(`${part}${inside}`) <= FILM_ROOM, inside);
   // The brand/ in the part folder at its longest leaves easybrandkit the
-  // room 0.5.0 holds it to, 305 bytes, so it is within its bound, 3790, or
+  // room 0.5.1 holds it to, 305 bytes, so it is within its bound, 3790, or
   // the one the script the tests are given says (test/canary.test.js).
   assert.equal(bytes(kit), 305);
   const theirs = process.env.LAUNCH_FILM_TEST_EASYBRANDKIT;
@@ -502,7 +502,7 @@ test("check and frames of a film whose path takes 4095 bytes, into a folder of e
   }
 });
 
-// easybrandkit's stand-in makes the longest path 0.5.0 makes in the folder
+// easybrandkit's stand-in makes the longest path 0.5.1 counts in the folder
 // it is handed, as it moves a file of an earlier kit aside, and leaves a
 // file there whose path takes as much; the second plan then moves that kit
 // aside whole.

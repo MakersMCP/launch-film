@@ -20,8 +20,8 @@ const { EASYBRANDKIT } = require("./pins");
 
 // The largest brand.json read, 16 MB (doc.js): a kit's that film.json
 // names or that a plan is given (--brand), and the one an easybrandkit run
-// of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5 and
-// 0.5.0 write it (its kit.js) and cut each text they take from a page or a
+// of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5 to
+// 0.5.1 write it (its kit.js) and cut each text they take from a page or a
 // listing, a listing's description at 4000 characters and the rest
 // shorter, and most of its lists, as 6 logos, 8 colors and the listing
 // with 6 more listings or profiles, so a site's kit is a few kilobytes, 12
@@ -77,11 +77,11 @@ const normHex = (v) => {
 // a program named after it in the node_modules/.bin of its project and of
 // every folder above that one. launch-film hands easybrandkit its address,
 // its folder and the page that named the site as one JSON object on stdin
-// (runOnce), which easybrandkit takes from EASYBRANDKIT.takesParams on: one
-// named that is older, or that gives no version when asked, is refused in
-// words that name it, its version and the version needed, and one on PATH
-// that is older is passed over for the pinned release. It is never handed
-// them on its command line.
+// (runOnce), and is none older than EASYBRANDKIT.least: one named that is
+// older, or that gives no version when asked, is refused in words that name
+// it, its version and the version needed, and one on PATH that is older is
+// passed over for the pinned release. It is never handed them on its command
+// line.
 const FETCHED = new WeakSet();
 function easybrandkitCommands(given = "") {
   const named = namedEasybrandkit(given);
@@ -90,8 +90,8 @@ function easybrandkitCommands(given = "") {
     const old = tooOld(named.command);
     if (old) {
       const raw = String(given || process.env.LAUNCH_FILM_EASYBRANDKIT || "").trim();
-      throw new Error(`${given ? "--easybrandkit" : "LAUNCH_FILM_EASYBRANDKIT"} "${confine.saidPath(raw)}" ${old}, and launch-film needs easybrandkit ${EASYBRANDKIT.takesParams} or newer, ` +
-        `the first that takes its options as one JSON object: give the ${given ? "" : "full "}path of a newer easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed`);
+      throw new Error(`${given ? "--easybrandkit" : "LAUNCH_FILM_EASYBRANDKIT"} "${confine.saidPath(raw)}" ${old}, and launch-film needs easybrandkit ${EASYBRANDKIT.least} or newer, ` +
+        `a security release: give the ${given ? "" : "full "}path of a newer easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed`);
     }
     return [named.command];
   }
@@ -109,12 +109,12 @@ function easybrandkitCommands(given = "") {
   });
 }
 
-// Why the easybrandkit `command` runs is older than the release that takes
-// its options as one JSON object, in words, or null where it is that one or
-// newer: it is asked its version, with its path and --version alone on its
-// command line, as easybrandkit answers it with its release alone. One
-// that does not answer so, as an easybrandkit that cannot start, is told of
-// as giving none, with the error Node ended it with (lastLines).
+// Why the easybrandkit `command` runs is older than the least launch-film
+// runs (pins.js), in words, or null where it is that one or newer: it is
+// asked its version, with its path and --version alone on its command line,
+// as easybrandkit answers it with its release alone. One that does not
+// answer so, as an easybrandkit that cannot start, is told of as giving
+// none, with the error Node ended it with (lastLines).
 //
 // Each command is asked once in a run, its answer kept with the file it
 // runs as it was then: a plan asks it as the run begins, where an older one
@@ -155,7 +155,7 @@ function versionProblem([cmd, ...pre]) {
       : r.status !== 0 ? `it ended with ${r.signal || `exit code ${r.status}`}${thrown ? `: ${confine.said(thrown, 300)}` : ""}` : "it gave none";
     return `gave no version of easybrandkit's when asked with --version (${why})`;
   }
-  const needed = EASYBRANDKIT.takesParams.split(".").map(Number);
+  const needed = EASYBRANDKIT.least.split(".").map(Number);
   const found = [Number(m[1]), Number(m[2]), Number(m[3])];
   const at = found.findIndex((part, i) => part !== needed[i]);
   // A release before needed, or needed's own prerelease, is older.
@@ -339,7 +339,7 @@ async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy
 // download, of any size, into the Downloads folder of the user it runs as,
 // where nothing removed it, as launch-film's own Chrome no longer does
 // (chrome.js). The release launch-film runs refuses downloads, and none
-// older than 0.5.0 runs (easybrandkitCommands); the folder stays should one
+// older than 0.5.1 runs (easybrandkitCommands); the folder stays should one
 // save a file all the same. On Linux
 // Chrome finds that folder in $XDG_CONFIG_HOME/user-dirs.dirs, so easybrandkit
 // is given such a folder in the run's temp folder, `temp`, that names one
@@ -541,7 +541,7 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
-// Whether a note of a kit is one easybrandkit 0.4.4 to 0.5.0 give an address its
+// Whether a note of a kit is one easybrandkit 0.4.4 to 0.5.1 give an address its
 // browser asked for and its proxy did not reach, or how many more there
 // were, by its fixed words on one line. The words are looked for with
 // indexOf, in a time that grows as the note does, as a kit can hold any
@@ -630,8 +630,9 @@ function readBrand(file) {
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
-  // not reach, as easybrandkit 0.4.4 to 0.5.0 write them, as what its page takes from
-  // another port of a site under development: kept apart (unreached), so a
+  // not reach, as easybrandkit 0.4.4 to 0.5.1 write them, as what its page
+  // takes from another port of a site under development: kept apart
+  // (unreached), so a
   // plan passes them on to say why the kit lacks what that address held, and
   // a render of its film does not say them again; cut when long, and no more
   // of them than easybrandkit writes (three and how many more).

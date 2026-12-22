@@ -258,7 +258,7 @@ const renderRoom = (name) => PART_ROOM + 1 + Math.max(".launch-film-sound-".leng
 // forFfmpeg), longer than any still and what it is made from
 // (.work/chrome-marquee.raw.png).
 const STILLS_ROOM = PART_ROOM + "/.work/".length + ".launch-film-read-".length + PID_MOST + 1 + 6 + ".jpeg".length;
-// What easybrandkit needs in the folder it is handed, as 0.5.0 counts it
+// What easybrandkit needs in the folder it is handed, as 0.5.1 counts it
 // (its lib/run.js OUT_ROOM): its part folder there, a file of an earlier
 // kit moved aside in it under a name as long as a disk takes. It refuses a
 // folder that leaves it less, one past its OUT_MOST, 3790 bytes on Linux,
@@ -575,7 +575,7 @@ function build(r, start = null) {
     // (src/store.js): the address given written in full, with https://
     // where it has no scheme, and each character a web address does not
     // hold as it is, as a letter outside ASCII or a space, percent-encoded,
-    // three bytes for each of its bytes. easybrandkit 0.5.0 holds the
+    // three bytes for each of its bytes. easybrandkit 0.5.1 holds the
     // address and the named-by it is handed to ADDRESS_MOST bytes and
     // refuses a longer one with exit 2, so one given within the bound and
     // past it in full was taken here and refused there, once the run was

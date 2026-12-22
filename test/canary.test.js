@@ -168,11 +168,12 @@ test("the canary of I9: a plan, a render, frames, a check, stills and icons give
   fs.writeFileSync(path.join(kit, "brand.json"), JSON.stringify(brand));
   // An easybrandkit of the test's own, as launch-film runs one: it answers
   // its version, reads the parameters on stdin and makes the kit above.
-  // A real one, 0.5.0 or newer, runs where LAUNCH_FILM_TEST_EASYBRANDKIT
-  // names its script, its own browser reading the page.
+  // A real one, no older than launch-film runs, runs where
+  // LAUNCH_FILM_TEST_EASYBRANDKIT names its script, its own browser reading
+  // the page.
   const real = process.env.LAUNCH_FILM_TEST_EASYBRANDKIT;
   const handed = path.join(dir, "programs", "handed.log");
-  const easybrandkit = real || write("programs/easybrandkit.js", `if (process.argv.includes("--version")) { console.log("0.5.0"); process.exit(0); }
+  const easybrandkit = real || write("programs/easybrandkit.js", `if (process.argv.includes("--version")) { console.log("${require("../src/pins").EASYBRANDKIT.least}"); process.exit(0); }
 const fs = require("fs"); const params = JSON.parse(fs.readFileSync(0, "utf8"));
 fs.appendFileSync(${JSON.stringify(handed)}, JSON.stringify(params) + "\\n");
 fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`);

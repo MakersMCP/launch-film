@@ -9,12 +9,12 @@
 //   npx at `release` from npm, else from its GitHub repository at `commit`,
 //   the commit that release was published from, which no one can move as a
 //   tag can be moved; and one the user names, or one on PATH, only from
-//   `takesParams` on, the first release that takes its options as one JSON
-//   object, which launch-film hands it on stdin with --params -.
+//   `least` on, a security release. Each since 0.5.0 takes its options as
+//   one JSON object, which launch-film hands it on stdin with --params -.
 // - musicfit, which fits a track of the user's to the film: the runs a
 //   refusal of a short track gives (film.js), the skill and the README name
 //   its parameters for npx -y musicfit@<release> --params-once <file>.
-const EASYBRANDKIT = { release: "0.5.0", commit: "7066302b5761d04126ae3a1cd21cd4330abf81f8", takesParams: "0.5.0" };
+const EASYBRANDKIT = { release: "0.5.1", commit: "0000000000000000000000000000000000000000", least: "0.5.1" };
 const MUSICFIT = { release: "0.3.2" };
 
 module.exports = { EASYBRANDKIT, MUSICFIT };

@@ -13,9 +13,10 @@ const { tmp, shortTmp, noChromeHere, sh, EASYBRANDKIT_START } = require("./tmp")
 // The releases launch-film runs through npx, from npm and from GitHub.
 const NPM_SPEC = `easybrandkit@${EASYBRANDKIT.release}`;
 const GITHUB_SPEC = `github:MakersMCP/easybrandkit#${EASYBRANDKIT.commit}`;
-// A script that answers --version as easybrandkit 0.5.0 does, and nothing
-// else.
-const VERSION_ONLY = 'if (process.argv.includes("--version")) { process.stdout.write("0.5.0\\n"); process.exit(0); }\n';
+// The oldest it runs, and a script that answers --version as that one does,
+// and nothing else.
+const LEAST = EASYBRANDKIT.least;
+const VERSION_ONLY = `if (process.argv.includes("--version")) { process.stdout.write("${LEAST}\\n"); process.exit(0); }\n`;
 // What a plan says to do where it cannot fetch or start easybrandkit: the
 // install it names is the release launch-film runs, as SKILL.md's is.
 const INSTALL_HOW = `Install easybrandkit (npm install -g easybrandkit@${EASYBRANDKIT.release}), or point LAUNCH_FILM_EASYBRANDKIT (or --easybrandkit) at its skills/easybrandkit/scripts/easybrandkit.js, or give a kit you already have with --brand.`;
@@ -59,7 +60,7 @@ const WRITES_KIT = 'require("fs").mkdirSync(params.out, { recursive: true }); re
 const CANNOT_OPEN = 'process.stdout.write("Opening " + params.url + "...\\n"); process.stderr.write("easybrandkit: Could not open " + params.url + ": net::ERR_CONNECTION_REFUSED\\n"); process.exit(1);';
 const noShell = process.platform === "win32" && "the stand-in npx is a shell script";
 
-test("the easybrandkit to run: the one a path names, one on PATH that takes its options as one JSON object, else npm and then GitHub through npx", async () => {
+test("the easybrandkit to run: the one a path names, one on PATH that is no older than the least launch-film runs, else npm and then GitHub through npx", async () => {
   const dir = fs.realpathSync.native(tmp());
   const script = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(script, VERSION_ONLY);
@@ -75,10 +76,10 @@ test("the easybrandkit to run: the one a path names, one on PATH that takes its 
     fs.writeFileSync(npx, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const fetched = [[npx, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [npx, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]];
     assert.deepEqual(easybrandkitCommands(), fetched);
-    // One on PATH runs only from the release that takes the parameters on:
-    // an older one, or one that gives no version, is passed over for npx.
+    // One on PATH runs only from the least on: an older one, or one that
+    // gives no version, is passed over for npx.
     const installed = path.join(dir, process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
-    for (const [answer, gives] of [["0.5.0", [[installed]]], ["0.12.0", [[installed]]], ["1.0.0", [[installed]]], ["0.4.5", fetched], ["0.5.0-beta.1", fetched], ["", fetched], ["not a version", fetched]]) {
+    for (const [answer, gives] of [[LEAST, [[installed]]], ["0.12.0", [[installed]]], ["1.0.0", [[installed]]], ["0.4.5", fetched], ["0.5.0", fetched], [`${LEAST}-beta.1`, fetched], ["", fetched], ["not a version", fetched]]) {
       fs.writeFileSync(installed, `#!/bin/sh\n[ "$1" = --version ] && echo ${sh(answer)}\nexit 0\n`, { mode: 0o755 });
       assert.deepEqual(easybrandkitCommands(), gives, answer);
     }
@@ -148,7 +149,7 @@ test("the easybrandkit given, or named by LAUNCH_FILM_EASYBRANDKIT, is a path al
   const script = path.join(tools, "easybrandkit.js");
   fs.writeFileSync(script, VERSION_ONLY);
   const program = path.join(tools, "easybrandkit");
-  fs.writeFileSync(program, '#!/bin/sh\nif [ "$1" = --version ]; then echo 0.5.0; exit 0; fi\nexit 1\n', { mode: 0o755 });
+  fs.writeFileSync(program, `#!/bin/sh\nif [ "$1" = --version ]; then echo ${LEAST}; exit 0; fi\nexit 1\n`, { mode: 0o755 });
   const plain = path.join(dir, "easybrandkit.js");
   fs.writeFileSync(plain, VERSION_ONLY);
   const text = path.join(dir, "notes.txt");
@@ -541,7 +542,7 @@ test("npm's notices and warnings are not given as the reason easybrandkit failed
 test("an easybrandkit that Node ends on an error it did not catch is told by that error's line, as it is asked its version and as it runs, and one that ends otherwise by its own last lines", { skip: noChromeHere }, async () => {
   const dir = fs.realpathSync.native(tmp());
   const file = path.join(dir, "easybrandkit.js");
-  const failing = async (code, asked = 'console.log("0.5.0"); process.exit(0);') => {
+  const failing = async (code, asked = `console.log("${LEAST}"); process.exit(0);`) => {
     fs.writeFileSync(file, `if (process.argv.includes("--version")) { ${asked} }\nlet read = ""; process.stdin.on("data", (d) => (read += d)).on("end", () => { console.log("Opening the site..."); ${code} });`);
     return (await runEasybrandkit("https://acme-notes.example/", path.join(dir, "out"), { command: file }).then(() => ({ message: "made" }), (err) => err)).message;
   };
@@ -578,7 +579,7 @@ test("a site another page named is handed to easybrandkit with that page's addre
   const dir = tmp();
   const fake = path.join(dir, "easybrandkit.js");
   const saw = path.join(dir, "argv.json");
-  fs.writeFileSync(fake, `const fs = require("fs"); if (process.argv.includes("--version")) { console.log("0.5.0"); process.exit(0); }
+  fs.writeFileSync(fake, `const fs = require("fs"); if (process.argv.includes("--version")) { console.log("${LEAST}"); process.exit(0); }
 const text = fs.readFileSync(0, "utf8"); fs.writeFileSync(${JSON.stringify(saw)}, JSON.stringify({ argv: process.argv.slice(2), text }));
 const out = JSON.parse(text).out; fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(out + "/brand.json", "{}");`);
   const listing = "https://apps.apple.com/us/app/acme/id1234567890";
@@ -596,7 +597,7 @@ test("a plan asks the easybrandkit it runs its version once, the one a path name
   const asked = path.join(dir, "asked.log");
   const kit = path.join(__dirname, "fixtures", "acme");
   const script = `const fs = require("fs");
-if (process.argv.includes("--version")) { fs.appendFileSync(${JSON.stringify(asked)}, "--version\\n"); process.stdout.write("0.5.0\\n"); process.exit(0); }
+if (process.argv.includes("--version")) { fs.appendFileSync(${JSON.stringify(asked)}, "--version\\n"); process.stdout.write("${LEAST}\\n"); process.exit(0); }
 const params = JSON.parse(fs.readFileSync(0, "utf8"));
 fs.cpSync(${JSON.stringify(kit)}, params.out, { recursive: true });`;
   const named = path.join(dir, "easybrandkit.js");
@@ -627,8 +628,8 @@ test("an easybrandkit that writes brand.json resolves its path", { skip: noChrom
 // given included. This stand-in judges the address it is given by the kits'
 // rule, which launch-film's address.js holds as easybrandkit's does, with
 // the setting it was handed; LAUNCH_FILM_TEST_EASYBRANDKIT names the script
-// of an easybrandkit 0.5.0 or newer to run as well, which refuses before it
-// starts a browser.
+// of an easybrandkit launch-film runs to run as well, which refuses before
+// it starts a browser.
 test("easybrandkit is handed MAKERSMCP_REFUSE_ADDRESSES as launch-film was given it, and refuses an address it names, the one given included", { skip: noChromeHere }, async () => {
   const dir = tmp();
   const standIn = path.join(dir, "easybrandkit.js");
@@ -910,7 +911,7 @@ test("an easybrandkit Node refuses to start is told of with what to do", { skip:
   // Node throws for a .cmd file on Windows, where a missing command is an event.
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
   const cmd = path.join(tmp(), process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
-  fs.writeFileSync(cmd, "#!/bin/sh\necho 0.5.0\n", { mode: 0o755 });
+  fs.writeFileSync(cmd, `#!/bin/sh\necho ${LEAST}\n`, { mode: 0o755 });
   const r = spawnSync(process.execPath, ["-e", `require("child_process").spawn = () => { throw Object.assign(new Error("spawn EINVAL"), { code: "EINVAL" }); };
 require(${brand}).runEasybrandkit("https://example.com", process.argv[1], { command: process.argv[2] }).catch((e) => process.stdout.write(e.message));`, tmp(), cmd], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
@@ -1111,7 +1112,7 @@ test("--easybrandkit given a name alone runs the one of that name in PATH's abso
   const start = path.join(box, "start");
   fs.mkdirSync(start);
   const ran = path.join(box, "ran.log");
-  fs.writeFileSync(path.join(start, "easybrandkit"), `#!/bin/sh\necho planted >> ${sh(ran)}\necho 0.5.0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(start, "easybrandkit"), `#!/bin/sh\necho planted >> ${sh(ran)}\necho ${LEAST}\n`, { mode: 0o755 });
   const kit = path.join(box, "kit", "easybrandkit.js");
   fs.mkdirSync(path.dirname(kit));
   fs.writeFileSync(kit, VERSION_ONLY, { mode: 0o755 });
@@ -1309,16 +1310,16 @@ fs.writeFileSync(path.join(out, "brand.json"), "{}");`);
   }
 });
 
-// launch-film hands easybrandkit its options as one JSON object on stdin,
-// which easybrandkit takes from 0.5.0 on: one named with --easybrandkit or
+// launch-film runs no easybrandkit older than the one pins.js names as the
+// least, a security release: one named with --easybrandkit or
 // LAUNCH_FILM_EASYBRANDKIT that is older, or that gives no version when
 // asked, is refused before anything starts, in words that name it, its
 // version and the one needed, and one on PATH that is older is passed over
-// for the release launch-film runs through npx. None is handed the
-// address, the folder or the page that named the site on its command line,
-// as an older one would take them there and no flag of 0.4.5's takes them
-// otherwise.
-test("an easybrandkit older than 0.5.0, the first that takes its options as one JSON object, named with --easybrandkit or LAUNCH_FILM_EASYBRANDKIT, is refused with its version and the one needed before anything starts, and one that gives no version too", { skip: noChromeHere }, async () => {
+// for the release launch-film runs through npx. Its options are handed to it
+// as one JSON object on stdin, which easybrandkit takes from 0.5.0 on, never
+// the address, the folder or the page that named the site on its command
+// line, as 0.4.5 took them there alone.
+test("an easybrandkit older than the least launch-film runs, a security release, named with --easybrandkit or LAUNCH_FILM_EASYBRANDKIT, is refused with its version and the one needed before anything starts, and one that gives no version too", { skip: noChromeHere }, async () => {
   const dir = fs.realpathSync.native(tmp());
   const ran = path.join(dir, "ran");
   const kit = (name, answer) => {
@@ -1328,13 +1329,14 @@ test("an easybrandkit older than 0.5.0, the first that takes its options as one 
     return file;
   };
   const HOW_NEW = "give the path of a newer easybrandkit's skills/easybrandkit/scripts/easybrandkit.js or of the easybrandkit that npm installed";
-  const tail = (full) => `, and launch-film needs easybrandkit 0.5.0 or newer, the first that takes its options as one JSON object: ${full ? HOW_NEW.replace("the path", "the full path") : HOW_NEW}`;
+  const tail = (full) => `, and launch-film needs easybrandkit ${LEAST} or newer, a security release: ${full ? HOW_NEW.replace("the path", "the full path") : HOW_NEW}`;
   for (const [name, answer, said] of [
     ["old", 'console.log("0.4.5");', "is easybrandkit 0.4.5"],
-    ["beta", 'console.log("0.5.0-beta.2");', "is easybrandkit 0.5.0-beta.2"],
+    ["last", 'console.log("0.5.0");', "is easybrandkit 0.5.0"],
+    ["beta", `console.log("${LEAST}-beta.2");`, `is easybrandkit ${LEAST}-beta.2`],
     ["silent", "process.exit(0);", "gave no version of easybrandkit's when asked with --version (it gave none)"],
     ["failing", "process.exit(3);", "gave no version of easybrandkit's when asked with --version (it ended with exit code 3)"],
-    ["chatty", 'console.log("easybrandkit 0.5.0, see --help");', "gave no version of easybrandkit's when asked with --version (it gave none)"],
+    ["chatty", `console.log("easybrandkit ${LEAST}, see --help");`, "gave no version of easybrandkit's when asked with --version (it gave none)"],
   ]) {
     const file = kit(name, answer);
     await assert.rejects(runEasybrandkit("https://acme-notes.example/", path.join(dir, "out"), { command: file }), { message: `--easybrandkit "${file}" ${said}${tail(false)}` }, name);
@@ -1357,8 +1359,8 @@ test("an easybrandkit older than 0.5.0, the first that takes its options as one 
   assert.equal(r.stderr, `launch-film: --easybrandkit "${old}" is easybrandkit 0.4.5${tail(false)}\n`);
   assert.ok(!fs.existsSync(out));
   assert.ok(!fs.existsSync(ran));
-  // One that is 0.5.0 or newer runs, given its options on stdin alone.
-  for (const version of ["0.5.0", "0.5.1", "0.10.0", "1.2.3"]) {
+  // The least and one that is newer run, given their options on stdin alone.
+  for (const version of [LEAST, "0.5.12", "0.10.0", "1.2.3"]) {
     const file = path.join(dir, `new-${version}`, "easybrandkit.js");
     fs.mkdirSync(path.dirname(file));
     fs.writeFileSync(file, `if (process.argv.includes("--version")) { console.log(${JSON.stringify(version)}); process.exit(0); }

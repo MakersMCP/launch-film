@@ -165,7 +165,7 @@ test("an easybrandkit's lines that --verbose passes on are escaped, line by line
   const fake = path.join(dir, "programs", "easybrandkit.js");
   fs.mkdirSync(path.dirname(fake));
   fs.writeFileSync(fake, `const fs = require("fs");
-if (process.argv.includes("--version")) { process.stdout.write("0.5.0\\n"); process.exit(0); }
+if (process.argv.includes("--version")) { process.stdout.write("${require("../src/pins").EASYBRANDKIT.least}\\n"); process.exit(0); }
 const out = process.argv.includes("--params") ? JSON.parse(fs.readFileSync(0, "utf8")).out : process.argv[process.argv.indexOf("--out") + 1];
 const text = ${JSON.stringify(HOSTILE)};
 process.stdout.write("Opening the page " + text + "...\\n");
