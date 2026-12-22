@@ -15,7 +15,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { ffmpegPath, opening, why, stoppedSync, run, runSync, probe, noFilm, writePng } = require("./ffmpeg");
+const { ffmpegPath, opening, why, stoppedSync, run, runSync, probe, noFilm, writePng, level } = require("./ffmpeg");
 const frames = require("./frames");
 const { readCues } = require("./cues");
 const draw = require("./draw");
@@ -115,11 +115,11 @@ async function scanAudio(film, { work, duration }) {
     };
     const peak = num(/Peak level dB:\s*(-?[\d.]+|-inf)/, stats);
     const summary = {
-      integrated: num(/Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf) LUFS/),
+      integrated: level(r.summary, "Integrated loudness"),
       range: num(/Loudness range:\s*\n\s*LRA:\s*(-?[\d.]+) LU/),
       // To a tenth of a dB, as the other levels are given.
       samplePeak: peak === null ? null : +peak.toFixed(1),
-      truePeak: num(/True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf) dBFS/),
+      truePeak: level(r.summary, "True peak"),
       // How often the sound reached its peak, and how flat it stayed there.
       // Clipped sound sits on its peak, flat, many times over.
       peakCount: num(/Peak count:\s*([\d.]+)/, stats),

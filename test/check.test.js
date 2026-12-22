@@ -552,6 +552,24 @@ test("the sound is read for its peaks first, then measured at 48 kHz on every ff
   assert.match(fs.readFileSync(log, "utf8"), /-af ametadata=mode=delete,astats=[^,]*Peak_level[^,]*,aresample=48000,ebur128=/);
 });
 
+// A program in ffmpeg's place that prints lines in color of its own and hands
+// ffmpeg's on without theirs: none of ffmpeg's is known for its own then, and
+// where a loudness was read as none at all, a track was set 22 dB too quiet.
+test("where a program in ffmpeg's place takes the colors off its lines and prints others in color, check, the look at a track and the measure of its level end with that said", { skip: noShell }, async () => {
+  const dir = tmp();
+  const file = await film(dir);
+  const program = standIn(tmp(), `printf '\\033[1;33mguard: a line of its own\\n\\033[0m' >&2; case "$*" in *ebur128*) exec env -u AV_LOG_FORCE_COLOR '${(process.env.LAUNCH_FILM_FFMPEG || "ffmpeg").replace(/'/g, "'\\''")}' "$@";; esac`);
+  const why = "ffmpeg ended well, and its lines do not tell how loud the sound is, as where a program in its place colors lines of its own and takes the colors off ffmpeg's: name ffmpeg itself in LAUNCH_FILM_FFMPEG";
+  const r = cli(["check", file, "--out", path.join(dir, "c")], { LAUNCH_FILM_FFMPEG: program });
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes(`launch-film: ${why}\n`), r.stderr);
+  assert.ok(!fs.existsSync(path.join(dir, "c")));
+  const asked = (what) => spawnSync(process.execPath, ["-e", `
+const f = require(${JSON.stringify(path.join(root, "src", "ffmpeg.js"))});
+Promise.resolve(${what}).then((said) => process.stdout.write(JSON.stringify(said)), (err) => process.stdout.write(err.message));`], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_FFMPEG: program } }).stdout;
+  for (const what of [`f.loudnessOf(${JSON.stringify(file)}, { seconds: 2 })`, `f.levelOf(${JSON.stringify(file)}, { seconds: 2 })`]) assert.equal(asked(what), why, what);
+});
+
 test("an ffprobe killed outright says so", { skip: noShell }, async () => {
   const dir = tmp();
   const file = await film(dir);

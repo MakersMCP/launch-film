@@ -599,6 +599,17 @@ function readSound(file, { seconds }) {
   return { left, right, seconds: n / 48000 };
 }
 
+// A level ebur128 gives in its `summary` (wordsOf): "Integrated loudness",
+// "Sample peak" or "True peak". It is infinite where ffmpeg says inf, as the
+// peak of silence is. ffmpeg prints one for every sound it could read, so where
+// there is none, a program in its place changes what it prints: such a loudness
+// of null counted as more than -70 LUFS, and the track played 22 dB too quiet.
+function level(summary, name) {
+  const m = new RegExp(`${name}:\\s*\\n\\s*(?:I|Peak):\\s*(-?)(?:([\\d.]+)|inf|(nan)) (?:LUFS|dBFS)`).exec(summary);
+  if (!m) throw new Error("ffmpeg ended well, and its lines do not tell how loud the sound is, as where a program in its place colors lines of its own and takes the colors off ffmpeg's: name ffmpeg itself in LAUNCH_FILM_FFMPEG");
+  return m[3] ? NaN : Number(`${m[1]}${m[2] || "Infinity"}`);
+}
+
 // The loudness of a sound file's first `seconds`, by ebur128: { integrated
 // (LUFS), peak (the sample peak, dBFS) }. Digital silence measures -70 LUFS
 // and a peak of -inf. framelog=verbose keeps the line for every 100 ms out
@@ -607,11 +618,7 @@ async function loudnessOf(file, { seconds }) {
   const r = await run([...opening(file), "-vn", "-t", seconds.toFixed(3), "-af", "ebur128=peak=sample:framelog=verbose", "-f", "null", "-"], { loglevel: "info" });
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring ${confine.saidPath(file)}: ${why(r, { lines: 2 })}`);
-  const num = (re) => {
-    const m = re.exec(r.summary);
-    return m ? (m[1] === "-inf" ? -Infinity : Number(m[1])) : null;
-  };
-  return { integrated: num(/Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf) LUFS/), peak: num(/Sample peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf) dBFS/) };
+  return { integrated: level(r.summary, "Integrated loudness"), peak: level(r.summary, "Sample peak") };
 }
 
 // A film's sound as check measures it, at 48 kHz by ebur128: { integrated
@@ -620,11 +627,7 @@ async function levelOf(file) {
   const r = await run([...opening(file), "-vn", "-af", "aresample=48000,ebur128=peak=true:framelog=verbose", "-f", "null", "-"], { loglevel: "info" });
   if (r.short) throw Object.assign(new Error(r.short), { short: true });
   if (r.code !== 0) throw new Error(`measuring the film's sound: ${why(r, { lines: 2 })}`);
-  const num = (re) => {
-    const m = re.exec(r.summary);
-    return m ? (m[1] === "-inf" ? -Infinity : Number(m[1])) : null;
-  };
-  return { integrated: num(/Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf) LUFS/), truePeak: num(/True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf) dBFS/) };
+  return { integrated: level(r.summary, "Integrated loudness"), truePeak: level(r.summary, "True peak") };
 }
 
 // What loudnorm measures over a sound file in its first pass, given its
@@ -753,4 +756,4 @@ module.exports = {
   },
   ffmpegPath,
   ffprobePath,
-  available, opening, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+  available, opening, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, level, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
