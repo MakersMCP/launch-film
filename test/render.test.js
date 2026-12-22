@@ -10,7 +10,7 @@ const { findChrome, launch, openPage, evaluate } = require("../src/chrome");
 const { FFMPEG, available, probe, readPixels, mustRun } = require("../src/ffmpeg");
 const { renderFilm } = require("../src/film");
 const audio = require("../src/audio");
-const { tmp, WAITS, bigPicture, noisePicture, preload, sh, noChromeHere } = require("./tmp");
+const { tmp, longFolder, WAITS, bigPicture, noisePicture, preload, sh, noChromeHere } = require("./tmp");
 
 const skip = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : noChromeHere;
 const noShell = process.platform === "win32" ? "the stand-in ffmpeg is a shell script" : skip;
@@ -483,11 +483,18 @@ test("a copy still larger than Chrome takes in one file is made smaller until it
   assert.ok(info.width > 4000 && info.width < 5900 && Math.abs(info.width / info.height - 5900 / 3000) < 0.01, `the copy is ${info.width}x${info.height}`);
 });
 
-test("a film whose screenshot is larger than Chrome takes in one file renders", { skip, timeout: 240_000 }, async () => {
+// On Linux from a temp folder whose path is longer than the 1023 bytes some
+// ffmpegs take for a picture's (src/ffmpeg.js) as well: the copy of the
+// screenshot, its blurred ground and the logo's picture are made there, and
+// Chrome, whose socket has no room there, makes it in its profile.
+test("a film whose screenshot is larger than Chrome takes in one file renders, on Linux from a temp folder of 1100 bytes, and leaves nothing there", { skip, timeout: 240_000 }, () => {
   const dir = filmFolder({ clips: [{ kind: "screen", seconds: 2.5, image: "big.bmp", mode: "pan" }, { kind: "logo", seconds: 2.5, logo: "brand/logo-header.png" }] });
   bigPicture(dir);
-  const result = await renderFilm(path.join(dir, "film.json"), { jobs: 1 });
-  assert.ok(Math.abs(probe(result.output).duration - 5) < 0.15);
+  const temp = process.platform === "linux" ? longFolder(tmp(), 1100) : tmp();
+  const r = spawnSync(process.execPath, [cli, "render", path.join(dir, "film.json"), "--jobs", "1"], { encoding: "utf8", timeout: 220_000, env: { ...process.env, TMPDIR: temp } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(Math.abs(probe(path.join(dir, "film.mp4")).duration - 5) < 0.15);
+  assert.deepEqual(fs.readdirSync(temp), []);
 });
 
 test("a render that fails keeps the earlier film", { skip: noShell, timeout: 240_000 }, async () => {
