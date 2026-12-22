@@ -121,8 +121,8 @@ test("each kind of sound and of video is told by the file's own first bytes, als
   const tags = [id3(), id3("with a footer", true), id3("x".repeat(3000))];
   for (const [format, heads] of Object.entries(HEADS)) {
     for (const [i, head] of heads.entries()) {
-      // Frames after other bytes are read from their first on.
-      const lead = ["mp3", "ac3", "eac3"].includes(format) && i >= 2 ? 100 : 0;
+      // Frames after zero bytes or others are read from their first on.
+      const lead = ["mp3", "ac3", "eac3"].includes(format) ? [0, 300, 100, 100][i] : 0;
       fs.writeFileSync(file, head);
       assert.deepEqual(tell(file), { format, skip: lead }, `${format} ${i}`);
       for (const behind of [tags.slice(0, 1), tags.slice(0, 2), tags]) {
@@ -247,20 +247,26 @@ test("an MP3 behind such a tag has the length and the sound it has without it, a
 // The first frame says how much of the sound is the encoder's own delay, and is
 // of another kind than the next ones, which behind a small tag lie near enough
 // for the look further in to find them. 200 and 1000 have a byte over 127, and
-// 300 and 3900 have none.
-test("an MP3 made by LAME behind such a tag is read from its first frame, and has the length and the sound it has without the tag, however small the tag is", { skip: skip || (!encoders.has("libmp3lame") && "no MP3 encoder") }, () => {
+// 300 and 3900 have none: read as the format has it, such a tag ends in the
+// cover, or in the zero bytes taggers fill it up with. The first frame can
+// also come after zero bytes a tag of the right size does not count, or after
+// zero bytes alone. ffmpeg looks for what it says only right where it starts.
+test("an MP3 made by LAME behind such a tag, or after zero bytes, is read from its first frame, and has the length and the sound it has without them, however small the tag is", { skip: skip || (!encoders.has("libmp3lame") && "no MP3 encoder") }, () => {
   const dir = tmp();
   const at = (name) => path.join(dir, name);
   ffmpeg(...TONE, "-c:a", "libmp3lame", "-ac", "2", "-id3v2_version", "0", at("bare.mp3"));
   const read = (name) => ({ info: probe(at(name)), sound: readSound(at(name), { seconds: 3 }) });
   const bare = read("bare.mp3");
   assert.ok(bare.sound.left.some((x) => Math.abs(x) > 0.05));
-  for (const length of [200, 300, 1000, 3900, 0x000249f4]) {
-    fs.writeFileSync(at("old.mp3"), Buffer.concat([plainTag(length), fs.readFileSync(at("bare.mp3"))]));
-    assert.deepEqual(tell(at("old.mp3")), { format: "mp3", skip: 10 + length }, String(length));
+  const lengths = [200, 300, 1000, 3900, 0x000249f4];
+  const before = [...lengths.map((length) => plainTag(length)), ...lengths.map((length) => plainTag(length, length, Buffer.concat([junk(60), Buffer.alloc(length - 64)]))),
+    Buffer.concat([plainTag(300), Buffer.alloc(500)]), Buffer.concat([id3("x".repeat(300)), Buffer.alloc(500)]), Buffer.alloc(500)];
+  for (const [i, first] of before.entries()) {
+    fs.writeFileSync(at("old.mp3"), Buffer.concat([first, fs.readFileSync(at("bare.mp3"))]));
+    assert.deepEqual(tell(at("old.mp3")), { format: "mp3", skip: first.length }, String(i));
     const old = read("old.mp3");
-    assert.deepEqual(old.info, bare.info, String(length));
-    assert.ok(old.sound && Buffer.from(old.sound.left.buffer).equals(Buffer.from(bare.sound.left.buffer)), `behind ${length}: ${old.sound && old.sound.seconds} s, ${bare.sound.seconds} without`);
+    assert.deepEqual(old.info, bare.info, String(i));
+    assert.ok(old.sound && Buffer.from(old.sound.left.buffer).equals(Buffer.from(bare.sound.left.buffer)), `${i}, after ${first.length} bytes: ${old.sound && old.sound.seconds} s, ${bare.sound.seconds} without`);
   }
 });
 

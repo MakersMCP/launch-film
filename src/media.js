@@ -145,26 +145,27 @@ function runOf(b, at, frame, kind, rest) {
   }
 }
 
-// Where such frames start: at the first byte after the tags, or after zero
-// bytes up to SCAN, three frames in a row or fewer that end the file, which
-// ffmpeg's demuxers read as they are ({ lead: 0 }); or, where other bytes
-// come first, as in a stream recorded from its middle or cut at a byte,
-// where RUN frames of one kind follow one another from a place within SCAN,
-// or as many as end the file, with `lead` the bytes before the first frames
-// of that kind (see firstOf()), which every read passes; else null. `at` is
-// where the first frame lies. Three frames after other bytes tell nothing:
-// they turn up in other kinds of file too.
+// Where such frames start (`first`): at the first byte after the tags, or after
+// zero bytes up to SCAN, three frames in a row or fewer that end the file
+// ({ lead: 0 }); or, where other bytes come first, as in a stream recorded
+// from its middle or cut at a byte, where RUN frames of one kind follow one
+// another from a place within SCAN, or as many as end the file, with `lead`
+// the bytes before the first frames of that kind (see firstOf()); else null.
+// Every read starts at the first frame: ffmpeg looks right where it starts
+// for what LAME says there of its own delay, and takes the sound without it
+// after zero bytes. Three frames after other bytes tell nothing: they turn up
+// in other kinds of file too.
 function framesAt(b, frame, kind, rest) {
   const end = Math.min(SCAN, b.length - 4);
   let p = 0;
   while (p <= end && b[p] === 0) p++;
-  if (p <= end && chained(b, p, frame, rest)) return { lead: 0, at: p };
+  if (p <= end && chained(b, p, frame, rest)) return { lead: 0, first: p };
   for (let q = 0; q <= end; q++) {
     if (!frame(b, q)) continue;
     const run = runOf(b, q, frame, kind, rest);
     if (run.n < RUN && !run.whole) continue;
     const first = firstOf(b, frame, kind, rest, kind(b, q), q);
-    return { lead: first, at: first };
+    return { lead: first, first };
   }
   return null;
 }
@@ -172,7 +173,7 @@ function framesAt(b, frame, kind, rest) {
 // AC-3 or, with `plus`, E-AC-3, by such frames.
 function dolby(b, rest, plus) {
   const found = framesAt(b, ac3Frame, ac3Kind, rest);
-  return found && enhanced(b, found.at) === plus ? found : null;
+  return found && enhanced(b, found.first) === plus ? found : null;
 }
 
 // Where the read of a stream told by its long run at `upTo` starts: at the
@@ -534,7 +535,7 @@ function behindPlainTag(fd, size) {
   const b = readAt(fd, tag, HEAD);
   for (const [format, frame, kind] of [["mp3", mpaFrame, mpaKind], ["aac", adtsFrame, adtsKind]]) {
     const found = framesAt(b, frame, kind, size - tag);
-    if (found && !found.lead) return { format, skip: tag, tag };
+    if (found && !found.lead) return { format, skip: tag + found.first };
   }
   return null;
 }
@@ -554,7 +555,7 @@ function tell(file) {
     const among = (rows) => {
       for (const { format, test } of rows) {
         const found = test(head, size - tag, fd, tag);
-        if (found) return { format, skip: found.lead ? tag + found.lead : BEHIND_TAG.has(format) ? 0 : tag };
+        if (found) return { format, skip: found.first ? tag + found.first : BEHIND_TAG.has(format) ? 0 : tag };
       }
       return null;
     };
