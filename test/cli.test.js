@@ -650,6 +650,27 @@ test("a plan refuses a kit with a link that leads out of it, given with --brand 
   assert.deepEqual(snap(outside), theirs);
 });
 
+// brand/ is looked at as the plan begins and again right before it is copied,
+// as another program can put a link in its place meanwhile: this
+// easybrandkit does as it is asked its version, between the two.
+test("a brand/ that becomes a link out of the folder once a plan has begun is refused before it is copied", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
+  const film = filmFolder();
+  const own = path.join(film, "brand");
+  const outside = tmp();
+  fs.writeFileSync(path.join(outside, "notes.txt"), "the user's own");
+  const kit = path.join(tmp(), "easybrandkit.js");
+  fs.writeFileSync(kit, `if (process.argv.includes("--version")) { const fs = require("fs"); fs.renameSync(${JSON.stringify(own)}, ${JSON.stringify(`${own}.was`)}); fs.symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(own)}); }\n` +
+    `${EASYBRANDKIT_START}process.stderr.write("easybrandkit ran\\n"); process.exit(1);`);
+  const before = snap(film);
+  const r = cli("plan", "https://acme-notes.example", "--out", film, "--easybrandkit", kit, "--words", path.join(fixture, "words.json"));
+  assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${own} leads out of the film's folder through a link: put the kit's folder itself there, or give the kit with --brand\nlaunch-film: ${film} is as it was.\n`]);
+  // What the other program did is all that changed.
+  fs.unlinkSync(own);
+  fs.renameSync(`${own}.was`, own);
+  assert.deepEqual(snap(film), before);
+  assert.deepEqual(fs.readdirSync(outside), ["notes.txt"]);
+});
+
 // Where no --out names a folder, a plan, the film in one go and the stills of
 // a site write to launch-film-<site> in the folder they are started in. One
 // there that was a link took the new files in the folder it led to, in place

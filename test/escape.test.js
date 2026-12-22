@@ -273,8 +273,12 @@ test("a render writes the film's timeline and its lines with the folders' names 
     { kind: "screen", seconds: 2, image: "shot.png", mode: "pan" }, { kind: "logo", seconds: 2, logo: "brand/logo-header.png", site: "acme.example" }] }));
   const rendered = path.join(dir, `rendered ${HOSTILE}`);
   fs.mkdirSync(rendered);
-  const r = cliIn(dir, ["render", path.join(films, "film.json"), "--output", path.join(rendered, "movie.mp4"), "--jobs", "1"]);
+  // Kept, its work files are named by their folder, in the temp folder.
+  const temp = path.join(dir, `temp ${HOSTILE}`);
+  fs.mkdirSync(temp);
+  const r = cliIn(dir, ["render", path.join(films, "film.json"), "--output", path.join(rendered, "movie.mp4"), "--jobs", "1", "--keep"], { TMPDIR: temp });
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /\nwork files kept in \S.*\\u202e.*\n/);
   const timeline = fs.readFileSync(path.join(rendered, "movie.timeline.json"), "utf8");
   assert.ok(JSON.parse(timeline).film.includes(HOSTILE), timeline);
   assert.deepEqual(clean("render", r, [rendered]), []);

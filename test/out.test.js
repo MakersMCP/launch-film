@@ -956,6 +956,32 @@ test("a copy refuses a link that leads out of the folder before anything is copi
   }
 });
 
+// Every link is looked at before anything is copied, and again as its file
+// is, as another program can put one in a file's place between the two.
+test("a copy looks at a file again as it copies it, so a link put in its place meanwhile is refused and nothing of what it leads to is copied", { skip: process.platform === "win32" && "links need rights on Windows" }, (t) => {
+  const base = tmp();
+  const from = path.join(base, "kit");
+  const to = path.join(base, "copy");
+  write(from, { "a.txt": "a", "b.txt": "b", "c/page.md": "page" });
+  write(base, { "elsewhere/secret.txt": "secret", "elsewhere/folder/page.md": "theirs" });
+  const real = fs.copyFileSync;
+  let swap = null;
+  t.mock.method(fs, "copyFileSync", (source, ...rest) => {
+    real(source, ...rest);
+    if (path.basename(source) !== "a.txt") return;
+    fs.renameSync(path.join(from, swap[0]), path.join(base, "was"));
+    fs.symlinkSync(path.join(base, "elsewhere", swap[1]), path.join(from, swap[0]));
+  });
+  for (const [name, target, folder, copied] of [["b.txt", "secret.txt", false, { "a.txt": "a" }], ["c", "folder", true, { "a.txt": "a", "b.txt": "b" }]]) {
+    swap = [name, target];
+    assert.throws(() => out.copyPlain(from, to), (err) => err.held === name && err.folder === folder && err.message === `${path.join(from, name)} leads out of ${from} through a link`);
+    assert.deepEqual(snap(to), copied);
+    fs.rmSync(to, { recursive: true });
+    fs.rmSync(path.join(from, name));
+    fs.renameSync(path.join(base, "was"), path.join(from, name));
+  }
+});
+
 test("a part folder takes the mode of a folder made there, which a default ACL needs", { skip: process.platform === "win32" && "no modes to tell apart" }, () => {
   const run = out.begin(tmp());
   try {
@@ -2079,7 +2105,13 @@ launch({ W: 100, H: 100, network: network === "network" }).then((browser) => {
   process.stdout.write("up");
   if (how !== "close") return;
   browser.close();
-  setInterval(() => fs.readdirSync(process.env.TMPDIR).some((name) => /^(launch-film-chrome|lf)-/.test(name)) || process.exit(0), 20);
+  // Its folder goes with the profile, while the run goes on: exit code 3
+  // where it is still there, which the end of the process would hide.
+  const ours = "launch-film-socket-" + process.pid + "-";
+  setInterval(() => {
+    if (fs.readdirSync(process.env.TMPDIR).some((name) => /^(launch-film-chrome|lf)-/.test(name))) return;
+    process.exit(["/tmp", "/var/tmp"].some((dir) => fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.startsWith(ours))) ? 3 : 0);
+  }, 20);
 }, (err) => {
   process.stderr.write(err.message);
   process.exit(1);
@@ -2111,6 +2143,31 @@ ${WAITS}
     assert.deepEqual([fs.existsSync(given), fs.readdirSync(temp)], [false, []], `${how}, ${network}: left behind`);
   }
   assert.ok(left && !fs.existsSync(left), "what the killed run left is gone");
+});
+
+// /tmp can be on such a disk itself, as one mounted there: the folder made
+// in it is given up for one in /var/tmp, and where neither keeps the mode
+// Chrome starts as before, with nothing of the run's left in either. The
+// modes are said here as such a disk gives them.
+test("the folder for Chrome's socket is one that keeps the mode it is made with, in /tmp, else in /var/tmp, else none", { skip: (process.platform === "win32" && "no modes to tell apart") ||
+  (["/tmp", "/var/tmp"].some((dir) => !fs.existsSync(dir)) && "no /tmp or no /var/tmp here") }, (t) => {
+  const profile = tmp();
+  const real = fs.statSync;
+  let oneMode = [];
+  t.mock.method(fs, "statSync", (at, ...rest) => {
+    const s = real(at, ...rest);
+    if (oneMode.some((dir) => String(at) === dir || path.dirname(String(at)) === dir)) s.mode = (s.mode & ~0o777) | 0o755;
+    return s;
+  });
+  const ours = () => ["/tmp", "/var/tmp"].flatMap((dir) => fs.readdirSync(dir).filter((name) => name.startsWith(`launch-film-socket-${process.pid}-`)).map((name) => path.join(dir, name)));
+  assert.equal(out.socketTemp(profile), null, "the profile's own folder is closed to others");
+  for (const [more, place] of [[[], "/tmp"], [["/tmp"], "/var/tmp"], [["/tmp", "/var/tmp"], null]]) {
+    oneMode = [profile, ...more];
+    const given = out.socketTemp(profile);
+    assert.deepEqual([given && path.dirname(given), ours()], [place, given ? [given] : []], more.join(" "));
+    if (given) out.release(given);
+    assert.deepEqual(ours(), []);
+  }
 });
 
 // A Chrome whose temp folder is ".", its profile, links its socket by a
