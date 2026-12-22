@@ -648,12 +648,16 @@ function save(file, data) {
   }
 }
 
-// The files and folders a plain copy of `from` holds, every link followed,
-// at any depth: visit(source, rel, folder) for each, in the order of their
-// names, a folder before what is in it. Left out are a link that leads nowhere or back to a folder the copy
-// is inside of, sockets and the like, and what launch-film's own runs keep
-// there. `trail` holds the real places of the folders the copy is inside of.
-function eachPlain(from, visit, trail, rel = "") {
+// The files and folders a plain copy of the folder at the real place `from`
+// holds, every link followed, at any depth: visit(place, rel, folder) for each,
+// in the order of their names, a folder before what is in it, `place` being the
+// real place look(source, rel, folder) gives it, by which what is in a folder
+// is found. Left out are a link that leads nowhere, through a file too, or back
+// to a folder the copy is inside of, sockets and the like, and what
+// launch-film's own runs keep there. `trail` holds the real places of the
+// folders the copy is inside of.
+const NOWHERE = new Set(["ENOENT", "ENOTDIR", "ELOOP", "ENAMETOOLONG"]);
+function eachPlain(from, look, visit, trail, rel = "") {
   for (const name of fs.readdirSync(from).sort()) {
     if (name.startsWith(".launch-film-")) continue;
     const source = path.join(from, name);
@@ -662,21 +666,40 @@ function eachPlain(from, visit, trail, rel = "") {
     try {
       s = fs.statSync(source);
     } catch (err) {
-      if (err.code === "ENOENT" || err.code === "ELOOP") continue;
-      throw err;
+      if (!NOWHERE.has(err.code)) throw err;
+      if (nameless(source)) throw unnamed(at);
+      continue;
     }
-    if (s.isFile()) visit(source, at, false);
-    else if (s.isDirectory()) {
-      let real = null;
-      try {
-        real = fs.realpathSync.native(source);
-      } catch {
-        // There, and the system does not say where: copyPlain refuses it.
-      }
-      if (trail.includes(real)) continue;
-      visit(source, at, true);
-      eachPlain(source, visit, [...trail, real], at);
-    }
+    const folder = s.isDirectory();
+    if (!folder && !s.isFile()) continue;
+    const place = look(source, at, folder);
+    if (folder && trail.includes(place)) continue;
+    visit(place, at, folder);
+    if (folder) eachPlain(place, look, visit, [...trail, place], at);
+  }
+}
+
+// Whether the name of `at` is not UTF-8 on its disk: it is read as another one
+// then, a character that stands for what is no text in it, and nothing is there
+// by that name. What has such a name is told of: left out, a file of the user's
+// would go with the earlier folder.
+const nameless = (at) => at.includes("\ufffd") && !lstat(at);
+const unnamed = (rel) => Object.assign(new Error(`${saidPath(rel)} in it has a name that is not UTF-8, so it cannot be copied: rename it, or move it elsewhere`), { unnamed: true });
+
+// Copies the file at the real place `from` to `to`. A look at a name and a read
+// by it are two steps: a link that comes there in between is not followed, a
+// pipe holds the run up for nothing (kit lessons 3.2), and Linux says of what
+// was opened where it is, whatever folder on the way has another in its place.
+function copyFile(from, to) {
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  const fd = fs.openSync(from, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    let by = from;
+    if (process.platform === "linux" && fs.existsSync(`/proc/self/fd/${fd}`)) by = `/proc/self/fd/${fd}`;
+    if (!fs.fstatSync(fd).isFile() || (by !== from && fs.readlinkSync(by) !== from)) throw new Error("something else came in its place as it was copied: run again");
+    fs.copyFileSync(by, to);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -694,23 +717,23 @@ function eachPlain(from, visit, trail, rel = "") {
 // gives: the copy is held to it, whatever another program puts at the
 // folder's name since.
 function copyPlain(from, to, real = fs.realpathSync.native(from)) {
-  if (inside(path.join(fs.realpathSync.native(path.dirname(to)), path.basename(to)), real)) throw new Error(`${to} is inside ${from}`);
+  if (inside(path.join(fs.realpathSync.native(path.dirname(to)), path.basename(to)), real)) throw new Error(`${newPath(to)} is inside ${shownPath(from)}`);
   const look = (source, rel, folder) => {
     const place = placeIn(real, source);
-    if (!place) throw Object.assign(new Error(`${path.join(from, rel)} leads out of ${from} through a link`), { held: rel, folder });
+    if (!place) throw Object.assign(new Error(`${shownPath(path.join(from, rel))} leads out of ${shownPath(from)} through a link`), { held: rel, folder });
+    if (nameless(place)) throw unnamed(rel);
     return place;
   };
-  eachPlain(from, look, [real]);
+  eachPlain(real, look, () => {}, [real]);
   still(to);
   fs.mkdirSync(through(to), { recursive: true });
-  eachPlain(from, (source, rel, folder) => {
-    // Looked at again as it is copied, in case a link changed since, and
-    // copied from the place it was found at.
-    const place = look(source, rel, folder);
+  // Looked at again as it is copied, in case a link changed since, and copied
+  // from the place it was found at.
+  eachPlain(real, look, (place, rel, folder) => {
     still(to);
     const copy = through(path.join(to, rel));
     if (folder) fs.mkdirSync(copy, { recursive: true });
-    else fs.copyFileSync(place, copy);
+    else copyFile(place, copy);
   }, [real]);
 }
 

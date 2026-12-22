@@ -3093,6 +3093,63 @@ test("a lock that something else comes into while the run holds it, or as it let
   out.aftermath();
 });
 
+// ─── copies ────────────────────────────────────────────────────────────────
+test("a copy leaves out a link that leads through a file, as one that leads nowhere, and refuses what has a name that is not UTF-8 in words before anything is copied", { skip: noLinks }, () => {
+  const base = tmp();
+  const [from, to] = ["kit", "copy"].map((name) => path.join(base, name));
+  write(from, { "brand.json": "{}", "f.txt": "f", "deep/page.md": "page" });
+  fs.symlinkSync("f.txt/y", path.join(from, "x"));
+  fs.symlinkSync("none", path.join(from, "deep", "gone"));
+  fs.symlinkSync("n".repeat(300), path.join(from, "long"));
+  const copied = { "brand.json": "{}", "deep/": "folder", "deep/page.md": "page", "f.txt": "f" };
+  out.copyPlain(from, to);
+  assert.deepEqual(snap(to), copied);
+  if (!LINUX) return;
+  // The byte 0xe9 is a letter in Latin-1, and no text in UTF-8. Left out, it
+  // would be lost with the earlier brand/ that a plan replaces.
+  const name = (text) => Buffer.concat([Buffer.from(`${from}${path.sep}deep${path.sep}caf`), Buffer.from([0xe9]), Buffer.from(text)]);
+  const said = (rel) => ({ message: `${rel} in it has a name that is not UTF-8, so it cannot be copied: rename it, or move it elsewhere` });
+  fs.writeFileSync(name(".txt"), "a file");
+  assert.throws(() => out.copyPlain(from, path.join(base, "copy-2")), said("deep/caf\ufffd.txt"));
+  fs.unlinkSync(name(".txt"));
+  // A folder, by its own name and through a link: what is in it was not found.
+  fs.mkdirSync(name(""));
+  fs.writeFileSync(name("/a.txt"), "in it");
+  assert.throws(() => out.copyPlain(from, path.join(base, "copy-2")), said("deep/caf\ufffd"));
+  fs.symlinkSync(name(""), path.join(from, "deep", "a-link"));
+  assert.throws(() => out.copyPlain(from, path.join(base, "copy-2")), said("deep/a-link"));
+  assert.ok(!fs.existsSync(path.join(base, "copy-2")), "nothing is copied");
+});
+
+// A look at a name and a read by it are two steps, and what is copied is told
+// by what was opened: a folder on the way swapped in between, or the file for a
+// pipe, which held the run for good, is not the kit's.
+test("a file whose folder has another in its place as it is copied, or that is a pipe by then, is refused and nothing of it is copied", { skip: !LINUX && "only Linux tells where an open file is" }, (t) => {
+  for (const [what, swap] of [
+    ["a folder", (from) => {
+      fs.renameSync(path.join(from, "c"), path.join(from, "..", "was"));
+      fs.symlinkSync(path.join("..", "elsewhere"), path.join(from, "c"));
+    }],
+    ["a pipe", (from) => {
+      fs.unlinkSync(path.join(from, "c", "page.md"));
+      assert.equal(spawnSync("mkfifo", [path.join(from, "c", "page.md")]).status, 0);
+    }],
+  ]) {
+    const base = tmp();
+    const [from, to] = ["kit", "copy"].map((name) => path.join(base, name));
+    write(from, { "c/page.md": "page" });
+    write(base, { "elsewhere/page.md": "theirs" });
+    const { openSync } = fs;
+    t.mock.method(fs, "openSync", (at, ...rest) => {
+      if (String(at) === path.join(from, "c", "page.md")) swap(from);
+      return openSync(at, ...rest);
+    });
+    assert.throws(() => out.copyPlain(from, to), { message: "something else came in its place as it was copied: run again" }, what);
+    t.mock.restoreAll();
+    assert.deepEqual(snap(to), { "c/": "folder" }, what);
+  }
+});
+
 // ─── what a refusal says ───────────────────────────────────────────────────
 // The text of a link names the place as whoever made it wrote it. A .. in it
 // climbs from where the link before it leads.
