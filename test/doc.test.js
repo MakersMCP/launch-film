@@ -124,7 +124,8 @@ const readers = {
 };
 const later = (at) => fs.appendFileSync(at, " ");
 const replaced = (at) => { fs.copyFileSync(at, at + ".new"); fs.appendFileSync(at + ".new", " "); fs.renameSync(at + ".new", at); };
-// Saved again as it was, as an editor does that is told to save.
+// Saved again as it was, as an editor does that is told to save: it was cut
+// short and half there meanwhile.
 const touched = (at) => { const was = fs.statSync(at); fs.writeFileSync(at, fs.readFileSync(at)); fs.utimesSync(at, was.atime, new Date(was.mtimeMs + 2000)); };
 const { forgetGiven } = src("given");
 const tried = (fn) => Promise.resolve().then(fn).then(() => "read", (err) => err.message);
@@ -159,7 +160,7 @@ const again = async (read, at, change) => { forgetGiven(); for (const twice of [
   assert.equal(Object.keys(read).length, 14);
   for (const [what, got] of Object.entries(read)) assert.equal(got, `Cannot read ${path.join(dir, what.split(" ")[0])}: ${CHANGED}`, what);
   const picture = path.join(dir, "brand", "screenshot-1.png");
-  assert.deepEqual([unchanged, replaced, touched], ["read", `Cannot read ${picture}: ${OTHER}`, "read"]);
+  assert.deepEqual([unchanged, replaced, touched], ["read", `Cannot read ${picture}: ${OTHER}`, `Cannot read ${picture}: ${CHANGED}`]);
   assert.deepEqual([last, lastMade, never, neverMade, next, nextMade], [`Cannot read ${picture}: ${CHANGED}`, false, "read", true, "read", true]);
   assert.deepEqual([part, work], ["read", "read"]);
 });
