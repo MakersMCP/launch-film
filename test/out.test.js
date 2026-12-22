@@ -123,6 +123,22 @@ test("a run that fails and cannot remove its part folder says where it is and wh
   }
 });
 
+// Node 24's fs.rmSync words a failure in its own way: read as Node 22's, it
+// was told as "permission denied: (EACCES)", or, where Node gives no code,
+// in Node's own words, the path and all.
+test("a system error's reason is the same in the words of Node 22 and of Node 24, with no call, path or colon left in it", () => {
+  for (const [message, said] of [
+    ["EACCES: permission denied, unlink '/a: b, c/it's'", "permission denied (EACCES)"],
+    ["EACCES, Permission denied: '/a: b, c/it's'", "permission denied (EACCES)"],
+    ["EACCES: permission denied, rename '/a' -> '/b'", "permission denied (EACCES)"],
+    ["ENOTEMPTY: directory not empty, rmdir '/a'", "directory not empty (ENOTEMPTY)"],
+    ["ENOTEMPTY, Directory not empty: '/a'", "directory not empty (ENOTEMPTY)"],
+    [", Unknown error: Read-only file system '/a'", "read-only file system"],
+    ["ENOSPC: no space left on device, write", "no space left on device (ENOSPC)"],
+    ["the render failed", "the render failed"],
+  ]) assert.equal(out.reason(new Error(message)), said, message);
+});
+
 test("a run that makes its folder puts it there whole, or makes nothing", async () => {
   const base = tmp();
   const dir = path.join(base, "films", "acme");

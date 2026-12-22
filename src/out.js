@@ -211,11 +211,14 @@ function mine(at) {
 
 // A system error's reason without the call and the path Node adds to it:
 // "no space left on device (ENOSPC)". Node's own message for a write that
-// fails names no file, so what was written is said with it (save).
+// fails names no file, so what was written is said with it (save). Node 24's
+// fs.rmSync words its errors in its own way, "EACCES, Permission denied:
+// '<path>'", and with no code where it has none for it, ", Unknown error:
+// Read-only file system '<path>'".
 function reason(err) {
   const text = String((err && err.message) || err);
-  const m = /^(E[A-Z0-9]+)[:,] (.+?)(?:, [a-z_]+(?: '.*)?| '.*)?$/s.exec(text);
-  return m ? `${m[2].charAt(0).toLowerCase()}${m[2].slice(1)} (${m[1]})` : text;
+  const m = /^(?:(E[A-Z0-9]+)[:,]|, Unknown error:) (.+?)(?:, [a-z_]+(?: '.*)?|:? '.*)?$/s.exec(text);
+  return m ? `${m[2].charAt(0).toLowerCase()}${m[2].slice(1)}${m[1] ? ` (${m[1]})` : ""}` : text;
 }
 
 // What to do when the disk a file goes to is full, said after the reason:
