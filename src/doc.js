@@ -143,7 +143,7 @@ const keepsGiven = () => {
 // makes from an App Store page: a film in one go is planned, rendered and
 // looked at in there.
 const OWN = /[\\/](?:\.launch-film-part-|launch-film-work-)[^\\/]+[\\/]/;
-const notAsGiven = ({ file, why }) => Object.assign(new Error(`Cannot read ${saidPath(file)}: ${why}`), { changed: true });
+const notAsGiven = ({ file, why }) => Object.assign(new Error(`Cannot read ${saidPath(file)}: ${why}`), { given: true });
 
 // Refuses `file`, which the run was given and is about to open, itself or by
 // ffmpeg or ffprobe, where it is no longer the file the run opened first.

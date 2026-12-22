@@ -137,7 +137,7 @@ function forFfmpeg(args, cwd = null) {
       try {
         copied = copyRead(args[i], path.join(at, name));
       } catch (err) {
-        throw err.changed ? err : new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
+        throw err.given ? err : new Error(`copying ${confine.saidPath(file)} to read it: ${reason(err)}`);
       }
       if (!copied) throw new Error(`copying ${confine.saidPath(file)} to read it: it is not a file`);
     }
@@ -222,7 +222,7 @@ function pictureInput(file) {
   try {
     kind = tellPicture(file);
   } catch (err) {
-    if (err.refused || err.changed) throw err;
+    if (err.refused || err.given) throw err;
   }
   if (kind) return ["-f", kind, "-i", file];
   if (/\.y$/i.test(file)) throw new Error(`${confine.saidPath(file)} is no picture launch-film can tell by its first bytes, and its name ends in .y, which ffmpeg reads with the .U and .V files beside it: give it as a PNG, a JPEG or another picture by another name`);
@@ -359,7 +359,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       program = ffmpegPath();
     } catch (err) {
       if (p) p.done();
-      return err.changed ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message });
+      return err.given ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message });
     }
     const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-n", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: wholePath(process.env), ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {

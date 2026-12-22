@@ -19,7 +19,7 @@ function pixelsOf(file, max) {
   try {
     return readPixels(file, max);
   } catch (err) {
-    if (err.signal || err.changed) throw err;
+    if (err.signal || err.given) throw err;
     throw Object.assign(err, { refused: true });
   }
 }
