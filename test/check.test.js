@@ -623,8 +623,10 @@ test("a check next to a film in a folder it cannot write in names that folder", 
 // Where no --out names a folder, check, frames and stills write to one beside
 // what they read. One there that was a link took the new files in the folder
 // it led to, over files of the same names, though nobody had named that
-// folder: the film's own folder can come from someone else.
-test("a check/, frames/ or stills/ beside the film that is a link is refused before any work, and a link given with --out takes the files", { skip: process.platform === "win32" ? "links need rights on Windows" : skip }, async () => {
+// folder: the film's own folder can come from someone else. One given with
+// --out took them so up to 0.4.1, and a project can bring such a link too, so
+// it is refused as in the other kits (src/links.js).
+test("a check/, frames/ or stills/ beside the film that is a link is refused before any work, and so is a link given with --out, where the folder it leads to takes the files", { skip: process.platform === "win32" ? "links need rights on Windows" : skip }, async () => {
   const dir = tmp();
   const file = await film(dir);
   fs.writeFileSync(path.join(dir, "film.json"), "{}");
@@ -633,20 +635,29 @@ test("a check/, frames/ or stills/ beside the film that is a link is refused bef
   for (const [name, text] of Object.entries(own)) fs.writeFileSync(path.join(elsewhere, name), text);
   const there = () => Object.fromEntries(fs.readdirSync(elsewhere).map((name) => [name, fs.readFileSync(path.join(elsewhere, name), "utf8")]));
   for (const name of ["check", "frames"]) fs.symlinkSync(elsewhere, path.join(dir, name));
-  // One that leads nowhere is refused as the link it is too.
+  // One that leads nowhere is told of as that.
   fs.symlinkSync(path.join(dir, "none"), path.join(dir, "stills"));
-  const said = (what, name, then) => `launch-film: ${what} ${cut(path.join(dir, name))}, is a link: ${then}\n`;
-  const runs = [["check", file], ["frames", file], ["stills", path.join(dir, "film.json")]].map((args) => cli(args));
-  assert.deepEqual(runs.map((r) => [r.status, r.stderr]), [
-    [1, said("The folder by default,", "check", "give the folder with --out")],
-    [1, said("The folder by default,", "frames", "give the folder with --out")],
-    [1, said("The stills' folder,", "stills", "take it away, and the stills go in a new folder there")],
-  ]);
+  const said = (at, then = "give the folder it leads to as --out") => `launch-film: Cannot write to ${at}: it is a link, and launch-film writes to no folder that is one: ${then}\n`;
+  const [check, frames, stills] = ["check", "frames", "stills"].map((name) => path.join(dir, name));
+  const film_json = path.join(dir, "film.json");
+  const take = "take it away, and the stills go in a new folder there";
+  for (const [args, words] of [
+    [["check", file], said(check)], [["check", file, "--out", check], said(check)],
+    [["frames", file], said(frames)], [["frames", file, "--out", frames], said(frames)],
+    [["stills", film_json], `launch-film: ${stills} is a link to ${path.join(dir, "none")}, a folder that is not there: ${take}\n`],
+  ]) {
+    const r = cli(args);
+    assert.deepEqual([r.status, r.stderr], [1, words], args.join(" "));
+  }
+  fs.unlinkSync(stills);
+  fs.symlinkSync(elsewhere, stills);
+  const r = cli(["stills", film_json]);
+  assert.deepEqual([r.status, r.stderr], [1, said(stills, take)]);
   assert.deepEqual(there(), own);
-  // Named, each is the person's choice, and the files go where it leads.
-  assert.equal(cli(["frames", file, "--out", path.join(dir, "frames")]).status, 0);
+  // The folder it leads to, given by its own name, takes them.
+  assert.equal(cli(["frames", file, "--out", elsewhere]).status, 0);
   assert.ok(there()["clip-1-a.jpg"] && there()["sheet.jpg"] !== own["sheet.jpg"]);
-  assert.equal(cli(["check", file, "--out", path.join(dir, "check")]).status, 0);
+  assert.equal(cli(["check", file, "--out", elsewhere]).status, 0);
   assert.match(there()["CHECK.md"], /^# /);
   assert.ok(["check", "frames"].every((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink()));
 });

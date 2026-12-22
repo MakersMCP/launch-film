@@ -716,7 +716,7 @@ async function renderFilm(file, { output = null, jobs = 2, log = () => {}, keep 
   // and its timeline go in next to film.json only once both are whole. The
   // run is begun here, so a stop while the clips render says which folder
   // it left as it was.
-  return within(path.dirname(out), (job) => renderInto(job, file, loaded, { out, track, jobs, log, keep, offline }));
+  return within(path.dirname(out), (job) => renderInto(job, file, loaded, { out, track, jobs, log, keep, offline }), { files: [file], byFile: path.basename(out) });
 }
 
 async function renderInto(job, file, { film, brand, clips }, { out, track, jobs, log, keep, offline }) {

@@ -253,7 +253,7 @@ test("a run whose folder another run makes during the rename puts its files in o
   const real = fs.renameSync;
   // The other run's folder is there just as the part folder is to become it.
   fs.renameSync = (from, to) => {
-    if (to === dir && !fs.existsSync(dir)) write(dir, { "film.mp4": "the other run's film", "notes.txt": "the other run's notes" });
+    if (named(to) === dir && !fs.existsSync(dir)) write(dir, { "film.mp4": "the other run's film", "notes.txt": "the other run's notes" });
     return real(from, to);
   };
   try {
@@ -858,11 +858,13 @@ test("a link that leads to a folder that is not there is told as that, as the fo
     for (const at of [link, path.join(link, "check"), path.join(link, "films", "check")]) assert.throws(() => out.begin(at), { message: `${link} is ${said}` }, at);
     assert.deepEqual(snap(dir), before);
   }
-  // One to a file is the file, and one to a folder is the folder.
+  // One to a file is the file, and one to a folder, on the way to the folder
+  // asked for, is the folder. The folder asked for may be none (src/links.js).
   fs.symlinkSync("afile", path.join(dir, "to-file"));
   fs.symlinkSync("folder", path.join(dir, "to-folder"));
   for (const at of ["to-file", "to-file/check"]) assert.throws(() => out.begin(path.join(dir, at)), { message: `${path.join(dir, "to-file")} is a file, not a folder` }, at);
-  for (const at of ["to-folder", "to-folder/check"]) out.begin(path.join(dir, at)).discard();
+  out.begin(path.join(dir, "to-folder", "check")).discard();
+  assert.throws(() => out.begin(path.join(dir, "to-folder")), { message: `Cannot write to ${path.join(dir, "to-folder")}: it is a link, and launch-film writes to no folder that is one: give the folder it leads to as --out` });
   assert.deepEqual(fs.readdirSync(path.join(dir, "folder")), ["film.mp4"]);
 });
 
@@ -1022,8 +1024,9 @@ test("a copy looks at a file again as it copies it, so a link put in its place m
   const real = fs.copyFileSync;
   let swap = null;
   t.mock.method(fs, "copyFileSync", (source, ...rest) => {
+    const file = named(source);
     real(source, ...rest);
-    if (path.basename(source) !== "a.txt") return;
+    if (path.basename(file) !== "a.txt") return;
     fs.renameSync(path.join(from, swap[0]), path.join(base, "was"));
     fs.symlinkSync(path.join(base, "elsewhere", swap[1]), path.join(from, swap[0]));
   });
@@ -1057,7 +1060,7 @@ test("a copy is held to the place its folder was judged at, so a link put at the
   const real = fs.copyFileSync;
   const sources = [];
   t.mock.method(fs, "copyFileSync", (source, ...rest) => {
-    sources.push(source);
+    sources.push(named(source));
     real(source, ...rest);
   });
   out.copyPlain(from, to, place);
@@ -1382,8 +1385,9 @@ test("a run that lets go of its lock leaves the one another run makes there as s
   const real = fs.rmdirSync;
   let removed = 0;
   fs.rmdirSync = (at, ...rest) => {
+    const folder = named(at);
     real(at, ...rest);
-    if (String(at) !== lock || removed++) return;
+    if (folder !== lock || removed++) return;
     fs.mkdirSync(lock);
     fs.writeFileSync(path.join(lock, "pid"), String(process.ppid));
   };
@@ -1577,9 +1581,9 @@ test("a lock let go while a stop is under way is not taken: the run puts nothing
 // nth look at it, the one between two steps, `other` or a link to it is put
 // at its name. Resolves what fn failed with, where `other` stands then, and
 // how many such calls there were.
-async function takesPlace({ of, at = null, other, link, looks, nth }, fn) {
-  const names = ["chmodSync", "lstatSync", "mkdirSync", "openSync", "readdirSync", "renameSync", "rmdirSync", "rmSync", "unlinkSync", "writeFileSync"];
-  const real = Object.fromEntries(names.map((name) => [name, fs[name]]));
+const STEPS = ["chmodSync", "mkdirSync", "openSync", "readdirSync", "renameSync", "rmdirSync", "rmSync", "unlinkSync", "writeFileSync"];
+async function takesPlace({ of, at = null, other, link, looks, nth, names = [...STEPS, "lstatSync"] }, fn) {
+  const real = Object.fromEntries([...STEPS, "lstatSync"].map((name) => [name, fs[name]]));
   const under = (one) => at && typeof one === "string" && ((one = named(one)) === at || one.startsWith(at + path.sep));
   let calls = 0;
   let where = other;
@@ -1923,7 +1927,7 @@ test("a folder the user may not write in is named as that, before a run's work a
   const real = fs.renameSync;
   let refused = false;
   fs.renameSync = (from, to) => {
-    if (!refused && to === path.join(dir, "film.mp4")) {
+    if (!refused && named(to) === path.join(dir, "film.mp4")) {
       refused = true;
       throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: "EPERM" });
     }
@@ -2025,7 +2029,7 @@ fs.lstatSync = (at, ...rest) => {
 const stat = fs.statSync;
 fs.statSync = (at, ...rest) => {
   const s = stat(at, ...rest);
-  if (s && at === dir) {
+  if (s && at === dir && typeof s.mode === "number") {
     s.mode |= 0o1000;
     s.uid += 1;
   }
@@ -2207,54 +2211,45 @@ setTimeout(() => { fs.rmSync(process.argv[1], { recursive: true }); process.exit
   assert.deepEqual(snap(dir), { "film.mp4": "new film", "frames/": "folder", "frames/clip-1-a.jpg": "new 1" });
 });
 
-// A folder on another disk than the temp folder, where the system has one.
-function otherDisk() {
-  const dev = fs.statSync(os.tmpdir()).dev;
-  for (const at of ["/dev/shm", "/run/user/" + (process.getuid ? process.getuid() : ""), "/var/tmp", "/tmp"]) {
-    try {
-      if (fs.statSync(at).dev !== dev) return fs.mkdtempSync(path.join(at, "launch-film-out-"));
-    } catch {
-      // Not here, or not writable.
-    }
-  }
-  return null;
-}
-
-// As a disk mounted at frames/ is. A link stands in for one here, as only
-// root mounts a disk: the program refuses such a link before any work
-// (test/cli.test.js), and what puts the files in place takes both alike.
-test("a folder on another disk in the folder a run writes to takes the new files", { skip: process.platform === "win32" && "links need rights on Windows" }, async (t) => {
-  const elsewhere = otherDisk();
-  if (!elsewhere) return t.skip("no folder on another disk");
-  try {
-    const dir = tmp();
-    write(dir, { "film.mp4": "old film" });
-    write(elsewhere, { "clip-1-a.jpg": "old 1", "clip-7-a.jpg": "old 7" });
-    fs.symlinkSync(elsewhere, path.join(dir, "frames"));
-    // The one-go command: the frames run inside the film's run.
-    await out.within(dir, async (run) => {
-      fs.writeFileSync(run.out("film.mp4"), "new film");
-      await out.within(path.join(run.part, "frames"), async (r) => fs.writeFileSync(r.out("clip-1-a.jpg"), "new 1"));
-    });
-    assert.equal(fs.readFileSync(path.join(dir, "film.mp4"), "utf8"), "new film");
-    assert.ok(fs.lstatSync(path.join(dir, "frames")).isSymbolicLink(), "frames/ is still the link");
-    assert.deepEqual(snap(elsewhere), { "clip-1-a.jpg": "new 1", "clip-7-a.jpg": "old 7" });
-    assert.deepEqual(fs.readdirSync(dir).sort(), ["film.mp4", "frames"]);
-    // One that fails there leaves both folders as they were.
-    const before = [snap(dir), snap(elsewhere)];
-    await assert.rejects(out.within(dir, async (run) => {
-      await out.within(path.join(run.part, "frames"), async (r) => fs.writeFileSync(r.out("clip-1-a.jpg"), "newer 1"));
-      fs.writeFileSync(run.out("film.mp4"), "newer film");
-      // The film cannot go in: a folder is where it goes.
-      fs.renameSync(path.join(dir, "film.mp4"), path.join(dir, "film.old"));
-      fs.mkdirSync(path.join(dir, "film.mp4"));
-    }), /a folder is where this run puts a file/);
-    fs.rmdirSync(path.join(dir, "film.mp4"));
-    fs.renameSync(path.join(dir, "film.old"), path.join(dir, "film.mp4"));
-    assert.deepEqual([snap(dir), snap(elsewhere)], before);
-  } finally {
-    fs.rmSync(elsewhere, { recursive: true, force: true });
-  }
+// As a disk mounted at frames/ is. Only root mounts one, so the looks at the
+// folder say here that it is on another disk, and a move between the two is
+// refused as the system refuses one between disks.
+test("a folder on another disk in the folder a run writes to takes the new files", { skip: process.platform === "win32" && "no numbers of disks to tell apart" }, async (t) => {
+  const dir = tmp();
+  const frames = path.join(dir, "frames");
+  write(dir, { "film.mp4": "old film", "frames/clip-1-a.jpg": "old 1", "frames/clip-7-a.jpg": "old 7" });
+  const there = (at) => named(at).startsWith(frames);
+  const { statSync, renameSync } = fs;
+  t.mock.method(fs, "statSync", (at, ...rest) => {
+    const s = statSync(at, ...rest);
+    if (s && there(at)) s.dev += typeof s.dev === "bigint" ? 1n : 1;
+    return s;
+  });
+  let across = 0;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (there(from) === there(to)) return renameSync(from, to);
+    across++;
+    throw Object.assign(new Error(`EXDEV: cross-device link not permitted, rename '${from}' -> '${to}'`), { code: "EXDEV" });
+  });
+  // The one-go command: the frames run inside the film's run.
+  await out.within(dir, async (run) => {
+    fs.writeFileSync(run.out("film.mp4"), "new film");
+    await out.within(path.join(run.part, "frames"), async (r) => fs.writeFileSync(r.out("clip-1-a.jpg"), "new 1"));
+  });
+  assert.deepEqual(snap(dir), { "film.mp4": "new film", "frames/": "folder", "frames/clip-1-a.jpg": "new 1", "frames/clip-7-a.jpg": "old 7" });
+  // One that fails there leaves both folders as they were.
+  const before = snap(dir);
+  await assert.rejects(out.within(dir, async (run) => {
+    await out.within(path.join(run.part, "frames"), async (r) => fs.writeFileSync(r.out("clip-1-a.jpg"), "newer 1"));
+    fs.writeFileSync(run.out("film.mp4"), "newer film");
+    // The film cannot go in: a folder is where it goes.
+    fs.renameSync(path.join(dir, "film.mp4"), path.join(dir, "film.old"));
+    fs.mkdirSync(path.join(dir, "film.mp4"));
+  }), /a folder is where this run puts a file/);
+  fs.rmdirSync(path.join(dir, "film.mp4"));
+  fs.renameSync(path.join(dir, "film.old"), path.join(dir, "film.mp4"));
+  assert.deepEqual(snap(dir), before);
+  assert.equal(across, 0, "no move goes from one disk to the other");
 });
 
 test("on Windows a new folder is put in place when another program lets go of it in a moment", () => {
@@ -2698,4 +2693,424 @@ test("a run removes the temp folders of runs that are gone", () => {
     out.release(made);
     for (const name of names) fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
   }
+});
+
+// ─── the way to the folder a run writes to ─────────────────────────────────
+// Which links may stand there is src/links.js's to say, whose rule
+// test/links.test.js holds. Held here is that a run goes by it, from the look
+// before any work (claim) to its last step, and that its steps go by the folder
+// itself.
+const LINKED = "it is a link, and launch-film writes to no folder that is one";
+const noLinks = process.platform === "win32" && "links need rights on Windows";
+
+test("a run writes to no folder over a link that can lead elsewhere, and says what helps where --out names none, and goes over one that stays", { skip: noLinks }, () => {
+  const base = tmp();
+  write(base, { "elsewhere/notes.txt": "theirs", "film/film.json": "{}", "film/in/notes.txt": "mine" });
+  const at = (...names) => path.join(base, "film", ...names);
+  fs.symlinkSync(path.join("..", "elsewhere"), at("away"));
+  fs.symlinkSync("in", at("same"));
+  const before = snap(base);
+  const files = [at("film.json")];
+  const refused = (dir, given, message) => {
+    for (const fn of [out.claim, out.begin]) assert.throws(() => fn(dir, given), { message: `Cannot write to ${message}` });
+  };
+  for (const name of ["away", "same"]) refused(at(name), { files }, `${at(name)}: ${LINKED}: give the folder it leads to as --out`);
+  const leaves = `${at("away")}, on its way, is a link that leads out of the folder ${files[0]} is in`;
+  refused(at("away", "check"), { files }, `${at("away", "check")}: ${leaves}: give the folder by its real path as --out`);
+  // As the stills' of a film.json, and a render's, which the film names.
+  refused(at("away"), { files, instead: { itself: "take it away" } }, `${at("away")}: ${LINKED}: take it away`);
+  refused(at("away"), { files, byFile: "film.mp4", instead: { real: "give another" } }, `${at("away", "film.mp4")}: ${leaves}: give another`);
+  assert.deepEqual(snap(base), before);
+  out.begin(at("same", "check"), { files }).discard();
+  out.begin(at("same"), { files, byFile: "film.mp4" }).discard();
+  assert.deepEqual(snap(base), before);
+  out.aftermath();
+});
+
+// A film in one go works for minutes or hours before its files go in. Up to
+// 0.4.1 a run that was to make its folder took a link that had come to the name
+// by then for a folder another run had made, and put its files where it leads,
+// over files of the same names.
+test("a run whose folder has come to be a link by the time its files go in puts them nowhere, and says where they are", { skip: noLinks }, async () => {
+  for (const claimed of [false, true]) {
+    const base = tmp();
+    const dir = path.join(base, "film");
+    write(base, Object.fromEntries(Object.entries(EARLIER).map(([name, text]) => [`elsewhere/${name}`, text])));
+    if (claimed) out.claim(dir);
+    await assert.rejects(out.within(dir, async (run) => {
+      make(run);
+      fs.symlinkSync("elsewhere", dir);
+    }), { message: `could not put the new files in ${dir}: ${LINKED}: give the folder it leads to as --out. None of them went in.` });
+    whole(path.join(base, "elsewhere"), EARLIER, "after the run");
+    assert.deepEqual(Object.keys(snap(path.join(base, "elsewhere"))).filter((name) => !name.endsWith("/")).sort(), Object.keys(EARLIER).sort());
+    const part = path.join(base, fs.readdirSync(base).find((name) => name.startsWith(".launch-film-part-")));
+    whole(part, { "film.mp4": "new film" }, "in the run's own folder");
+    assert.deepEqual(out.aftermath(), [`nothing was moved or removed in ${dir}, as the way there changed while the run worked; the folder the run made its files in is ${part} now: remove it`]);
+  }
+});
+
+// The way is kept from the look before any work on (claim), and what stands at
+// the name as the run begins is held against that.
+test("a run does not begin in a folder that came in the place of the one looked at before its work", () => {
+  const dir = path.join(tmp(), "film");
+  write(dir, EARLIER);
+  out.claim(dir);
+  fs.renameSync(dir, `${dir}-was`);
+  fs.mkdirSync(dir);
+  assert.throws(() => out.begin(dir), { message: `Cannot write to ${dir}: another folder came in its place while the run worked` });
+  assert.deepEqual(fs.readdirSync(dir), []);
+  // A run of its own looks at it anew.
+  out.begin(dir).discard();
+  out.aftermath();
+});
+
+// The same at every step, the last look and the step itself apart: the folder
+// the run writes to, or the one its new folder goes in, is moved away, and
+// another folder, or a link to one, has the name.
+test("a run whose folder has another in its place, from any step on, adds nothing to that one and takes nothing from it, and tells where the files are", { skip: noLinks }, async () => {
+  const well = (dir) => out.within(dir, async (run) => make(run, out.save));
+  const work = {
+    "adds its files": well,
+    "makes its folder": well,
+    "fails": (dir) => out.within(dir, async (run) => {
+      make(run, out.save);
+      throw new Error("the render failed");
+    }),
+    // Some of its files are in place, and the next one cannot be moved.
+    "cannot finish": (dir) => withRenameFailing([4], () => well(dir)),
+  };
+  // A look by a name is no step: what comes before one is seen by it.
+  const names = LINUX ? STEPS : undefined;
+  const open = () => (LINUX ? fs.readdirSync("/proc/self/fd").length : 0);
+  const base = tmp();
+  let n = 0;
+  for (const [what, fn] of Object.entries(work)) {
+    for (const [link, looks] of WAYS) {
+      for (let nth = 0, calls = 0; nth <= calls; nth++) {
+        const at = path.join(base, String(n++));
+        // The folder that is swapped: the film's, or the one it goes in.
+        const films = path.join(at, "films");
+        const makes = what === "makes its folder";
+        const dir = makes ? path.join(films, "film") : films;
+        write(films, EARLIER);
+        const other = path.join(at, "other");
+        write(other, { ...ALIKE, "film/film.mp4": "their film" });
+        const [before, theirs] = [snap(films), snap(other)];
+        out.claim(dir);
+        const fds = open();
+        const r = await takesPlace({ at: films, other, link, looks, nth, names }, () => fn(dir));
+        if (!nth) calls = r.calls;
+        assert.equal(open(), fds, "no folder is held any more");
+        const told = out.aftermath();
+        const said = [r.err ? r.err.message : "", ...told, ...out.noticed()].join("\n");
+        const why = `a run that ${what}, ${link ? "a link" : "a folder"} at ${looks ? "look" : "call"} ${nth} of ${calls}: ${said}`;
+        assert.deepEqual(snap(r.where), theirs, why);
+        const moved = nth && r.calls >= nth;
+        const mine = moved ? `${films}-moved` : films;
+        const now = snap(mine);
+        // The run's own folder and its lock, where it could not take them away
+        // any more: the folder is told of, and the lock goes by its age.
+        const parts = Object.keys(now).filter((name) => /^\.launch-film-part-[^/]+\/$/.test(name)).map((name) => path.join(mine, name.slice(0, -1)));
+        for (const name of Object.keys(now)) if (/(?:^|\/)\.launch-film-/.test(name)) delete now[name];
+        if (r.err) for (const part of parts) assert.ok(said.includes(part), `${part}, ${why}`);
+        if (!r.err) whole(makes ? path.join(mine, "film") : mine, { "film.mp4": "new film", "frames/clip-1-a.jpg": "new 1", "brand/brand.json": "new kit" }, why);
+        else if (!moved || / is as it was| was not made/.test(said)) assert.deepEqual(now, before, why);
+        else {
+          // Each earlier file is where it was, or where the run says it is.
+          const aside = (/they are in (.+?)\.(?: These|\n|$)/.exec(said) || [])[1];
+          for (const [name, text] of Object.entries(EARLIER)) {
+            const places = [mine, ...(aside ? aside.split(" and ") : [])].map((folder) => path.join(folder, name)).filter((file) => fs.existsSync(file));
+            assert.ok(places.some((file) => fs.readFileSync(file, "utf8") === text), `${name}, ${why}`);
+          }
+        }
+        fs.rmSync(at, { recursive: true });
+      }
+    }
+  }
+});
+
+test("a stop once the folder a run writes to has another in its place moves and removes nothing there, and says where the run's own folder is", { skip: noSignals }, async () => {
+  for (const link of [true, false]) {
+    const base = tmp();
+    const [dir, other, moved] = ["film", "other", "moved"].map((name) => path.join(base, name));
+    write(dir, EARLIER);
+    write(other, ALIKE);
+    const r = runner(dir, "plain");
+    await r.ready;
+    const part = fs.readdirSync(dir).find((name) => name.startsWith(".launch-film-part-"));
+    fs.renameSync(dir, moved);
+    if (link) fs.symlinkSync(other, dir);
+    else fs.renameSync(other, dir);
+    const theirs = snap(dir);
+    r.child.kill("SIGTERM");
+    const { signal, stderr } = await r.ended;
+    assert.deepEqual([signal, stderr], ["SIGTERM", `launch-film: stopped, so nothing was moved or removed in ${dir}, as the way there changed while the run worked; the folder the run made its files in is ${path.join(moved, part)} now: remove it\n`]);
+    assert.deepEqual(snap(dir), theirs);
+    whole(moved, EARLIER, "after the stop");
+  }
+});
+
+// Two runs of one process can work in one folder, as in a program that uses
+// launch-film as a library: the first that ends lets go of the folder for
+// itself alone, so the steps of the other still go by the one it holds.
+test("a run that ends lets go of its folder for itself alone, and none is held once the last has ended", { skip: !LINUX && "only Linux gives a path by a descriptor" }, async () => {
+  const dir = tmp();
+  write(dir, EARLIER);
+  const by = () => out.through(path.join(dir, "film.mp4")).startsWith("/proc/self/fd/");
+  const [one, two, three] = [out.begin(dir), out.begin(dir), out.begin(dir)];
+  assert.equal(by(), true);
+  one.discard();
+  assert.equal(by(), true);
+  make(two);
+  await two.commit();
+  assert.equal(by(), true);
+  three.discard();
+  assert.equal(by(), false);
+  out.aftermath();
+});
+
+// ─── modes ─────────────────────────────────────────────────────────────────
+// The part folder is shut by the mode mkdir gives it, and no mode is changed
+// after it (kit lessons 3.37): a share can refuse the change, and one with a
+// special bit in it takes the group of a team's folder off what is made there,
+// or is refused whole. What a run leaves has the mode of a new file and folder.
+const noModes = process.platform === "win32" && "no modes to tell apart";
+const modeOf = (at) => fs.statSync(at).mode & 0o7777;
+// Runs fn() with each change of a mode noted, and answered by `change`.
+async function withModes(change, fn) {
+  const names = ["chmodSync", "fchmodSync", "lchmodSync"];
+  const real = Object.fromEntries(names.map((name) => [name, fs[name]]));
+  const seen = [];
+  for (const name of names) fs[name] = (at, mode) => {
+    seen.push(mode);
+    return change(real[name], at, mode);
+  };
+  try {
+    await fn();
+  } finally {
+    Object.assign(fs, real);
+  }
+  return seen;
+}
+const refusedMode = () => {
+  throw Object.assign(new Error("EPERM: operation not permitted, fchmod"), { code: "EPERM" });
+};
+
+test("a run changes no mode: its own folder and the one earlier files go aside in are made shut, and what it leaves has the modes of a new file and a new folder", { skip: noModes }, async () => {
+  const was = process.umask(0o002);
+  try {
+    const base = tmp();
+    // As a team's folder is, whose files are the team's.
+    fs.chmodSync(base, 0o2775);
+    write(base, { "made/file": "" });
+    const [folder, file] = [modeOf(path.join(base, "made")), modeOf(path.join(base, "made", "file"))];
+    assert.deepEqual([folder & 0o777, file], [0o775, 0o664]);
+    const shut = (folder & 0o7000) | 0o700;
+    for (const there of [false, true]) {
+      const dir = path.join(base, String(there), "film");
+      if (there) write(dir, EARLIER);
+      const asides = [];
+      const { renameSync } = fs;
+      fs.renameSync = (from, to) => {
+        const old = named(to).split(`${path.sep}.old${path.sep}`);
+        if (old.length > 1) asides.push(modeOf(`${old[0]}${path.sep}.old`), modeOf(old[0]));
+        return renameSync(from, to);
+      };
+      try {
+        const seen = await withModes((real, ...given) => real(...given), () => out.within(dir, async (run) => {
+          assert.equal(modeOf(run.part), shut);
+          make(run);
+        }));
+        assert.deepEqual(seen, []);
+      } finally {
+        fs.renameSync = renameSync;
+      }
+      assert.deepEqual([...new Set(asides)], there ? [shut] : []);
+      for (const at of [dir, "frames", "brand"].map((name) => path.resolve(dir, name))) assert.equal(modeOf(at), folder, at);
+      for (const name of ["film.mp4", "frames/clip-1-a.jpg", "brand/brand.json"]) assert.equal(modeOf(path.join(dir, name)), file, name);
+    }
+  } finally {
+    process.umask(was);
+  }
+});
+
+// A folder open to others though it was asked for shut, as where a disk's own
+// access lists count for more: mkdir's mode is passed over here.
+async function withOpenFolders(fn, then = () => {}) {
+  const real = fs.mkdirSync;
+  fs.mkdirSync = (at, options) => {
+    const made = real(at, options);
+    if (/\.launch-film-part-[^/]+$/.test(String(at))) {
+      const s = fs.statSync(at);
+      spawnSync("chmod", [((s.mode & 0o7000) | 0o775).toString(8), named(at)]);
+      then(named(at));
+    }
+    return made;
+  };
+  try {
+    return await fn();
+  } finally {
+    fs.mkdirSync = real;
+  }
+}
+
+test("a part folder that others can open all the same is shut once it is held, without its setgid bit where that is refused, and as it is where no mode is taken", { skip: noModes }, async () => {
+  const base = tmp();
+  fs.chmodSync(base, 0o2775);
+  const setgid = (mode) => Boolean(mode & 0o2000);
+  for (const [what, change, wanted] of [
+    ["taken", (real, ...given) => real(...given), 0o2700],
+    // As in a unit of systemd's with RestrictSUIDSGID.
+    ["refused with the setgid bit", (real, at, mode) => (setgid(mode) ? refusedMode() : real(at, mode)), 0o700],
+    ["refused", refusedMode, 0o2775],
+  ]) {
+    const dir = path.join(base, what.replace(/ /g, "-"));
+    write(dir, EARLIER);
+    fs.chmodSync(dir, 0o2775);
+    const seen = await withModes(change, () => withOpenFolders(() => out.within(dir, async (run) => {
+      // A Mac gives the folder a group its user may not be of, and takes the
+      // bit off itself.
+      const bits = LINUX ? 0o7777 : 0o777;
+      assert.equal(modeOf(run.part) & bits, wanted & bits, what);
+      make(run);
+    })));
+    assert.ok(seen.length, what);
+    whole(dir, { "film.mp4": "new film", "frames/clip-1-a.jpg": "new 1", "brand/brand.json": "new kit" }, what);
+    assert.deepEqual(fs.readdirSync(dir).filter((name) => name.startsWith(".")), [], what);
+  }
+});
+
+test("a folder that somebody else put at the part folder's name as it was made, or put something in before it was shut, is not worked in and stays", { skip: noModes }, async () => {
+  const dir = tmp();
+  write(dir, EARLIER);
+  const before = snap(dir);
+  const refused = (err) => /^cannot write in .+: something else came in the place of \.launch-film-part-\d+-[0-9a-f]{8}, the folder the run had just made in .+$/.test(err.message);
+  // Another user's, by the numbers the system gives.
+  const { fstatSync } = fs;
+  fs.fstatSync = (fd, options) => {
+    const s = fstatSync(fd, options);
+    if (s.isDirectory() && typeof s.uid === "number") s.uid += 1;
+    return s;
+  };
+  try {
+    assert.throws(() => out.begin(dir), refused);
+  } finally {
+    fs.fstatSync = fstatSync;
+  }
+  const [left] = fs.readdirSync(dir).filter((name) => name.startsWith(".launch-film-part-"));
+  assert.deepEqual(fs.readdirSync(path.join(dir, left)), [], "with nothing of the run's in it");
+  fs.rmdirSync(path.join(dir, left));
+  // One open to others, with a file in it by the time it is looked at, and by
+  // the time its mode is changed. Its mode is given back.
+  for (const late of [false, true]) {
+    let at;
+    const put = () => fs.writeFileSync(path.join(at, "theirs.txt"), "theirs");
+    const { readdirSync } = fs;
+    // The look right after mkdir finds it empty.
+    let looks = 0;
+    fs.readdirSync = (folder, ...rest) => {
+      const names = readdirSync(folder, ...rest);
+      if (at && named(folder) === at && ++looks === 1 && !late) put();
+      return names;
+    };
+    try {
+      await withModes((real, fd, mode) => {
+        real(fd, mode);
+        if (late && looks && !(mode & 0o077)) put();
+      }, () => withOpenFolders(async () => assert.throws(() => out.begin(dir), refused), (made) => (at = made)));
+    } finally {
+      fs.readdirSync = readdirSync;
+    }
+    assert.deepEqual([fs.readdirSync(at), modeOf(at) & 0o777], [["theirs.txt"], 0o775]);
+    fs.rmSync(at, { recursive: true });
+  }
+  assert.deepEqual(snap(dir), before);
+  // A disk that gives all it holds to one user gives it the mark as well.
+  const { lstatSync } = fs;
+  const other = (real) => (at, options) => {
+    const s = real(at, options);
+    if (s && typeof s.uid === "number" && !(options && options.bigint)) s.uid += 1;
+    return s;
+  };
+  fs.fstatSync = other(fstatSync);
+  fs.lstatSync = other(lstatSync);
+  try {
+    out.begin(dir).discard();
+  } finally {
+    Object.assign(fs, { fstatSync, lstatSync });
+  }
+  out.aftermath();
+  assert.deepEqual(snap(dir), before);
+});
+
+test("the folder earlier files are kept in is open to those a folder made there is open to, and so is the one they stand in there, where a setgid bit is refused too", { skip: noModes }, async () => {
+  const was = process.umask(0o002);
+  try {
+    for (const change of [(real, ...given) => real(...given), (real, at, mode) => (mode & 0o2000 ? refusedMode() : real(at, mode))]) {
+      const dir = tmp();
+      write(dir, EARLIER);
+      fs.chmodSync(dir, 0o2775);
+      fs.mkdirSync(path.join(dir, "made"));
+      const made = modeOf(path.join(dir, "made")) & 0o777;
+      const run = out.begin(dir);
+      make(run);
+      await withModes(change, () => withRenameFailing([3, 5], () => assert.rejects(run.commit())));
+      run.discard();
+      const kept = path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith("launch-film-kept-")));
+      assert.deepEqual([kept, path.join(kept, ".old")].map((at) => modeOf(at) & 0o777), [made, made]);
+      assert.ok(!fs.existsSync(path.join(kept, ".new")), "the folder made to tell the mode by is gone");
+    }
+  } finally {
+    process.umask(was);
+  }
+});
+
+// ─── the lock ──────────────────────────────────────────────────────────────
+// A run lets go of its lock by taking its pid out and the empty folder after
+// it. The removal of a part folder in its place, which takes all there is in
+// it, passed every test of the lock.
+test("a lock that something else comes into while the run holds it, or as it lets go of it, stays with that in it, and the next run says so", async () => {
+  for (const [step, left] of [["renameSync", { "notes.txt": "the user's", pid: String(process.pid) }], ["rmSync", { "notes.txt": "the user's" }]]) {
+    const dir = tmp();
+    write(dir, EARLIER);
+    const lock = path.join(dir, out.LOCK);
+    const real = fs[step];
+    fs[step] = (at, ...rest) => {
+      // Any move while the lock is there, and the removal of its pid.
+      if (step === "renameSync" ? fs.existsSync(lock) : named(at) === path.join(lock, "pid")) fs.writeFileSync(path.join(lock, "notes.txt"), "the user's");
+      return real(at, ...rest);
+    };
+    try {
+      await out.within(dir, async (run) => make(run));
+    } finally {
+      fs[step] = real;
+    }
+    whole(dir, { "film.mp4": "new film" }, "after the run");
+    assert.deepEqual(snap(lock), left, step);
+    await assert.rejects(out.within(dir, async (run) => make(run)), { message: `could not put the new files in ${dir}: ${lock} stands where a run makes its lock, and is none: move it elsewhere, and run again. ${dir} is as it was.` });
+    assert.deepEqual(snap(lock), left, step);
+  }
+  out.aftermath();
+});
+
+// ─── what a refusal says ───────────────────────────────────────────────────
+// The text of a link names the place as whoever made it wrote it. A .. in it
+// climbs from where the link before it leads.
+test("a link that leads nowhere is told with the place the system looks for, also where a .. in it comes after another link", { skip: noLinks }, () => {
+  const base = tmp();
+  write(base, { "deep/in/notes.txt": "n" });
+  fs.symlinkSync(path.join("deep", "in"), path.join(base, "in"));
+  fs.symlinkSync("in/../gone", path.join(base, "film"));
+  fs.symlinkSync("film/.", path.join(base, "chain"));
+  // What is still to come of a link once the walk has stopped is told too, but
+  // for one with a .. in it, whose place cannot be known.
+  fs.symlinkSync("in/none/more", path.join(base, "further"));
+  fs.symlinkSync("in/none/../more", path.join(base, "back"));
+  for (const [name, place] of [["film", "deep/gone"], ["chain", "deep/gone"], ["further", "deep/in/none/more"], ["back", "deep/in/none"]]) {
+    const at = path.join(base, name);
+    for (const dir of [at, path.join(at, "check")]) assert.throws(() => out.begin(dir), { message: `${at} is a link to ${path.join(base, place)}, a folder that is not there` }, name);
+    assert.equal(out.linkEnd(at), path.join(base, place), name);
+  }
+  assert.equal(out.linkEnd(path.join(base, "deep")), null);
+  assert.deepEqual(fs.readdirSync(base).sort(), ["back", "chain", "deep", "film", "further", "in"]);
 });

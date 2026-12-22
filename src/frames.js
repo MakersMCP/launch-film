@@ -325,7 +325,7 @@ async function saveFrames(file, { out = null } = {}) {
     // Where they are once the run has ended.
     for (const s of stills) s.file = path.join(dir, path.basename(s.file));
     return { dir, stills, sheet: path.join(dir, "sheet.jpg"), cuts };
-  });
+  }, { files: [film] });
 }
 
 module.exports = { saveFrames, framesMade, scanVideo, detectCuts, findCuts, givenCuts, stillSpan, shotsOf, settled, grabFrames, contactSheet, readTimeline, joinStretches, filterPath, CUTS_MOST };

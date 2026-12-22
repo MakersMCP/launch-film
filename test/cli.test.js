@@ -4,9 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { tmp, shortTmp, farLink, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, longFolder, shortTmp, farLink, WAITS, pidOf, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { available, FFMPEG } = require("../src/ffmpeg");
-const { cut } = require("../src/params");
 
 const root = path.join(__dirname, "..");
 const cli = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { encoding: "utf8", timeout: 30_000 });
@@ -766,8 +765,9 @@ fs.realpathSync.native = (file, ...rest) => {
 // Where no --out names a folder, a plan, the film in one go and the stills of
 // a site write to launch-film-<site> in the folder they are started in. One
 // there that was a link took the new files in the folder it led to, in place
-// of the film.json there, though nobody had named that folder.
-test("the folder a plan, a film in one go or the stills of a site make by default is refused before any work where it is a link, and one given with --out is followed", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
+// of the film.json there, though nobody had named that folder, and so did one
+// given with --out up to 0.4.1.
+test("the folder a plan, a film in one go or the stills of a site make by default is refused before any work where it is a link, and so is one given with --out", { skip: (process.platform === "win32" && "links need rights on Windows") || noChromeHere }, () => {
   const url = "https://acme-notes.example";
   const kit = otherKit();
   const given = ["--brand", kit, "--words", path.join(kit, "words.json")];
@@ -778,15 +778,19 @@ test("the folder a plan, a film in one go or the stills of a site make by defaul
     fs.symlinkSync(leads, link);
     const there = fs.existsSync(leads);
     const before = there && snap(leads);
+    const name = path.basename(link);
+    const said = (at) => (there ? `Cannot write to ${at}: it is a link, and launch-film writes to no folder that is one: give the folder it leads to as --out` : `${link} is a link to ${leads}, a folder that is not there`);
     for (const args of [["plan", url], [url], ["stills", url, "--for", "og"]]) {
-      const r = run(...args);
-      assert.deepEqual([r.status, r.stderr], [1, `launch-film: The film's folder by default, ${cut(link)}, is a link: give the folder with --out\n`], args.join(" "));
+      for (const [out, at] of [[[], link], [["--out", name], name], [["--out", link], link]]) {
+        const r = run(...args, ...out);
+        assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${said(at)}\n`], [...args, ...out].join(" "));
+      }
     }
     assert.deepEqual(there && snap(leads), before);
     assert.equal(fs.existsSync(leads), there);
     if (!there) continue;
-    // Named, it is the person's choice, and the plan goes where it leads.
-    const r = run("plan", url, "--out", "launch-film-acme-notes.example");
+    // The folder it leads to, given by its own name, takes the plan.
+    const r = run("plan", url, "--out", leads);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(fs.lstatSync(link).isSymbolicLink());
     assert.equal(JSON.parse(fs.readFileSync(path.join(leads, "brand", "brand.json"), "utf8")).name, "Other Notes");
@@ -815,7 +819,8 @@ test("frames/ in the folder of a film in one go and stills/ in that of a site's 
         fs.symlinkSync(leads, link);
         const before = snap(start, { links: true });
         const r = run(command);
-        assert.deepEqual([r.status, r.stderr], [1, `launch-film: The ${name}' folder, ${cut(link)}, is a link: take it away, and the ${name} go in a new folder there\n`], `${command.join(" ")} ${out.join(" ")}`);
+        const why = leads === elsewhere ? `Cannot write to ${out.length ? path.join(folder, name) : link}: it is a link, and launch-film writes to no folder that is one` : `${link} is a link to ${leads}, a folder that is not there`;
+        assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${why}: take it away, and the ${name} go in a new folder there\n`], `${command.join(" ")} ${out.join(" ")}`);
         assert.deepEqual(snap(start, { links: true }), before);
         // A plan writes to neither, so it goes on beside one.
         const plan = run(["plan", url]);
@@ -1929,5 +1934,118 @@ test("an address at localhost or [::1] is refused before any work with what to g
     const r = cli(...args);
     assert.equal(r.status, 1, args.join(" "));
     assert.equal(r.stderr, message, args.join(" "));
+  }
+});
+
+// ─── links on the way to the folder a run writes to ────────────────────────
+// src/links.js holds the rule, and test/links.test.js its cases. Here: that
+// each command goes by it before any work, over the folder --out or --output
+// names and over the one it makes by default, held against the folder the run
+// is started in and against those of the files it is given, and that the
+// refusal says what helps there.
+const throughLinks = { skip: process.platform === "win32" && "links need rights on Windows" };
+const url = "https://acme-notes.example";
+// The project a run is started in, a film's folder elsewhere, and a folder of
+// the user's own that links in both lead to.
+function linkedFolders() {
+  const base = fs.realpathSync.native(tmp());
+  const [project, film, own] = ["project", "film", "own"].map((name) => path.join(base, name));
+  for (const dir of [project, own]) fs.mkdirSync(dir);
+  fs.renameSync(filmFolder(), film);
+  fs.writeFileSync(path.join(film, "film.json"), "{}");
+  fs.copyFileSync(path.join(film, "film.json"), path.join(own, "film.json"));
+  fs.writeFileSync(path.join(own, "sheet.jpg"), "the user's own");
+  for (const dir of [project, film]) fs.symlinkSync(own, path.join(dir, "away"));
+  fs.mkdirSync(path.join(project, "in"));
+  fs.symlinkSync("in", path.join(project, "same"));
+  const run = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { cwd: project, encoding: "utf8", timeout: 60_000 });
+  return { base, project, film, own, run };
+}
+
+test("a folder on whose way a link leads out of the folder the run is started in, or of that of a file it is given, is refused before any work, with what helps", throughLinks, () => {
+  const { base, film, own, run } = linkedFolders();
+  const [mp4, json, brand, words] = ["film.mp4", "film.json", "brand", "words.json"].map((name) => path.join(film, name));
+  const away = path.join(film, "away");
+  const kit = ["--brand", brand, "--words", words];
+  const real = "give the folder by its real path as --out";
+  const from = (link, of) => `${link}, on its way, is a link that leads out of ${of}`;
+  const started = from("away", "the folder launch-film runs in");
+  const before = snap(base, { links: true });
+  for (const [args, message] of [
+    [["check", mp4, "--out", "away/check"], `away/check: ${started}: ${real}`],
+    [["frames", mp4, "--out", "away/frames"], `away/frames: ${started}: ${real}`],
+    [["plan", url, ...kit, "--out", "away/film"], `away/film: ${started}: ${real}`],
+    [[url, ...kit, "--out", "away/film"], `away/film: ${started}: ${real}`],
+    [["stills", url, ...kit, "--out", "away/film"], `away/film: ${started}: ${real}`],
+    [["check", mp4, "--out", path.join(away, "check")], `${path.join(away, "check")}: ${from(away, `the folder ${mp4} is in`)}: ${real}`],
+    [["plan", url, "--brand", brand, "--words", path.join(brand, "words.json"), "--out", path.join(away, "x")], `${path.join(away, "x")}: ${from(away, `the folder ${brand} is in`)}: ${real}`],
+    [["plan", url, "--brand", fixture, "--words", words, "--out", path.join(away, "x")], `${path.join(away, "x")}: ${from(away, `the folder ${words} is in`)}: ${real}`],
+    // The folder a render's film goes in, which no --out names, and those that
+    // are made beside a film or a film.json reached over such a link.
+    [["render", json, "--output", "away/film.mp4"], `away/film.mp4: ${started}: give --output a file in the folder by its real path`],
+    [["render", "away/film.json"], `away/film.mp4: ${started}: give the film.json by its real path, or --output a file in another folder`],
+    [["stills", "away/film.json"], `away/stills: ${started}: give the film.json by its real path`],
+    [["check", "away/sheet.jpg"], `away/check: ${started}: ${real}`],
+  ]) {
+    const r = run(...args);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [1, "", `launch-film: Cannot write to ${message}\n`], args.join(" "));
+  }
+  // By parameters the same, and a --params-once file stays as it was.
+  const params = path.join(tmp(), "params.json");
+  fs.writeFileSync(params, JSON.stringify({ command: "check", film: mp4, out: "away/check" }));
+  assert.equal(run("--params", params).stderr, `launch-film: Cannot write to away/check: ${started}: ${real}\n`);
+  assert.deepEqual(snap(base, { links: true }), before);
+  assert.deepEqual(fs.readdirSync(own).sort(), ["film.json", "sheet.jpg"]);
+  // One whose end only the system can tell has no real path to give.
+  if (process.platform !== "linux") return;
+  const apart = farLink(path.join(base, "project"), "deep", own);
+  try {
+    const lost = (words) => `deep, on its way, is a link launch-film cannot follow to its end: ${words}\n`;
+    for (const [args, message] of [
+      [["check", mp4, "--out", "deep/check"], `deep/check: ${lost("give a folder that is not below it as --out")}`],
+      [["render", json, "--output", "deep/film.mp4"], `deep/film.mp4: ${lost("give --output a file in a folder that is not below it")}`],
+      [["render", "deep/film.json"], `deep/film.mp4: ${lost("give --output a file in a folder that is not below it")}`],
+      [["stills", "deep/film.json"], `deep/stills: ${lost("give a film.json in a folder that is not below it")}`],
+    ]) assert.equal(run(...args).stderr, `launch-film: Cannot write to ${message}`, args.join(" "));
+  } finally {
+    apart();
+  }
+});
+
+test("a link that stays in the folder the run is started in is gone over, and so is one at the name of the folder a render's film is given in", throughLinks, () => {
+  const { project, film, run } = linkedFolders();
+  const r = run("plan", url, "--brand", path.join(film, "brand"), "--words", path.join(film, "words.json"), "--out", "same/film");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(project, "in", "film", "film.json")));
+  assert.ok(fs.lstatSync(path.join(project, "same")).isSymbolicLink());
+  // These come to the film.json, which holds nothing to render.
+  fs.writeFileSync(path.join(project, "in", "film.json"), "{}");
+  for (const args of [["render", "same/film.json"], ["render", "in/film.json", "--output", "same/other.mp4"], ["stills", "same/film.json"]]) assert.match(run(...args).stderr, /^launch-film: film\.json has problems:\n/, args.join(" "));
+});
+
+// The folder is looked at before any work, and the brand is read for a minute
+// or more before anything goes in it.
+test("a plan whose folder is moved away while easybrandkit works, a link put at its name, ends there and puts nothing where that leads", { skip: throughLinks.skip || noChromeHere }, () => {
+  for (const there of [true, false]) {
+    const { base, project, own } = linkedFolders();
+    const dir = path.join(project, "film");
+    if (there) fs.cpSync(path.join(base, "film", "brand"), path.join(dir, "brand"), { recursive: true });
+    const theirs = snap(own);
+    const kit = path.join(tmp(), "easybrandkit.js");
+    fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+fs.cpSync(${JSON.stringify(fixture)}, out, { recursive: true });
+${there ? `fs.renameSync(${JSON.stringify(dir)}, ${JSON.stringify(`${dir}-was`)});` : ""}
+fs.symlinkSync(${JSON.stringify(own)}, ${JSON.stringify(dir)});
+`);
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "plan", url, "--out", "film", "--words", path.join(base, "film", "words.json"), "--easybrandkit", kit], { cwd: project, encoding: "utf8", timeout: 60_000 });
+    assert.equal(r.status, 1, r.stderr);
+    // Where the folder was there, easybrandkit's files are looked for by its
+    // name, and are not found any more.
+    assert.match(r.stderr, there ? /\nlaunch-film: easybrandkit failed \(exit 0\)\n/ : /\nlaunch-film: Cannot write to film: it is a link, and launch-film writes to no folder that is one: give the folder it leads to as --out\n/);
+    assert.deepEqual(snap(own), theirs);
+    // Where the run's own folder is, which it left as it was, is said last.
+    const at = there ? `${dir}-was` : project;
+    const [part] = fs.readdirSync(at).filter((name) => name.startsWith(".launch-film-part-"));
+    assert.ok(r.stderr.endsWith(`the folder the run made its files in is ${path.join(at, part)} now: remove it.\n`), r.stderr);
   }
 });

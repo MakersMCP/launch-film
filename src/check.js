@@ -226,7 +226,7 @@ async function checkFilm(file, opts = {}) {
   const dir = path.resolve(opts.out || path.join(path.dirname(film), "check"));
   // The report and its pictures take the place of an earlier check's once
   // all four are made (out.js).
-  return within(dir, (job) => measure(film, { info, expect, seconds, target, allow, cues, cutsGiven: opts.cuts || null, dir, job }));
+  return within(dir, (job) => measure(film, { info, expect, seconds, target, allow, cues, cutsGiven: opts.cuts || null, dir, job }), { files: [film, opts.cues, opts.cuts] });
 }
 
 async function measure(film, { info, expect, seconds, target, allow, cues, cutsGiven, dir, job }) {

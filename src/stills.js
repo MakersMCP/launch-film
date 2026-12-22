@@ -136,7 +136,7 @@ async function makeStills(filmFile, { targets = null, out = null, log = () => {}
   const loaded = loadFilm(filmFile);
   if (loaded.problems.length) throw Object.assign(new Error(`film.json has problems:\n  - ${loaded.problems.join("\n  - ")}`), { lines: ["film.json has problems:", ...loaded.problems.map((problem) => `  - ${problem}`)] });
   const outDir = path.resolve(out || path.join(loaded.dir, "stills"));
-  return within(outDir, (run) => drawStills(filmFile, loaded, { chosen, outDir, run, log }));
+  return within(outDir, (run) => drawStills(filmFile, loaded, { chosen, outDir, run, log }), { files: [filmFile] });
 }
 
 async function drawStills(filmFile, { film, brand, clips }, { chosen, outDir, run, log }) {
