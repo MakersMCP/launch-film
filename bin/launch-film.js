@@ -144,7 +144,7 @@ Everything renders on this machine with Chrome and ffmpeg. No account or key.
 
 // What a plan puts in the film's folder: words.json and film.json, and
 // brand/, which takes the place of the folder's own whole.
-const PLANNED = ["words.json", "film.json", "brand"];
+const PLANNED = ["words.json", "film.json", "brand/"];
 
 // The options each command takes, as they are written. Any other is refused
 // by name: an option dropped without a word reads as one that worked.
@@ -1252,7 +1252,7 @@ async function main() {
     } else {
       // An address, as build found it: one that is none was refused there.
       const url = normaliseUrl(rest[0]);
-      const inputs = planArgs(flags, url, [...PLANNED, "stills", ...stillsMade(flags.for).map((name) => path.join("stills", name))]);
+      const inputs = planArgs(flags, url, [...PLANNED, "stills/", ...stillsMade(flags.for).map((name) => path.join("stills", name))]);
       ready(url);
       // The address given is the run's own: its scheme, host and port are
       // opened as given, and every other address held to the rule (web.js).
@@ -1275,7 +1275,7 @@ async function main() {
   // An address, as build found it: one that is none was refused there.
   const url = normaliseUrl(rest[0]);
   const { framesMade } = require("../src/frames");
-  const made = isPlan ? [] : ["film.mp4", "film.timeline.json", "frames", ...framesMade().map((name) => path.join("frames", name))];
+  const made = isPlan ? [] : ["film.mp4", "film.timeline.json", "frames/", ...framesMade().map((name) => path.join("frames", name))];
   const inputs = planArgs(flags, url, [...PLANNED, ...made]);
   ready(url);
   require("../src/web").setRun(url);

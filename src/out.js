@@ -1297,13 +1297,16 @@ function survey(from, to, whole, found) {
 // The refusal the commit would give for an earlier file of `names` in the
 // folder `dir` (heldBack), or for one of them that is a folder this user may
 // not write in, as the run puts its files in it or moves it aside whole; or
-// null. Asked before a run's long work, as a render's clips or a plan's read
-// of the site, so that it comes first. What cannot be looked at, in a folder
-// this user may not search or through a loop of links, is left to the run,
-// which says why as it begins (begin).
+// for a file where the run puts a folder, a name with a / at its end, or a
+// folder where it puts a file; or null. Asked before a run's long work, as a
+// render's clips or a plan's read of the site, so that it comes first: a file
+// named frames was told of once a film in one go had rendered. What cannot be
+// looked at, in a folder this user may not search or through a loop of links,
+// is left to the run, which says why as it begins (begin).
 function heldBackIn(dir, names) {
   for (const name of names) {
-    const to = path.join(path.resolve(dir), name);
+    const folder = name.endsWith("/");
+    const to = path.join(path.resolve(dir), folder ? name.slice(0, -1) : name);
     let there;
     try {
       there = lstat(to);
@@ -1312,12 +1315,20 @@ function heldBackIn(dir, names) {
     }
     if (!there) continue;
     if (there.isDirectory()) {
+      if (!folder) return `${shownPath(to)} is a folder, and the run puts a file there: move it elsewhere, and run again`;
       try {
         fs.accessSync(to, fs.constants.W_OK);
       } catch (err) {
-        return `${shown(to)} may not be written in (${err.code}), so the run would not change it: make it writable, and run again`;
+        return `${shownPath(to)} may not be written in (${err.code}), so the run would not change it: make it writable, and run again`;
       }
       continue;
+    }
+    // A link to a folder is replaced itself, as a brand/ that is one, or has
+    // been refused before (claim).
+    if (folder && isDir(to)) continue;
+    if (folder) {
+      const lost = lostLink(to);
+      return lost ? `${lost}: take it away, and run again` : `${shownPath(to)} is a file, and the run puts a folder there: move it elsewhere, and run again`;
     }
     const held = heldBack(to, there, "so the run would not replace it");
     if (held) return held.message;

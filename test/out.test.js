@@ -1912,7 +1912,7 @@ test("a folder the user may not write in is named as that, before a run's work a
     fs.chmodSync(folder, 0o555);
     try {
       const before = snap(dir);
-      assert.equal(out.heldBackIn(dir, ["film.mp4", name]), `${folder} may not be written in (EACCES), so the run would not change it: make it writable, and run again`);
+      assert.equal(out.heldBackIn(dir, ["film.mp4", `${name}/`]), `${folder} may not be written in (EACCES), so the run would not change it: make it writable, and run again`);
       const err = await out.within(dir, async (run) => make(run)).catch((e) => e);
       assert.equal(err.message, `could not put the new files in ${dir}: ${folder} may not be written in (EACCES): make it writable, and run again. ${dir} is as it was.`, name);
       assert.deepEqual(snap(dir), before, name);
@@ -3113,4 +3113,17 @@ test("a link that leads nowhere is told with the place the system looks for, als
   }
   assert.equal(out.linkEnd(path.join(base, "deep")), null);
   assert.deepEqual(fs.readdirSync(base).sort(), ["back", "chain", "deep", "film", "further", "in"]);
+});
+
+test("what stands where a run puts a folder or a file is told before its work, by what it is", { skip: noLinks }, () => {
+  const dir = tmp();
+  write(dir, { frames: "a file", "film.mp4/notes.txt": "a folder" });
+  fs.symlinkSync("none", path.join(dir, "stills"));
+  fs.symlinkSync("film.mp4", path.join(dir, "brand"));
+  const at = (name) => path.join(dir, name);
+  assert.equal(out.heldBackIn(dir, ["words.json", "frames/"]), `${at("frames")} is a file, and the run puts a folder there: move it elsewhere, and run again`);
+  assert.equal(out.heldBackIn(dir, ["film.mp4"]), `${at("film.mp4")} is a folder, and the run puts a file there: move it elsewhere, and run again`);
+  assert.equal(out.heldBackIn(dir, ["stills/"]), `${at("stills")} is a link to ${at("none")}, a folder that is not there: take it away, and run again`);
+  // A brand/ that is a link to a folder is replaced as the link it is.
+  assert.equal(out.heldBackIn(dir, ["words.json", "brand/", "film.mp4/", "film.json"]), null);
 });

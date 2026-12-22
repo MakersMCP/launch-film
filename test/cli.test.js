@@ -2049,3 +2049,23 @@ fs.symlinkSync(${JSON.stringify(own)}, ${JSON.stringify(dir)});
     assert.ok(r.stderr.endsWith(`the folder the run made its files in is ${path.join(at, part)} now: remove it.\n`), r.stderr);
   }
 });
+
+// A film in one go asked for its frames' folder only where one was there, so a
+// file of that name was told of once the film had rendered.
+test("a file where a run puts a folder, or a folder where it puts a file, is told before the site is read", { skip: noChromeHere || (!available() && "ffmpeg not found") }, () => {
+  const kit = path.join(tmp(), "easybrandkit.js");
+  const started = path.join(tmp(), "started");
+  fs.writeFileSync(kit, `${EASYBRANDKIT_START}require("fs").writeFileSync(${JSON.stringify(started)}, ""); process.exit(1);`);
+  for (const [command, name, folder] of [[[url], "frames"], [["stills", url, "--for", "og"], "stills"], [["plan", url], "brand"], [[url], "film.mp4", true], [["plan", url], "film.json", true], [["stills", url, "--for", "og"], "stills/og.png", true]]) {
+    const dir = tmp();
+    const at = path.join(dir, name);
+    if (folder) fs.mkdirSync(at, { recursive: true });
+    else fs.writeFileSync(at, "the user's own");
+    const before = snap(dir, { links: true });
+    const r = cli(...command, "--out", dir, "--easybrandkit", kit);
+    const why = folder ? "is a folder, and the run puts a file there" : "is a file, and the run puts a folder there";
+    assert.deepEqual([r.status, r.stderr], [1, `launch-film: ${at} ${why}: move it elsewhere, and run again\n`], name);
+    assert.deepEqual(snap(dir, { links: true }), before);
+    assert.equal(fs.existsSync(started), false, `${name}: easybrandkit was started`);
+  }
+});
