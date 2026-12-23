@@ -42,7 +42,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { track, full, reason, still, through, newPath } = require("./out");
+const { track, letGo, full, reason, still, through, newPath } = require("./out");
 const { asGiven, copyRead } = require("./doc");
 const { short, programFile } = require("./programs");
 const { wholePath } = require("./program");
@@ -431,6 +431,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       resolve({ code: -1, signal: null, stderr: err.message, own: [], short: short(err, "ffmpeg") });
     });
     if (!child.stderr) return;
+    letGo(child);
     let stderr = "";
     child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-8000)));
     let timer = null;
@@ -709,6 +710,7 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
   });
   if (child.stderr) child.stderr.on("data", (d) => (err = (err + d).slice(-4000)));
   if (child.stdin) child.stdin.on("error", () => {});
+  letGo(child);
   const closed = new Promise((resolve) => child.on("close", (code, signal) => resolve((ended = { code, signal }))));
   // One the system killed without a word, as it kills one when memory runs
   // out with two clips at once, is said with what to do, as Chrome is then

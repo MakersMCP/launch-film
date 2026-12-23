@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require("child_process");
 const { findChrome, chromeArgs, launch, openPage, stillOf, snapshots, evaluate, busPath, pipeReader, MESSAGE_MOST } = require("../src/chrome");
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 // Ends what the tests start and removes their temp folders: Chrome's too.
-const { tmp, longFolder, shortTmp, SAVES_PID, pidIn, alive, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, longFolder, shortTmp, SAVES_PID, pidIn, lateWords, alive, end, sh, preload, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -685,6 +685,26 @@ exit 21
   const r = spawnSync(process.execPath, ["-e", `require(${JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"))}).launch({ W: 320, H: 240 }).then(() => console.log("started"), (err) => console.log(err.message))`],
     { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_CHROME: chrome, TMPDIR: tmp() } });
   assert.equal(r.stdout, "Chrome stopped (exit 21): [3576670:3576670:1111/085054.000001:ERROR:chrome/browser/ui/startup.cc:12] Cannot open the profile\n", r.stderr);
+});
+
+// A program that Chrome, or the script that starts it, left running holds
+// Chrome's stderr open: its last line, one with no line feed among them, is
+// told a second after Chrome ended, however busy launch-film is as it ends.
+test("why Chrome stopped is told though a program left running holds its stderr: a last line with no line feed, and one that comes while launch-film is busy", { skip: (process.platform === "win32" && "the stand-in Chrome is a shell script") || noChromeHere, timeout: 180_000 }, async () => {
+  const module = JSON.stringify(path.join(__dirname, "..", "src", "chrome.js"));
+  for (const [what, code, make] of [
+    ["no line feed", 3, (dir) => ({ left: path.join(dir, "left.pid"), leaves: `sleep 600 &\nprintf %s $! > ${sh(path.join(dir, "part"))}\nmv ${sh(path.join(dir, "part"))} ${sh(path.join(dir, "left.pid"))}\nprintf 'starting\\ncannot open display' >&2`, busy: "", said: "starting | cannot open display" })],
+    ["busy", 4, (dir) => ({ ...lateWords(dir, "the disk is full"), said: "the disk is full" })],
+  ]) {
+    const dir = tmp();
+    const { left, leaves, busy, said } = make(dir);
+    const chrome = path.join(dir, "chrome");
+    fs.writeFileSync(chrome, `#!/bin/sh\n${leaves}\nexit ${code}\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, ["-e", `require(${module}).launch({ W: 320, H: 240 }).then(() => console.log("started"), (err) => console.log(err.message));\n${busy}`],
+      { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_CHROME: chrome, TMPDIR: tmp() } });
+    end(await pidIn(left));
+    assert.equal(r.stdout, `Chrome stopped (exit ${code}): ${said}\n`, `${what}: ${r.stderr}`);
+  }
 });
 
 test("a page file Chrome refuses fails the page at once, with Chrome's words", { skip: (process.platform === "win32" && "the stand-in Chrome is a script") || noChromeHere }, async () => {

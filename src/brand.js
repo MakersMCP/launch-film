@@ -11,7 +11,7 @@ const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
 const { findProgram, wholePath, isBare } = require("./program");
-const { track, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
+const { track, letGo, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
 const confine = require("./confine");
 const { readGiven, lookAt } = require("./doc");
 const { ofFile } = require("./given");
@@ -22,7 +22,7 @@ const { EASYBRANDKIT } = require("./pins");
 // The largest brand.json read, 16 MB (doc.js): a kit's that film.json
 // names or that a plan is given (--brand), and the one an easybrandkit run
 // of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5 to
-// 0.5.1 write it (its kit.js) and cut each text they take from a page or a
+// 0.5.2 write it (its kit.js) and cut each text they take from a page or a
 // listing, a listing's description at 4000 characters and the rest
 // shorter, and most of its lists, as 6 logos, 8 colors and the listing
 // with 6 more listings or profiles, so a site's kit is a few kilobytes, 12
@@ -349,11 +349,22 @@ async function runEasybrandkit(url, dir, { log = () => {}, command = "", namedBy
 function downloadsIn(temp, env) {
   const config = path.join(temp, "config");
   fs.mkdirSync(config);
-  const downloads = path.join(temp, "downloads").replace(/["\\]/g, "\\$&");
-  save(path.join(config, "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
+  save(path.join(config, "user-dirs.dirs"), downloadLine(path.join(temp, "downloads")));
   const fonts = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "fontconfig");
   if (fs.existsSync(fonts)) fs.symlinkSync(fonts, path.join(config, "fontconfig"));
   return { ...env, XDG_CONFIG_HOME: config };
+}
+
+// The line of user-dirs.dirs that names the folder `downloads`. Chrome reads
+// the file by lines, 511 bytes at most at a time, and has no form for a line
+// feed in a path, so a path that has one, or that makes the line longer, was
+// cut there, and a download went into the folder the part before the cut
+// names, outside the run's temp folder. For such a path the line names a
+// folder no program can make.
+const LINE_READ = 511;
+function downloadLine(downloads) {
+  const line = `XDG_DOWNLOAD_DIR="${downloads.replace(/["\\]/g, "\\$&")}"\n`;
+  return downloads.includes("\n") || Buffer.byteLength(line) > LINE_READ ? 'XDG_DOWNLOAD_DIR="/dev/null/Downloads"\n' : line;
 }
 
 // easybrandkit runs a Chrome of its own, which a stop or a failure of the
@@ -448,6 +459,7 @@ function runOnce(command, url, dir, log, namedBy = "") {
     // has no pipes, and its error comes next (ffmpeg.js run).
     child.on("error", unstarted);
     if (!child.stdout) return;
+    letGo(child);
     // A stdin closed early, as by an easybrandkit that ends before it reads
     // it, says nothing of its own: the run says what easybrandkit did.
     child.stdin.on("error", () => {});
@@ -577,7 +589,7 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
-// Whether a note of a kit is one easybrandkit 0.4.4 to 0.5.1 give an address its
+// Whether a note of a kit is one easybrandkit 0.4.4 to 0.5.2 give an address its
 // browser asked for and its proxy did not reach, or how many more there
 // were, by its fixed words on one line. The words are looked for with
 // indexOf, in a time that grows as the note does, as a kit can hold any
@@ -674,7 +686,7 @@ function readBrand(file, home = null) {
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
-  // not reach, as easybrandkit 0.4.4 to 0.5.1 write them, as what its page
+  // not reach, as easybrandkit 0.4.4 to 0.5.2 write them, as what its page
   // takes from another port of a site under development: kept apart
   // (unreached), so a
   // plan passes them on to say why the kit lacks what that address held, and

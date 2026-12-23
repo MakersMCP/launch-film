@@ -170,6 +170,34 @@ async function pidIn(file) {
   throw new Error(`no pid came in ${file} within 20 s`);
 }
 
+// A program left running by a stand-in that ended, which says `text` on
+// stderr only while the run that started the stand-in is busy: `leaves`, the
+// lines of a shell script for it, and `busy`, what that run does beside,
+// which keeps it busy from just after the stand-in's end until the second it
+// waits for such words is over. Busy in an immediate, as the timers that fell
+// due come before the pipes then. The program's pid goes in the file `left`.
+function lateWords(dir, text) {
+  const at = (name) => path.join(dir, name);
+  const [left, gone, begun, told] = ["left.pid", "gone", "begun", "told"].map(at);
+  return {
+    left,
+    leaves: `{ while [ ! -e ${sh(begun)} ]; do sleep 0.05; done; echo ${sh(text)} >&2; : > ${sh(told)}; exec sleep 600; } &\nprintf %s $! > ${sh(`${left}.part`)}\nmv ${sh(`${left}.part`)} ${sh(left)}\n: > ${sh(gone)}`,
+    busy: `(() => {
+  const { existsSync, writeFileSync } = require("fs");
+  const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const look = setInterval(() => {
+    if (!existsSync(${JSON.stringify(gone)})) return;
+    clearInterval(look);
+    setTimeout(() => setImmediate(() => {
+      writeFileSync(${JSON.stringify(begun)}, "");
+      for (const since = Date.now(); !existsSync(${JSON.stringify(told)}) && Date.now() - since < 30000; ) nap(20);
+      nap(1200);
+    }), 300);
+  }, 20);
+})();`,
+  };
+}
+
 // A new folder below `dir` whose whole path takes `bytes` bytes, each name
 // in it 250 bytes at most.
 function longFolder(dir, bytes) {
@@ -308,4 +336,4 @@ function noisePicture(dir, name, W, H, { alpha = false } = {}) {
 // address and the folder before.
 const EASYBRANDKIT_START = `if (process.argv.includes("--version")) { process.stdout.write("${require("../src/pins").EASYBRANDKIT.least}\\n"); process.exit(0); } const params = JSON.parse(require("fs").readFileSync(0, "utf8")); const out = params.out;\n`;
 
-module.exports = { tmp, root, longFolder, farLink, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };
+module.exports = { tmp, root, longFolder, farLink, shortTmp, stillRunning, WAITS, pidOf, alive, end, SAVES_PID, pidIn, lateWords, bigPicture, noisePicture, busPath, sh, preload, noChromeHere, EASYBRANDKIT_START };

@@ -1891,6 +1891,30 @@ test("doctor starts Chrome, and fails with what to do when Chrome cannot start i
   }
 });
 
+// On macOS a program that Chrome starts runs on once Chrome has ended and
+// holds its pipes, all of them or all but its stderr, and launch-film's
+// process stayed for as long as that one ran, for minutes after its film was
+// done. A script in Chrome's place that leaves one running stands in for it.
+test("a command ends once its work is done, though a program that Chrome's own script left running holds its pipes", { skip: (process.platform === "win32" && "the stand-ins are scripts") || noChromeHere, timeout: 180_000 }, async () => {
+  const ffmpeg = ffmpegOf("4.4.2-0ubuntu0.22.04.1");
+  for (const [holds, closed] of [["all its pipes", ""], ["all but its stderr", "2>/dev/null "]]) {
+    const dir = tmp();
+    const left = path.join(dir, "left.pid");
+    const chrome = path.join(dir, "chrome");
+    fs.writeFileSync(chrome, `#!/bin/sh\nsleep 600 ${closed}&\nprintf %s $! > ${sh(`${left}.part`)}\nmv ${sh(`${left}.part`)} ${sh(left)}\nexec ${sh(answeringChrome())} "$@"\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), "doctor"], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_FFMPEG: ffmpeg, LAUNCH_FILM_CHROME: chrome } });
+    const pid = await pidIn(left);
+    try {
+      assert.match(r.stdout, /^chrome {2}/m, r.stderr);
+      assert.equal(r.signal, null, `${holds}: doctor had said all and was still there 60 s after its start`);
+      assert.equal(r.status, 0, r.stdout);
+      assert.ok(alive(pid), `${holds}: the program left running holds them still`);
+    } finally {
+      end(pid);
+    }
+  }
+});
+
 // A host with a label of broken punycode is read by no kit (address.js,
 // brokenPunycode), and the URL parsers of Node 22 and 24 differ on such
 // hosts: up to 0.4.0 build took xn---l8h.com on both and xn--a.com on 24, so

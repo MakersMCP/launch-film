@@ -8,7 +8,7 @@ const { spawnSync } = require("child_process");
 const { easybrandkitCommands, namedEasybrandkit, runEasybrandkit } = require("../src/brand");
 const { EASYBRANDKIT } = require("../src/pins");
 
-const { tmp, shortTmp, noChromeHere, sh, EASYBRANDKIT_START } = require("./tmp");
+const { tmp, longFolder, shortTmp, noChromeHere, sh, alive, end, pidIn, SAVES_PID, EASYBRANDKIT_START } = require("./tmp");
 
 // The releases launch-film runs through npx, from npm and from GitHub.
 const NPM_SPEC = `easybrandkit@${EASYBRANDKIT.release}`;
@@ -1223,6 +1223,98 @@ const wait = setInterval(() => {
   }
 });
 
+// Chrome reads a line of user-dirs.dirs to its first line feed, and 511 bytes
+// of it at most, so a temp folder whose path holds a line feed, or is that
+// long, had such a file saved in the folder the part before names. Each time
+// that folder is there here, and the stand-in gives Chrome a temp folder with
+// room for its socket.
+test("a file easybrandkit's Chrome is made to save goes nowhere outside the run's temp folder where that one's path holds a line feed or is too long for a line of user-dirs.dirs", { skip: (process.platform !== "linux" && "XDG_CONFIG_HOME is Linux's") || (!require("../src/chrome").findChrome() && "Chrome not found") || noChromeHere, timeout: 240_000 }, async () => {
+  const dir = tmp();
+  let asked = "";
+  const server = require("http").createServer((req, res) => {
+    if (req.url === "/file.bin") {
+      fs.writeFileSync(asked, "");
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": 'attachment; filename="planted.desktop"' });
+      return res.end("[Desktop Entry]\n");
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end('<!doctype html><title>Acme</title><h1>Acme</h1><script>addEventListener("load", () => (location.href = "/file.bin"));</script>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const fake = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(fake, `${EASYBRANDKIT_START}const fs = require("fs");
+const chrome = require("child_process").spawn(${JSON.stringify(require("../src/chrome").findChrome())}, ["--headless=new", "--no-first-run", "--user-data-dir=" + process.env.CHROME_TEMP + "/profile", params.url], { stdio: "ignore", env: { ...process.env, TMPDIR: process.env.CHROME_TEMP } });
+const since = Date.now();
+const wait = setInterval(() => {
+  if (!fs.existsSync(process.env.ASKED) && Date.now() - since < 60000) return;
+  clearInterval(wait);
+  setTimeout(() => {
+    chrome.kill("SIGKILL");
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(out + "/brand.json", "{}");
+  }, 3000);
+}, 100);`);
+  const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
+  const long = longFolder(tmp(), 511 - Buffer.byteLength('XDG_DOWNLOAD_DIR="'));
+  const short = path.join(dir, "cut");
+  fs.mkdirSync(short);
+  try {
+    for (const [what, cut, temp] of [["a line feed", short, `${short}\nb`], ["a long path", long, `${long}x`]]) {
+      fs.mkdirSync(temp);
+      const home = tmp();
+      fs.mkdirSync(path.join(home, "Downloads"));
+      asked = path.join(home, "asked");
+      const seen = [];
+      const watchers = [cut, path.join(home, "Downloads")].map((folder) => fs.watch(folder, (type, name) => seen.push(name)));
+      try {
+        const said = await new Promise((resolve) => {
+          const child = require("child_process").spawn(process.execPath, ["-e", `require(${brand}).runEasybrandkit(process.argv[1], process.argv[2], { command: process.argv[3] }).then(() => console.log("ran"), (e) => console.log(e.message))`,
+            `http://127.0.0.1:${server.address().port}/`, path.join(home, "out"), fake], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOME: home, TMPDIR: temp, CHROME_TEMP: shortTmp(), ASKED: asked } });
+          let text = "";
+          child.stdout.on("data", (d) => (text += d));
+          child.stderr.on("data", (d) => (text += d));
+          child.on("close", () => resolve(text.trim()));
+        });
+        assert.equal(said, "ran", what);
+        assert.ok(fs.existsSync(asked), `${what}: Chrome was not sent to the file`);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.deepEqual(seen, [], what);
+        assert.deepEqual(fs.readdirSync(temp), [], `${what}: the run's temp folder is gone`);
+      } finally {
+        for (const watcher of watchers) watcher.close();
+      }
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test("the folder easybrandkit's Chrome saves in is named in the run's temp folder while its line of user-dirs.dirs takes 511 bytes, and is one no program can make past that", { skip: (process.platform !== "linux" && "XDG_CONFIG_HOME is Linux's") || noChromeHere }, async () => {
+  const dir = tmp();
+  const seen = path.join(dir, "seen");
+  const fake = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(fake, `${EASYBRANDKIT_START}require("fs").copyFileSync(process.env.XDG_CONFIG_HOME + "/user-dirs.dirs", ${JSON.stringify(seen)});\n${WRITES_KIT}`);
+  // The rest of the line: the run's folder and downloads in it, the quotes and the line feed.
+  const rest = Buffer.byteLength(`XDG_DOWNLOAD_DIR="/launch-film-brand-${process.pid}-XXXXXX/downloads"\n`);
+  const saved = process.env.TMPDIR;
+  try {
+    for (const bytes of [511, 512]) {
+      const temp = longFolder(tmp(), bytes - rest);
+      process.env.TMPDIR = temp;
+      await runEasybrandkit("https://acme.com", path.join(dir, String(bytes)), { command: fake });
+      const line = fs.readFileSync(seen, "utf8");
+      if (bytes > 511) assert.equal(line, 'XDG_DOWNLOAD_DIR="/dev/null/Downloads"\n');
+      else {
+        assert.equal(Buffer.byteLength(line), bytes);
+        assert.ok(line.startsWith(`XDG_DOWNLOAD_DIR="${temp}/launch-film-brand-`) && line.endsWith('/downloads"\n'), line);
+      }
+    }
+  } finally {
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+  }
+});
+
 // A Chrome killed outright, as the stand-in above kills it, leaves its
 // helpers closing and its crash handler watching it for a moment longer,
 // and one of them made its folder there again once the run had removed it:
@@ -1264,6 +1356,30 @@ const wait = setInterval(() => {
       } catch {
         // Ended by the run.
       }
+    }
+  }
+});
+
+// A program that easybrandkit, or the npx that runs it, leaves running holds
+// what it writes to, and a plan waited for that one's end with the kit made.
+// What easybrandkit said last is told all the same.
+test("a run goes on once easybrandkit has ended, though a program it left running holds what it writes to, and tells its last words", { skip: (process.platform === "win32" && "sleep is not there") || noChromeHere, timeout: 180_000 }, async () => {
+  const dir = tmp();
+  const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
+  for (const [ends, does, said] of [["well", WRITES_KIT, "ran"], ["badly", 'process.stderr.write("easybrandkit: the site is down\\n"); process.exitCode = 1;', "easybrandkit failed (exit 1): easybrandkit: the site is down"]]) {
+    const left = path.join(dir, `${ends}.pid`);
+    const fake = path.join(dir, ends, "easybrandkit.js");
+    fs.mkdirSync(path.dirname(fake));
+    fs.writeFileSync(fake, `${EASYBRANDKIT_START}${SAVES_PID}\nconst left = require("child_process").spawn("sleep", ["600"], { detached: true, stdio: "inherit" });\nleft.unref();\nsavePid(${JSON.stringify(left)}, left.pid);\n${does}\n`);
+    const r = spawnSync(process.execPath, ["-e", `require(${brand}).runEasybrandkit(process.argv[1], process.argv[2], { command: process.argv[3] }).then(() => console.log("ran"), (e) => console.log(e.message))`,
+      "http://127.0.0.1:9/", path.join(dir, ends, "out"), fake], { encoding: "utf8", timeout: 60_000 });
+    const pid = await pidIn(left);
+    try {
+      assert.equal(r.signal, null, `${ends}: the run was still there 60 s after its start`);
+      assert.equal(r.stdout.trim(), said, r.stderr);
+      assert.ok(alive(pid), "the program left running holds them still");
+    } finally {
+      end(pid);
     }
   }
 });

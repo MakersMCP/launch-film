@@ -6,11 +6,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { available, why, probe, readPixels, writePng, coverPng, mustRun, whole } = require("../src/ffmpeg");
+const { spawnSync } = require("child_process");
+const { available, why, probe, readPixels, writePng, coverPng, mustRun, whole, ffmpegPath } = require("../src/ffmpeg");
 const { saidPath } = require("../src/confine");
 
 const skip = !available() ? "ffmpeg not found" : false;
-const { tmp } = require("./tmp");
+const { tmp, sh, alive, end, pidIn, lateWords } = require("./tmp");
 
 test("a picture in a folder named like a numbered sequence is read and written as it is", { skip }, async () => {
   const base = tmp();
@@ -355,4 +356,47 @@ test("a picture past 1023 bytes in a folder that cannot be entered is told of as
   } finally {
     fs.chmodSync(at, 0o755);
   }
+});
+
+// A script in ffmpeg's place that leaves a program running, which holds what
+// ffmpeg writes to: a sound measured and a clip encoded waited for that
+// program's end with their work done.
+test("a run of ffmpeg and an encoder end once ffmpeg has, though a program its script left running holds its pipes, with all ffmpeg said", { skip: skip || (process.platform === "win32" && "the stand-in ffmpeg is a shell script"), timeout: 240_000 }, async () => {
+  const base = tmp();
+  const jpeg = path.join(base, "frame.jpg");
+  await mustRun(["-f", "lavfi", "-i", "color=c=red:s=64x48", "-frames:v", "1", jpeg], "a test picture");
+  const module = JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"));
+  const video = path.join(base, "clip.mp4");
+  for (const [what, code, said] of [
+    ["run", 'f.run(["-f", "lavfi", "-i", "sine=d=2", "-af", "ebur128", "-f", "null", "-"], { loglevel: "info" }).then((r) => console.log(r.code, /Integrated loudness/.test(r.stderr)))', "0 true"],
+    ["encoder", `const e = f.encoder({ output: ${JSON.stringify(video)} }); e.write(require("fs").readFileSync(${JSON.stringify(jpeg)})).then(() => e.end()).then(() => console.log("ended"))`, "ended"],
+  ]) {
+    const left = path.join(base, `${what}.pid`);
+    const program = path.join(base, `${what}-ffmpeg`);
+    fs.writeFileSync(program, `#!/bin/sh\ncase "$*" in *-version*) ;; *) sleep 600 & printf %s $! > ${sh(`${left}.part`)}; mv ${sh(`${left}.part`)} ${sh(left)} ;; esac\nexec ${sh(ffmpegPath())} "$@"\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, ["-e", `const f = require(${module}); ${code}`], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_FFMPEG: program } });
+    const pid = await pidIn(left);
+    try {
+      assert.equal(r.signal, null, `${what}: still there 60 s after its start`);
+      assert.equal(r.stdout.trim(), said, r.stderr);
+      assert.ok(alive(pid), "the program left running holds them still");
+    } finally {
+      end(pid);
+    }
+  }
+  assert.equal(probe(video).width, 64);
+});
+
+// The second launch-film waits for what a program left running says can end
+// while launch-film is busy: what came in meanwhile is read before its pipes
+// are let go of.
+test("what a program an ffmpeg's script left running says is told, though launch-film is busy as the wait for it ends", { skip: process.platform === "win32" && "the stand-in ffmpeg is a shell script", timeout: 120_000 }, async () => {
+  const base = tmp();
+  const { left, leaves, busy } = lateWords(base, "disk is full");
+  const program = path.join(base, "ffmpeg");
+  fs.writeFileSync(program, `#!/bin/sh\ncase "$*" in *-version*) echo 'ffmpeg version 8.0'; exit 0 ;; esac\n${leaves}\nexit 1\n`, { mode: 0o755 });
+  const module = JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"));
+  const r = spawnSync(process.execPath, ["-e", `require(${module}).run(["-f", "null", "-"]).then((r) => console.log(r.code, r.stderr.trim()));\n${busy}`], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_FFMPEG: program } });
+  end(await pidIn(left));
+  assert.equal(r.stdout, "1 disk is full\n", r.stderr);
 });

@@ -2150,6 +2150,19 @@ function track(child, { watch: tree = false } = {}) {
   return child;
 }
 
+// A program that easybrandkit, npx or a script in ffmpeg's place starts and
+// leaves running can hold what the one that started it wrote to, and Node
+// tells of a process as closed only once nothing does. So launch-film lets go
+// of its ends of the pipes a second after such a process has ended. Where this
+// process was busy as that second ran out, what came in meanwhile is read
+// before an immediate, but not before a timer.
+function letGo(child) {
+  const close = () => {
+    for (const stream of child.stdio) if (stream) stream.destroy();
+  };
+  child.once("exit", () => setTimeout(() => setImmediate(close), 1000).unref());
+}
+
 // Asks the processes the runs started to stop with the signal `name`, so
 // Chrome takes its helpers with it and npx passes it on to easybrandkit,
 // and calls then() once they have gone or STOP_WAIT has passed. What runs
@@ -2337,5 +2350,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { claim, begin, within, makeFolder, heldBackIn, shown, said, shownPath, newPath, say, aftermath, noticed, still, through, remove, tempDir, tempEnv, release, track, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
+module.exports = { claim, begin, within, makeFolder, heldBackIn, shown, said, shownPath, newPath, say, aftermath, noticed, still, through, remove, tempDir, tempEnv, release, track, letGo, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, closeFolder, fetching, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };

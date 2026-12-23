@@ -629,10 +629,13 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     partial = lines.pop().slice(-4000);
     lines.forEach(keep);
   });
-  child.stderr.on("end", () => {
+  // A last line with no line feed: told as Chrome's pipes are let go of too,
+  // as no end comes while a program it left running holds its stderr.
+  const rest = () => {
     if (partial) keep(partial);
     partial = "";
-  });
+  };
+  child.stderr.on("end", rest);
   const pending = new Map();
   const listeners = new Set();
   let id = 0;
@@ -646,6 +649,10 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   };
   // What Chrome printed last can come in after it exits, from a helper that
   // holds its stderr: what is said of it waits for that, a second at most.
+  // Then launch-film lets go of its ends of Chrome's pipes: a program that
+  // Chrome, or the script that starts it, left running holds the other ends,
+  // and launch-film's process stayed for as long as that program ran, on
+  // macOS for minutes after a film was done.
   child.on("exit", (code, signal) => {
     exited = true;
     if (proxy) proxy.close();
@@ -653,11 +660,17 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     const tell = () => {
       if (told) return;
       told = true;
+      rest();
       end(Object.assign(new Error(stoppedWhy(code, signal, stderr)), { memory: signal === "SIGKILL" }));
     };
-    if (child.stderr.readableEnded) return tell();
-    child.stderr.once("end", tell);
-    setTimeout(tell, 1000).unref();
+    const letGo = () => {
+      tell();
+      for (const stream of [child.stderr, child.stdio[3], child.stdio[4]]) stream.destroy();
+    };
+    if (child.stderr.readableEnded) return letGo();
+    child.stderr.once("end", letGo);
+    // In an immediate, as in out.js letGo.
+    setTimeout(() => setImmediate(letGo), 1000).unref();
   });
   // A Chrome that cannot be started at all (a file that may not be run, or
   // the folder Google Chrome.app) has no process to end, so its calls fail
