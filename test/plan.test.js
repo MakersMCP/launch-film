@@ -721,7 +721,7 @@ test("a list of other files behind ID3v2 tags is refused as the track, and with 
 
 // The run of musicfit a refusal of a short track gives is musicfit's
 // parameters as one JSON object, for the reader to write into a file and
-// run with npx -y musicfit@0.3.5 --params-once: no name stands on a command
+// run with npx -y musicfit@0.3.7 --params-once: no name stands on a command
 // line a shell reads, where 0.3.5 gave one with each name quoted for a POSIX
 // shell, or in double quotes on Windows, where PowerShell still acted on a
 // typographic quote and fish on other words (the injection audit, 3.19).
@@ -746,13 +746,13 @@ test("the run of musicfit a short track's refusal gives is musicfit's parameters
     runOf({ track: "<track>", length: 5, hit: 2.5, fps: 25, out: `.${path.sep}music` }, ", <track> being the path of the track to fit"));
 });
 
-// musicfit 0.3.5's members, as its build reads them and 0.3.0's did: the
+// musicfit 0.3.7's members, as its build reads them and 0.3.0's did: the
 // track, the length and the hit as seconds, the frame rate and the folder.
-test("the run of musicfit a refusal gives names only members musicfit 0.3.5 takes, its numbers as JSON numbers", () => {
+test("the run of musicfit a refusal gives names only members musicfit 0.3.7 takes, its numbers as JSON numbers", () => {
   const object = paramsIn(`: ${musicfitRun({ from: path.join(process.cwd(), "song.wav"), folder: path.join(process.cwd(), "music"), seconds: 29.33333, hit: 24.5 })}`);
   assert.deepEqual(Object.keys(object), ["track", "length", "hit", "fps", "out"]);
   for (const key of ["length", "hit", "fps"]) assert.equal(typeof object[key], "number", key);
-  assert.equal(MUSICFIT.release, "0.3.5");
+  assert.equal(MUSICFIT.release, "0.3.7");
 });
 
 // musicfit 0.3.2 writes to no folder that is a link, nor through one that
