@@ -468,7 +468,7 @@ setTimeout(() => {
 // it. launch-film's own request goes to no such address (web.js, get), so Chrome
 // alone reads the page. Both of them stood in the run's lines and in film.json,
 // which go to others than the address does: into a log, and with the film.
-test("a site behind a password prompt is planned from its address with the user name and the password in it, and neither the run's lines nor its film.json and words.json hold them", { skip: noChromeHere, timeout: 120_000 }, async (t) => {
+test("a site behind a password prompt is planned from its address with the user name and the password in it, and neither the run's lines nor its film.json and words.json hold them", { skip: (!findChrome() && "Chrome not found") || noChromeHere, timeout: 120_000 }, async (t) => {
   const answers = [];
   const server = http.createServer((req, res) => {
     const inside = req.headers.authorization === `Basic ${Buffer.from("ann:s3 crét").toString("base64")}`;

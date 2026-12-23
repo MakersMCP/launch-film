@@ -1947,6 +1947,9 @@ test("an address at localhost or [::1] is refused before any work with what to g
 // refusal says what helps there.
 const throughLinks = { skip: process.platform === "win32" && "links need rights on Windows" };
 const url = "https://acme-notes.example";
+// A render asks for a Chrome before it reads the film. Any program there is does
+// for a run that ends before it starts one, on a machine that has none too.
+const NO_CHROME_YET = process.execPath;
 // The project a run is started in, a film's folder elsewhere, and a folder of
 // the user's own that links in both lead to.
 function linkedFolders() {
@@ -1960,7 +1963,7 @@ function linkedFolders() {
   for (const dir of [project, film]) fs.symlinkSync(own, path.join(dir, "away"));
   fs.mkdirSync(path.join(project, "in"));
   fs.symlinkSync("in", path.join(project, "same"));
-  const run = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { cwd: project, encoding: "utf8", timeout: 60_000 });
+  const run = (...args) => spawnSync(process.execPath, [path.join(root, "bin", "launch-film.js"), ...args], { cwd: project, encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_CHROME: NO_CHROME_YET } });
   return { base, project, film, own, run };
 }
 
@@ -2110,7 +2113,7 @@ test("no refusal of a command holds a long path whole, and each still tells whic
       [["check", at(name), "--cuts", at("empty.json")], "empty.json", " holds no cuts"],
     ]),
   ]) {
-    const r = cli(...args);
+    const r = cliWith({ LAUNCH_FILM_CHROME: NO_CHROME_YET }, ...args);
     const label = `${args[0]} ${name}: ${r.stderr}`;
     assert.equal(r.status, 1, label);
     assert.ok(!r.stderr.includes(deep), label);
