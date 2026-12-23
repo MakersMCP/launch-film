@@ -406,7 +406,15 @@ function startProxy(guard) {
     upstream.pipe(socket);
     socket.pipe(upstream);
     socket.on("close", () => upstream.destroy());
-    upstream.on("close", () => socket.destroy());
+    // The site closed its side: the browser gets the end only after all that
+    // came before it, and what the browser still sends is read and dropped
+    // until it closes its side too, or close ends it. A connection closed at
+    // once, or with bytes of the browser's unread, as HTTP/2 sends them while
+    // a body comes, loses what the browser has not read of that body.
+    upstream.on("close", () => {
+      socket.end();
+      socket.resume();
+    });
   };
 
   const server = http.createServer({ maxHeaderSize: HEADER_MOST });
