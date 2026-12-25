@@ -672,6 +672,38 @@ test("a part folder left by a run killed outright goes when a later run ends wel
   assert.ok(fs.existsSync(alive), "one whose process runs stays");
 });
 
+// A process that has ended and that nobody took up, so its number still
+// answers, as in many a container: what the shell turns into never asks for
+// the child it started. Beside it one that runs.
+async function untaken(t) {
+  const keeper = spawn("/bin/sh", ["-c", "sleep 0 & echo $!; exec sleep 60"], { stdio: ["ignore", "pipe", "ignore"] });
+  t.after(() => keeper.kill("SIGKILL"));
+  const pid = Number(await new Promise((resolve) => keeper.stdout.once("data", resolve)));
+  const state = () => /\) (\S)/.exec(fs.readFileSync(`/proc/${pid}/stat`, "latin1"))[1];
+  for (const began = Date.now(); state() !== "Z"; await new Promise((resolve) => setTimeout(resolve, 5))) assert.ok(Date.now() - began < 40_000, `the child is ${state()}`);
+  process.kill(pid, 0);
+  return { ended: pid, runs: keeper.pid };
+}
+
+test("the lock and the part folder of a run that was killed go where no process takes it up, though its number still answers", { skip: process.platform !== "linux" && "reads /proc", timeout: 60_000 }, async (t) => {
+  const { ended, runs } = await untaken(t);
+  const dir = tmp();
+  write(dir, { "film.mp4": "old film", [`${out.LOCK}/pid`]: String(ended) });
+  const old = Date.now() / 1000 - 20 * 60;
+  const parts = [ended, runs].map((pid) => path.join(dir, `.launch-film-part-${pid}-aaaaaaaa`));
+  for (const at of parts) {
+    write(at, { "film.mp4": "half a film" });
+    mark(at);
+    for (const p of [path.join(at, "film.mp4"), path.join(at, MARK), at]) fs.utimesSync(p, old, old);
+  }
+  const started = Date.now();
+  await out.within(dir, async (run) => fs.writeFileSync(run.out("film.mp4"), "new film"));
+  assert.ok(Date.now() - started < 5_000, `moved in after ${Date.now() - started} ms`);
+  assert.deepEqual(parts.map((at) => fs.existsSync(at)), [false, true]);
+  assert.equal(fs.readFileSync(path.join(dir, "film.mp4"), "utf8"), "new film");
+  assert.equal(fs.existsSync(path.join(dir, out.LOCK)), false);
+});
+
 // A CLI-like process: it listens for signals, begins a run in `dir` and
 // writes into it, starts a child it tracks, says "ready" and waits.
 const RUNNER = `

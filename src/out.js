@@ -2224,13 +2224,17 @@ function listen() {
 }
 
 // ─── part folders left by runs killed outright ─────────────────────────────
+// Whether the process of a part folder or a lock runs. One that has ended and
+// that nobody took up is over: the first process of many a container takes up
+// none, so its number answered for good.
 function running(pid) {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (err) {
     return err.code === "EPERM";
   }
+  const stat = statOf(pid);
+  return !stat || !"ZX".includes(stat[0]);
 }
 
 // The newest time anything in a folder changed, two levels down.
