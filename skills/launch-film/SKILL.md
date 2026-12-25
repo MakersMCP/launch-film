@@ -69,7 +69,7 @@ film.json holds `look`, `aspect` (`16:9` or `9:16`), `music` and `clips`, played
 | --- | --- | --- |
 | `scene` | type in motion: a title card, a headline, feature cards, a number | `scene`: a scene object |
 | `screen` | a screenshot in a browser window coming in from depth | `image`, `mode` (`pan`, or `zoom` with `box` [x, y, w, h] in the picture's pixels), `side` |
-| `shots` | one to three pictures: phone screenshots side by side, in a fan in 9:16, pictures of other shapes in a row or a column, the smaller the more of them | `images` (a list) |
+| `shots` | one to three pictures: phone screenshots side by side, in a fan in 9:16, pictures of other shapes in a row or a column, hardly covered, the smaller the more of them | `images` (a list) |
 | `phone` | a phone's own screen capture in a drawn phone (not a store screenshot: many already show a phone) | `image` |
 | `scroll` | a tall page scrolling in a window; one that does not fill it stands still in a window of its height | `image` |
 | `logo` | the logo close with the site's address | `logo` (an easybrandkit logo file) or `icon` (an app icon), `site` |

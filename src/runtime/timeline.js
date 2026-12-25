@@ -518,7 +518,15 @@
   // ─── split text ──────────────────────────────────────────────────────────
   // Words (and their letters) each in an inline block, each in a mask when
   // asked: a word rises out of its own clip. "lines" groups the words by the
-  // line they sit on, and a line moves as one.
+  // line they sit on, and a line moves as one. A mask hides below its foot
+  // alone, where its word comes up from, and is shut only while the word moves
+  // (motion.js, RUNTIME): one that stayed, and shut its sides too, cut a
+  // slanted letter off straight, and the light round a marked word in a box.
+  // A shut mask and an open one are written with four numbers each, so a tween
+  // from one to the other moves the foot: Chrome gives the shut one back with
+  // three.
+  const MASK_SHUT = "inset(-3em -3em -0.15em -3em)";
+  const MASK_OPEN = "inset(-3em -3em -3em -3em)";
   const graphemes = (text) => {
     try {
       return [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map((s) => s.segment);
@@ -527,6 +535,8 @@
     }
   };
   class SplitText {
+    static shut = { clipPath: MASK_SHUT };
+    static open = { clipPath: MASK_OPEN };
     constructor(target, vars = {}) {
       const el = targetsOf(target)[0];
       const types = String(vars.type || "words").split(",").map((s) => s.trim());
@@ -545,8 +555,7 @@
       };
       const masked = (node) => {
         const m = box("lf-mask");
-        m.style.overflow = "clip";
-        m.style.overflowClipMargin = "0.15em";
+        m.style.clipPath = MASK_SHUT;
         node.replaceWith(m);
         m.appendChild(node);
         return node;

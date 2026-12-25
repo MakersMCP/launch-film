@@ -82,6 +82,28 @@ test("pictures of other shapes stand side by side or over one another in a shots
   }
 });
 
+// A fan covers up to half of a phone's screenshot, as store screenshots do;
+// three square pictures in one lost 42 percent of each outer one.
+test("pictures that are no phone's and no tablet's stand whole, or no more than a sliver of one behind another", () => {
+  const hiddenIn = (places) => Math.max(0, ...places.flatMap((p, i) => places.slice(i + 1).map((q) => (apart(p, q) ? 0 : (Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x)) / Math.min(p.w, q.w)))));
+  for (const [w, h] of [[1200, 1200], [1080, 1350], [1080, 1440], [1600, 1200]]) {
+    for (const look of LOOKS) {
+      for (const n of [2, 3]) {
+        const shots = named(Array(n).fill([w, h]));
+        const pages = [
+          ...[false, true].map((port) => ["shot", motion.galleryHtml({ look, port, seconds: 4, images: shots }).html]),
+          ...[1149, 1008, 768].map((H) => ["st-shot", motion.stillHtml({ kind: "hero", look, W: 1920, H, brand: {}, fonts, mark: null, name: "Acme Notes", title: "Notes", site: "acme-notes.example", screen: null, shots }).html]),
+        ];
+        for (const [name, html] of pages) {
+          const places = placesOf(html, name);
+          assert.equal(places.length, n);
+          assert.ok(hiddenIn(places) <= 0.1, `${n} of ${w}x${h}, ${look}, ${name}: ${JSON.stringify(places)}`);
+        }
+      }
+    }
+  }
+});
+
 test("a column of wide pictures in 9:16 takes the frame's height between its margins", () => {
   for (const look of LOOKS) {
     const places = placesOf(motion.galleryHtml({ look, port: true, seconds: 4, images: named(MIXED["three wide ones"]) }).html, "shot");
@@ -281,6 +303,71 @@ test("a point's number made smaller hangs below its cut foot by its own size, as
     assert.ok(two.size < one.size * 0.95 && one.hangs > 0, label);
     assert.ok(Math.abs(two.hangs - one.hangs) < 0.001, label);
   }
+});
+
+// The mask a word rises out of stayed round it: it cut a slanted letter at its
+// side, and ended the light round a marked word in a box. A card wiped in lost
+// its ring and its shadow the same way.
+const BARE = ".lf-mask,[data-a=wipe]{clip-path:none!important;overflow:visible!important}";
+const GONE = ".lf-mask,[data-a=wipe]{visibility:hidden!important}";
+const REVEALED = [
+  { type: "bigword", title: "Jiffy" },
+  { type: "compare", title: "Before and *after*", items: [{ label: "Yesterday", text: "Files by mail" }, { label: "Today", text: "One shared page" }] },
+];
+// Each page's picture as it is and with `style` added, both of the one page:
+// Chrome sets the letters of two pages a part of a pixel apart.
+async function inBoth(pages) {
+  const browser = await launch({ W: 1920, H: 1080 });
+  const out = [];
+  try {
+    for (const { html, W, H, at, style } of pages) {
+      const dir = tmp();
+      fs.writeFileSync(path.join(dir, "index.html"), html);
+      const { page } = await openPage(browser, dir, { W, H });
+      const shot = async () => pixelsOf(Buffer.from((await page.call("Page.captureScreenshot", { format: "png" })).data, "base64")).data;
+      await evaluate(page, `__lfAdvance(${at})`);
+      const seen = await shot();
+      await evaluate(page, `document.head.insertAdjacentHTML("beforeend", "<style>${style}</style>")`);
+      out.push([seen, await shot()]);
+      await browser.send("Target.closeTarget", { targetId: page.targetId }).catch(() => {});
+    }
+  } finally {
+    browser.close();
+  }
+  return out;
+}
+test("nothing is cut from a scene's words and cards once they are in place, and nothing shows before they come", { skip: noChrome || (!available() && "ffmpeg not found"), timeout: 300_000 }, async () => {
+  // At the start the light round a marked word reaches a few hundred pixels
+  // over the foot it waits behind.
+  const cases = LOOKS.flatMap((look) => [...[false, true].flatMap((port) => REVEALED.map((spec) => ({ look, port, spec, at: 3900, style: BARE, most: 120 }))), { look, port: false, spec: REVEALED[1], at: 0, style: GONE, most: 500 }]);
+  const pairs = await inBoth(cases.map(({ look, port, spec, at, style }) => ({ ...sceneOf(spec, look, port), at, style })));
+  pairs.forEach(([seen, wanted], i) => {
+    const { look, port, spec, at, most } = cases[i];
+    const far = (k) => Math.abs(seen[k] - wanted[k]) > 8;
+    let other = 0;
+    for (let k = 0; k < seen.length; k += 4) if (far(k) || far(k + 1) || far(k + 2)) other++;
+    assert.ok(other < most, `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
+  });
+});
+
+// Strings that do not line up change at half way (timeline.js): the masks went
+// from shut to open in one frame, and the light under each word came on at once.
+test("the mask of a rising word opens over a time, not in one frame", { skip: noChrome, timeout: 120_000 }, async () => {
+  // How far below its word's foot the first word's mask shows, in em, a step
+  // of a thirtieth of a second at a time.
+  const feet = `() => Array.from({ length: 60 }, (_, i) => {
+    window.__seek(i * (100 / 3));
+    const mask = document.querySelector(".lf-mask");
+    const sides = mask.style.clipPath.match(/-?[\\d.]+(?:px|em)/g).map((side) => parseFloat(side) / (side.endsWith("px") ? parseFloat(getComputedStyle(mask).fontSize) : 1));
+    return -(sides[2] ?? sides[0]);
+  })`;
+  const all = await measured(LOOKS.map((look) => ({ ...sceneOf({ type: "headline", title: "Notes that *think* with you" }, look), at: 0 })), feet);
+  all.forEach((steps, i) => {
+    const said = `${LOOKS[i]}: ${steps.map((foot) => foot.toFixed(2))}`;
+    assert.ok(Math.abs(steps[0] - 0.15) < 0.01 && Math.abs(steps.at(-1) - 3) < 0.01, said);
+    assert.ok(steps.every((foot, k) => !k || foot >= steps[k - 1]), said);
+    assert.ok(steps.filter((foot) => foot > 0.2 && foot < 2.95).length >= 3, said);
+  });
 });
 
 test("a chat's name stands over its own bubble, on its side, as it is written", { skip: noChrome, timeout: 120_000 }, async () => {

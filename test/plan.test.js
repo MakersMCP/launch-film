@@ -99,6 +99,43 @@ test("a plan of a page with few words is as near to a length under 20 s as its b
   }
 });
 
+test("a feature's cards are the page's first three, without the second or third where it alone has no line to read, and else titles alone", () => {
+  const long = "Upload every contract and letter once and then find them again in a second";
+  // A card is a heading of level 3; a text alone is a section's heading.
+  const of = (...page) => copyFrom({ name: "Quarrel" }, { lang: "en", title: "Quarrel", headings: [{ level: 1, text: "Settle it in writing" },
+    ...page.map((h) => (typeof h === "string" ? { level: 2, text: h, after: "" } : { level: h[2] || 3, text: h[0], after: h[1] }))] }).features.map((f) => [f.title, f.text]);
+  const rooms = ["Private rooms", "One for each side"];
+  const evidence = ["Evidence rooms", "Everything stays in order"];
+  const agreements = ["Signed agreements", "Both sides sign online"];
+  const calendar = ["Shared calendar", long];
+  const titles = (...cards) => cards.map(([title]) => [title, ""]);
+  assert.deepEqual(of(rooms, evidence, agreements, calendar), [rooms, evidence, agreements]);
+  assert.deepEqual(of(rooms, calendar, evidence, agreements), [rooms, evidence]);
+  assert.deepEqual(of(rooms, evidence, calendar), [rooms, evidence]);
+  assert.deepEqual(of(rooms, calendar, ["Signed agreements", long]), titles(rooms, calendar, agreements));
+  assert.deepEqual(of(calendar, rooms, evidence), titles(calendar, rooms, evidence));
+  assert.deepEqual(of(["Private rooms", ""], ["Shared calendar", ""]), titles(rooms, calendar));
+  // Short cards further down, or of another section, never stand for the
+  // product's own.
+  const news = [["Winter timetable", "Boats sail until nine"], ["Meet the crew", "Twelve captains and one dog"]];
+  const product = [["Live berth map", long], ["Customs on file", long], ["Calm invoices", long]];
+  assert.deepEqual(of("What it does for a harbour", ...product, "More from us", ...news), titles(...product));
+  assert.deepEqual(of(...[...product, ...news].map(([title, line]) => [title, line, 2])), titles(...product));
+  assert.deepEqual(of("What it does for a harbour", product[0], "Company", ...news), titles(product[0], ...news));
+  assert.deepEqual(of("What it does for a harbour", ["Live berth map", "See every free berth"], product[1], "More from us", ...news), titles(product[0], product[1], news[0]));
+  assert.deepEqual(of(...[product[0], ...news].map(([title, line]) => [title, line, 2])), titles(product[0], ...news));
+});
+
+test("a card the page shows twice, once in capitals, is one card, and takes no other away", () => {
+  const long = "Upload every contract and letter once and then find them again in a second";
+  const of = (...cards) => copyFrom({ name: "Quarrel" }, { lang: "en", title: "Quarrel", headings: [{ level: 1, text: "Settle it in writing" }, ...cards.map(([text, after]) => ({ level: 3, text, after }))] }).features.map((f) => [f.title, f.text]);
+  const map = ["Live berth map", "See every free berth"];
+  const again = ["LIVE BERTH MAP", "See every free berth"];
+  assert.deepEqual(of(map, ["Customs on file", long], ["Calm invoices", long], again), [["Live berth map", ""], ["Customs on file", ""], ["Calm invoices", ""]]);
+  assert.deepEqual(of(map, again, ["Customs on file", long], ["Calm invoices", "One bill a month"]), [map, ["Calm invoices", "One bill a month"]]);
+  assert.deepEqual(of(map, again, ["Customs on file", ""], ["Calm invoices", ""]), [["Live berth map", ""], ["Customs on file", ""], ["Calm invoices", ""]]);
+});
+
 test("a feature's card takes the first clause of a line too long for it, in English and where that clause says something by itself, and all cards or none have a line", () => {
   const linesIn = (lang, ...after) => copyFrom({ name: "Acme" }, { lang, title: "Acme", headings: [{ level: 1, text: "Notes that think with you" }, ...after.map((a, i) => ({ level: 3, text: `Feature number ${"abc"[i]}`, after: a }))] }).features.map((f) => f.text);
   const lines = (...after) => linesIn("en", ...after);
@@ -129,6 +166,12 @@ test("a plan tells the other sites the words near the page's top name, not its o
     ["shop.example.it", "shop.example.es", "shop.example.me", "shop.example.ch", "example.gg", "example.com", "b\u00fccher.example.de"]);
   assert.deepEqual(named({ paragraphs: ["Willkommen bei b\u00fccher.de", "Just log in.It works"] }, "xn--bcher-kva.de"), []);
   assert.deepEqual([named({}), named(null)], [[], []]);
+  // The brand's own address on a page planned from this computer or from a
+  // staging host; a name that only begins as the brand's does is another's.
+  const from = (name, host, ...paragraphs) => otherSites({ name, host }, { paragraphs });
+  assert.deepEqual(from("Acme Notes", "127.0.0.1", "Add mcp.acmenotes.com to your client", "or open https://www.acme-notes.co.uk"), []);
+  assert.deepEqual(from("Acme Notes", "staging.host.example", "Like acmenotesmail.com and acme.com"), ["acmenotesmail.com", "acme.com"]);
+  assert.deepEqual(from("", "127.0.0.1", "Open example.com"), ["example.com"]);
 });
 
 test("a planned film.json loads without problems", () => {

@@ -310,6 +310,10 @@ function build() {
         const type = a === "rise-chars" ? "chars" : a === "rise-lines" ? "lines" : "words";
         const split = new SplitText(el, { type: type === "chars" ? "words,chars" : type, mask: type });
         master.from(split[type], { yPercent: 118, rotate: type === "chars" ? 4 : 0, duration: d, ease: E.out, stagger: s }, t);
+        // The masks open once their words are as good as in place: a line's
+        // words move as one, and their masks with them.
+        const masks = split[type].map((part) => [part].flat().map((el) => el.parentElement));
+        master.fromTo(masks, SplitText.shut, { ...SplitText.open, duration: d / 2, ease: E.soft, stagger: s }, t + d / 2);
       } else if (a === "fade") master.from(el, { opacity: 0, duration: d, ease: E.soft }, t);
       else if (a === "up") master.from(el, { y: parseFloat(el.dataset.y || 40), opacity: 0, duration: d, ease: E.out }, t);
       else if (a === "down") master.from(el, { y: -parseFloat(el.dataset.y || 30), opacity: 0, duration: d, ease: E.out }, t);
@@ -322,7 +326,9 @@ function build() {
         master.fromTo(el, { z: -900, rotationX: 22, rotationY: (to.rotationY || 0) * 2.4, y: 150, opacity: 0 },
           { z: 0, rotationX: 0, y: 0, opacity: 1, ...to, duration: d * 1.5, ease: E.out }, t);
       } else if (a === "flip") master.from(el, { rotationX: -96, transformOrigin: "50% 0%", opacity: 0, duration: d, ease: E.back }, t);
-      else if (a === "wipe") master.fromTo(el, { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: d, ease: E.out }, t);
+      // What stands round the box, a ring or a shadow, is wiped in with it: a
+      // clip at the box's own edge left it out for good.
+      else if (a === "wipe") master.fromTo(el, { clipPath: "inset(-40% 140% -40% -40%)" }, { clipPath: "inset(-40% -40% -40% -40%)", duration: d, ease: E.out }, t);
       else if (a === "wipe-up") master.fromTo(el, { clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0% 0 0 0)", duration: d, ease: E.out }, t);
       else if (a === "grow-x") master.from(el, { scaleX: 0, transformOrigin: el.dataset.o || "0% 50%", duration: d, ease: E.out }, t);
       else if (a === "grow-y") master.from(el, { scaleY: 0, transformOrigin: el.dataset.o || "50% 100%", duration: d, ease: E.out }, t);
@@ -948,16 +954,22 @@ ${timelineTag()}
 }
 
 // ─── store screenshots ─────────────────────────────────────────────────────
+// The widest a phone's screenshot is, by its height, and the most of any
+// other picture that may stand behind the next.
+const PHONE_WIDEST = 0.65;
+const SLIVER = 0.1;
+
 // Where pictures shown together stand in a room of `w` by `h`, `ratios` their
 // widths by their heights: side by side at the room's height where they fit
 // its width. Phone screenshots wider than the room together stand in a fan,
 // each covered by half its width at most, as store screenshots do. Pictures
-// of other shapes would hide one another so (up to 0.4.3 a wide one covered
-// half of its neighbour, and the middle one of three both of its own): these
-// are made smaller, whole, in a row or in a column, whichever shows them
-// larger. A column may be `tall`, more than the room's height, about the
-// room's middle. Returns { cards: [{ x, y, w, h }], total, column }, total the
-// width they take.
+// of other shapes stand in one only where no more than a sliver of any is
+// covered (up to 0.4.3 a wide one covered half of its neighbour, and up to
+// 0.4.5 the middle one of three square ones 42 percent of both others):
+// else these are made smaller, whole, in a row or in a column, whichever
+// shows them larger. A column may be `tall`, more than the room's height,
+// about the room's middle. Returns { cards: [{ x, y, w, h }], total, column },
+// total the width they take.
 function layShots(ratios, { w, h, gap, tall = h }) {
   const n = ratios.length;
   const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -969,7 +981,8 @@ function layShots(ratios, { w, h, gap, tall = h }) {
   const fan = row(widths, h, 0, squeeze);
   // The middle card stands in front, and of two the second.
   const hidden = fan.slice(1).map((card, i) => (fan[i].x + fan[i].w - card.x) / (i + 1 > (n - 1) / 2 && n > 2 ? card.w : fan[i].w));
-  if (n > 1 && Math.max(...ratios) <= 1.25 * Math.min(...ratios) && Math.max(...hidden) <= 0.5) return { cards: fan, total, column: false };
+  const most = Math.max(...ratios) <= PHONE_WIDEST ? 0.5 : SLIVER;
+  if (n > 1 && Math.max(...ratios) <= 1.25 * Math.min(...ratios) && Math.max(...hidden) <= most) return { cards: fan, total, column: false };
   const rowH = Math.min(h, (w - gap * (n - 1)) / sum(ratios));
   const columnW = Math.min(w, (tall - gap * (n - 1)) / sum(ratios.map((ratio) => 1 / ratio)));
   if (columnW * columnW * sum(ratios.map((ratio) => 1 / ratio)) > rowH * rowH * sum(ratios)) {

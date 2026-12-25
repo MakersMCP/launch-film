@@ -203,6 +203,23 @@ function mergeHeadings(kit, read) {
   return kit.map((h) => ({ ...h, text: once(h.text), after: h.after || lines.get(key(h.text)) || "" }));
 }
 
+// The cards of a features scene: the first three of `cards`, as what a product
+// does stands before its other news, and none from further down the page. A
+// line too long for a card takes the lines of the other cards away too, so the
+// second or the third is left out where it has none that fits and the two
+// others have one. The first always stays, and the other stands in its section,
+// up to the next of the page's `headings` above it: else cards of another
+// section would take the product's place.
+function chooseCards(cards, headings, lineOf) {
+  const first = cards.slice(0, 3);
+  if (first.every(lineOf)) return first;
+  const start = headings.indexOf(first[0]);
+  const end = headings.findIndex((h, i) => i > start && h.level < first[0].level);
+  const section = headings.slice(start, end < 0 ? headings.length : end);
+  const lined = first.filter((h) => section.includes(h) && wordsIn(lineOf(h)).length >= 2);
+  return lined.length >= 2 && lined[0] === first[0] ? lined : first;
+}
+
 // The copy a film needs, from the page's words and the brand.
 function copyFrom(brand, words) {
   // The page's words as read; where they are thin, easybrandkit's fill in.
@@ -256,21 +273,26 @@ function copyFrom(brand, words) {
       !codeLike.test(`${h.text} ${h.after || ""}`) && h.level >= 2 && h.level <= 4;
   });
   const withLine = (list) => list.filter((h) => wordsIn(firstSentence(h.after || "")).length >= 3);
-  const byLevel = (level) => (withLine(usable.filter((h) => h.level === level)).length >= 2 ? withLine(usable.filter((h) => h.level === level)) : usable.filter((h) => h.level === level));
-  const pool = [3, 2, 4].map(byLevel).find((list) => list.length >= 2) || usable;
+  // A page may show a card twice, as in a copy for phones or a carousel that
+  // goes round: the first is taken, before the cards are counted.
+  const distinct = (list) => list.filter((h, i) => list.findIndex((other) => other.text.toLowerCase() === h.text.toLowerCase()) === i);
+  const byLevel = (level) => {
+    const all = usable.filter((h) => h.level === level);
+    const lined = distinct(withLine(all));
+    return lined.length >= 2 ? lined : distinct(all);
+  };
+  const lineOf = (h) => cardLine(firstSentence(h.after || ""), 48, w.lang);
+  const cards = chooseCards([3, 2, 4].map(byLevel).find((list) => list.length >= 2) || distinct(usable), w.headings, lineOf);
   const used = new Set();
   const features = [];
-  for (const h of pool) {
-    if (features.length >= 3) break;
-    if (features.some((f) => f.title.toLowerCase() === h.text.toLowerCase())) continue;
+  for (const h of cards) {
     const icon = iconFor(h.text, h.after || "", used);
     used.add(icon);
-    features.push({ icon, title: h.text, text: firstSentence(h.after || "") });
+    features.push({ icon, title: h.text, text: lineOf(h) });
   }
   // A card's line is read along with its title: short lines all round, or
   // titles alone, so the cards match.
-  const lines = features.map((f) => cardLine(f.text, 48, w.lang));
-  features.forEach((f, i) => (f.text = lines.every(Boolean) ? lines[i] : ""));
+  if (!features.every((f) => f.text)) for (const f of features) f.text = "";
   const stat = findNumber([...(w.headings || []).map((h) => h.text), ...(w.paragraphs || []).slice(0, 40), w.description || ""]);
   const lang = /^[a-z]{2}$/.test(w.lang || "") ? w.lang : "";
   return { name, promise, statement, features, stat, cta: (w.ctas || [])[0] || "", lang };
@@ -293,9 +315,11 @@ const ADDRESS_MOST = 8192;
 // The other sites the words near the page's top name, as an example in a
 // first screen does ("a brand kit of <site>"): the film shows that screen as
 // it is, so the plan says to look at it. Names of the site's own domain are
-// not among them, nor names with an ending that is not in this list, and one
-// written like a sentence's first word ("log in.It") is none. A picture's own
-// words are not read.
+// not among them, nor one that is the brand's own name with an ending, as the
+// page of <brand>.com has while it is planned from a local or a staging
+// address, nor names with an ending that is not in this list, and one written
+// like a sentence's first word ("log in.It") is none. A picture's own words
+// are not read.
 const ENDINGS = "com|net|org|io|ai|co|app|dev|tv|xyz|shop|store|site|online|cloud|tech|agency|studio|design|info|biz|me|gg|so|fm|ly|eu|uk|ie|de|at|ch|fr|be|nl|lu|it|es|pt|pl|cz|gr|ro|hu|se|dk|fi|tr|ca|us|mx|au|nz|br|jp|kr|cn|in|sg";
 const SITE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_.@/-])(?:https?://)?(?:www\\.)?((?:[\\p{L}\\p{M}\\p{N}-]{1,63}\\.){1,3}(?:${ENDINGS}))(?![\\p{L}\\p{M}\\p{N}_-]|\\.[\\p{L}\\p{N}_])`, "giu");
 function otherSites(brand, words) {
@@ -307,11 +331,13 @@ function otherSites(brand, words) {
     return parts.slice(parts.length > 2 && /^(co|com|org|net|gov|edu|ac)$/.test(parts.at(-2)) ? -3 : -2).join(".");
   };
   const own = owner(String(brand.host || "").toLowerCase().replace(/^www\./, ""));
+  const letters = (text) => String(text || "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  const isBrand = (host) => letters(brand.name) !== "" && letters(owner(host).split(".")[0]) === letters(brand.name);
   const found = new Set();
   for (const text of top) {
     for (const [, name] of String(text || "").slice(0, 2000).matchAll(SITE)) {
       const host = name.toLowerCase();
-      if (!/\.\p{Lu}\p{Ll}+$/u.test(name) && owner(host) !== own) found.add(host);
+      if (!/\.\p{Lu}\p{Ll}+$/u.test(name) && owner(host) !== own && !isBrand(host)) found.add(host);
     }
   }
   return [...found];

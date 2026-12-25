@@ -64,8 +64,8 @@ test("the timeline seeks tweens to a time", { skip }, async () => {
     assert.equal(op, "1");
     assert.equal(ta, "none");
     assert.equal(tb, "translate(250px, 0px)");
-    // Words sit in masks that clip them.
-    assert.equal(await js(`getComputedStyle(split.words[0].parentElement).overflow`), "clip");
+    // Words sit in masks that hide what is below their foot, and nothing else.
+    assert.equal(await js(`split.words[0].parentElement.style.clipPath`), "inset(-3em -3em -0.15em)");
   });
 });
 
