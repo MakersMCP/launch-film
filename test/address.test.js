@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const dns = require("node:dns");
 const os = require("node:os");
 const test = require("node:test");
-const { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, refusedAddresses, guardFor, sameHost } = require("../src/address");
+const { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, refusedAddresses, guardFor, sameHost, withUser } = require("../src/address");
 const CASES = require("./address-cases.json");
 
 // This machine's network interfaces as a server's, whose interface holds a
@@ -30,6 +30,18 @@ test("an IP address is on the public internet as the table shared with the other
   // In brackets, as an address writes one.
   assert.equal(isPublicAddress("[::7f00:1]"), false);
   assert.equal(isPublicAddress("[2606:4700:4700::1111]"), true);
+});
+
+test("the user name and the password of the address given go to a page on the same scheme, host and port alone", () => {
+  const given = "https://ann:s3%20cr%C3%A9t@staging.acme.com/";
+  assert.equal(withUser("https://staging.acme.com/en/?a=1#top", given), "https://ann:s3%20cr%C3%A9t@staging.acme.com/en/?a=1#top");
+  assert.equal(withUser("https://STAGING.acme.com:443/", given), given);
+  assert.equal(withUser("https://staging.acme.com/", "https://ann@staging.acme.com/"), "https://ann@staging.acme.com/");
+  for (const page of [
+    "http://staging.acme.com/", "https://staging.acme.com:8443/", "https://acme.com/", "https://www.staging.acme.com/", "https://staging.acme.com.evil.test/",
+    "https://staging.acme.com@evil.test/", "https://bob:own@staging.acme.com/", "file:///etc/passwd", "not an address", "",
+  ]) assert.equal(withUser(page, given), page, page);
+  for (const other of ["https://staging.acme.com/", "", undefined, null]) assert.equal(withUser("https://staging.acme.com/en/", other), "https://staging.acme.com/en/", String(other));
 });
 
 test("an IPv6 address that holds an IPv4 one gives it, in every form", () => {

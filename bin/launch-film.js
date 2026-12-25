@@ -21,7 +21,7 @@ const { listen, claim, within, heldBackIn, shown, said, newPath, say, aftermath,
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, saidPath, fromStart, placeIn, realOf } = require("../src/confine");
-const { readUrl, withoutUser } = require("../src/address");
+const { readUrl, withoutUser, withUser } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
@@ -141,7 +141,8 @@ MAKERSMCP_REFUSE_ADDRESSES, a comma list of IP addresses and ranges such
 as 10.0.0.0/8, names more addresses to refuse, the address given included.
 An address may hold a user name and a password, as https://ann:word@acme.com
 does, for a site behind a password prompt: no line and no film.json repeats
-them, but the kit's files in brand/ hold the address as it was given.
+them, and no file of the kit in brand/ does either, but for a kit made by an
+easybrandkit older than 0.6.0, which holds the address as it was given.
 Everything renders on this machine with Chrome and ffmpeg. No account or key.
 `;
 
@@ -1024,14 +1025,15 @@ async function makePlan(url, flags, run, inputs) {
   if (flags.words) words = inputs.words;
   else if (storeWords) words = storeWords;
   else {
-    // The page is the kit's own address, else the one given. A kit whose
-    // address is not a web page's (a file: one, which Chrome would open with
-    // this machine's files in reach) is refused as the kit's.
+    // The page is the kit's own address, with the user name and the password
+    // of the one given where both are on one site (withUser), else the one
+    // given. A kit whose address is not a web page's (a file: one, which Chrome
+    // would open with this machine's files in reach) is refused as the kit's.
     if (brand.url && !webPage(brand.url)) {
       throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(withoutUser(brand.url), 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
     }
     say(`Reading the words on the page...\n`);
-    words = await readWords(brand.url || url, { log: sayLine, guard: require("../src/web").run(), notes: unreached });
+    words = await readWords(withUser(brand.url || url, url), { log: sayLine, guard: require("../src/web").run(), notes: unreached });
   }
   // words.json holds no more than a plan given it with --words reads, and
   // the film is planned from what it holds (words.js, wordsText).

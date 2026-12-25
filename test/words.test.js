@@ -509,7 +509,8 @@ process.stdout.write("Done with " + params.url);`);
   for (const text of [plan.said, read("film.json"), read("words.json")]) assert.doesNotMatch(text, /ann[:@]|s3(?: |%20)cr/i);
   assert.equal(JSON.parse(read("film.json")).url, `http://${at}`);
   assert.equal(JSON.parse(read("words.json")).headings[0].text, "Notes that think with you");
-  // The kit's own files hold the address as it was given, as the README says.
+  // The kit of an easybrandkit older than 0.6.0, as this stand-in is, holds the
+  // address as it was given, as the README says.
   assert.equal(JSON.parse(read("brand/brand.json")).url, new URL(`http://ann:s3 crét@${at}`).href);
   // A page that is not read is told of without them too.
   server.closeAllConnections();
@@ -520,6 +521,48 @@ process.stdout.write("Done with " + params.url);`);
     assert.doesNotMatch(`${err.message}${said.join("")}`, /ann[:@]|s3(?: |%20)cr/i);
     return true;
   });
+});
+
+// easybrandkit 0.6.0 keeps the user name and the password out of the kit, and the
+// words are read at the kit's address, as a site can lead from the one given to
+// its page in a language. So they are taken from the address given (address.js,
+// withUser).
+test("the words of a site behind a password prompt are read where its kit's address holds no password", { skip: (!findChrome() && "Chrome not found") || noChromeHere, timeout: 120_000 }, async (t) => {
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    const inside = req.headers.authorization === `Basic ${Buffer.from("ann:s3").toString("base64")}`;
+    if (!/favicon/.test(req.url)) asked.push([req.url, inside]);
+    if (inside) return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(PAGE);
+    res.writeHead(401, { "WWW-Authenticate": 'Basic realm="Acme"' }).end("A password is needed");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const at = `127.0.0.1:${server.address().port}`;
+  const plan = async (page, more = []) => {
+    const dir = tmp();
+    const kit = path.join(dir, "easybrandkit.js");
+    fs.writeFileSync(kit, `${EASYBRANDKIT_START}const fs = require("fs");
+fs.cpSync(${JSON.stringify(path.join(__dirname, "fixtures", "acme"))}, out, { recursive: true, force: true });
+fs.writeFileSync(out + "/brand.json", JSON.stringify({ ...JSON.parse(fs.readFileSync(out + "/brand.json", "utf8")), url: ${JSON.stringify(page)} }));`);
+    const out = path.join(dir, "film");
+    const run = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", `http://ann:s3@${at}/`, "--easybrandkit", kit, "--out", out, ...more], { stdio: ["ignore", "pipe", "pipe"] });
+      let said = "";
+      for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (said += d));
+      child.on("close", (code) => resolve({ code, said }));
+    });
+    assert.equal(run.code, 0, run.said);
+    const read = (name) => fs.readFileSync(path.join(out, name), "utf8");
+    assert.equal(JSON.parse(read("words.json")).headings[0].text, "Notes that think with you");
+    for (const text of [run.said, read("film.json"), read("words.json"), read("brand/brand.json")]) assert.doesNotMatch(text, /ann[:@]/);
+    return path.join(out, "brand");
+  };
+  const kit = await plan(`http://${at}/en/`);
+  assert.deepEqual(asked.at(-1), ["/en/", true], "the kit's page was read with the password");
+  // The same with a kit made before and the address given beside it.
+  asked.length = 0;
+  await plan("", ["--brand", kit]);
+  assert.deepEqual(asked.at(-1), ["/en/", true], "the page of a kit given was read with the password");
 });
 
 // A server that takes the connection and never answers: the fetch gives up

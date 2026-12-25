@@ -503,6 +503,19 @@ function withoutUser(raw) {
   return url.href;
 }
 
+// An address with the user name and the password of the one a run was given,
+// where it is on the same scheme, host and port and has none of its own: the
+// page of a site behind a password prompt as its kit names it, since
+// easybrandkit 0.6.0 without the two. No address elsewhere gets them, as a
+// browser sends them nowhere else either.
+function withUser(raw, given) {
+  const [url, from] = [readUrl(raw), readUrl(given)];
+  if (!url || !from || url.origin !== from.origin || url.username || url.password || (!from.username && !from.password)) return raw;
+  url.username = from.username;
+  url.password = from.password;
+  return url.href;
+}
+
 // An address's host as it is judged: in small letters, without the brackets
 // of an IPv6 address and without its last dots, as 127.0.0.1.. is still
 // 127.0.0.1 to the browser. What is left is read again as the URL parser
@@ -904,4 +917,4 @@ function guardFor(givenRaw, { refused = refusedAddresses("") } = {}) {
   return { given: given ? given.href : "", refused, judge, route, found, inside, addressesFor };
 }
 
-module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, readUrl, withoutUser, atRefused, awayWhy, mixedAnswers, UNRESOLVED };
+module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, readUrl, withoutUser, withUser, atRefused, awayWhy, mixedAnswers, UNRESOLVED };
