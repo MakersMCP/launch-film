@@ -8,7 +8,7 @@ const net = require("net");
 const { once } = require("events");
 const { spawnSync } = require("child_process");
 const { readBrand, pickLook } = require("../src/brand");
-const { planFilm, copyFrom, markEnd, findNumber, withoutName, fit } = require("../src/plan");
+const { planFilm, otherSites, copyFrom, markEnd, findNumber, withoutName, fit } = require("../src/plan");
 const { loadFilm, checkMusic, musicfitRun, trackNote, pagePicture, markFor } = require("../src/film");
 const { realScreens } = require("../src/stills");
 const { MUSICFIT } = require("../src/pins");
@@ -68,6 +68,67 @@ test("the plan is whole bars of the look's music and 20-40 s long", () => {
     assert.equal(film.clips[film.clips.length - 1].kind, "logo");
     assert.ok(film.clips.some((c) => c.kind === "screen"));
   }
+});
+
+test("a plan of 15 seconds is made, an opener first and the logo last, no more than a bar past them", () => {
+  const brand = readBrand(path.join(fixture, "brand.json"));
+  for (const look of ["launch", "aurora", "gridline", "pop", "journal"]) {
+    for (const seconds of [15, 17.5]) {
+      const film = planFilm(brand, words, { look, seconds, filmDir: fixture });
+      const bar = 240 / MOODS[look].bpm;
+      const length = film.clips.reduce((s, c) => s + c.bars * bar, 0);
+      const label = `${look}, ${seconds}: ${length}`;
+      assert.ok(length >= 15 - 0.001 && length <= seconds + bar + 0.001, label);
+      assert.equal(film.clips[0].scene.type, "opener", label);
+      assert.equal(film.clips.at(-1).kind, "logo", label);
+      assert.ok(film.clips.some((c) => c.kind === "screen"), label);
+    }
+  }
+});
+
+test("a plan of a page with few words is as near to a length under 20 s as its bars allow", () => {
+  const brand = { host: "acme.example", name: "Acme", dir: fixture, url: "https://acme.example/", colors: {}, screens: [{ file: path.join(fixture, "s.png"), w: 1600, h: 1000 }], phoneScreens: [], logos: [{ file: path.join(fixture, "l.png") }] };
+  for (const look of ["launch", "aurora", "gridline", "pop", "journal"]) {
+    const bar = 240 / MOODS[look].bpm;
+    for (let seconds = 15; seconds < 20; seconds += 0.5) {
+      const film = planFilm(brand, { headings: [{ level: 1, text: "Notes that think with you" }] }, { look, seconds });
+      const length = film.clips.reduce((s, c) => s + c.bars * bar, 0);
+      // Clips are two bars long.
+      assert.ok(Math.abs(length - seconds) <= bar + 0.001, `${look}, ${seconds}: ${length}, ${film.clips.map((c) => (c.scene ? c.scene.type : c.kind))}`);
+    }
+  }
+});
+
+test("a feature's card takes the first clause of a line too long for it, in English and where that clause says something by itself, and all cards or none have a line", () => {
+  const linesIn = (lang, ...after) => copyFrom({ name: "Acme" }, { lang, title: "Acme", headings: [{ level: 1, text: "Notes that think with you" }, ...after.map((a, i) => ({ level: 3, text: `Feature number ${"abc"[i]}`, after: a }))] }).features.map((f) => f.text);
+  const lines = (...after) => linesIn("en", ...after);
+  const short = "Find any note in a blink";
+  assert.deepEqual(lines(short, "Nothing to install: the kits run on our own servers, and you get back links."), [short, "Nothing to install"]);
+  assert.deepEqual(lines(short, "Everything runs on your own computer, with no account and no key."), [short, "Everything runs on your own computer"]);
+  for (const long of ["Everything runs on your own computer with no account and no key at all.", "Write notes, tasks, plans and meeting minutes in one quiet place.", "When your team grows, the whole workspace grows along with it.",
+    "It never costs you anything, unless you go past a thousand notes a month.", "Search all your notes, and share them with everyone on the team.",
+    "Exports your report to PDF, Word, Excel and any other format in one click.", "Works with Slack, Teams, Linear and fifty more services you already use.",
+    "It is not a chatbot, it is a colleague who reads your whole codebase.", "It isn\u2019t a chatbot: it is a colleague who reads your whole codebase.", "Built for designers, developers and the people who have to sell it.",
+    "Save files as PNG, JPG, SVG or anything else your printer can take.", "Here is what you get: a workspace, a calendar and a place for files."]) {
+    assert.deepEqual(lines(short, long), ["", ""], long);
+  }
+  // The words that rule a clause out are English ones.
+  for (const [lang, long] of [["de", "Wenn du offline arbeitest: alles bleibt auf deinem Rechner gespeichert."], ["fr", "Si vous travaillez hors ligne, tout reste sur votre propre ordinateur."], ["", "Nothing to install: the kits run on our own servers, and you get back links."]]) {
+    assert.deepEqual(linesIn(lang, short, long), ["", ""], long);
+  }
+});
+
+test("a plan tells the other sites the words near the page's top name, not its own nor what only looks like one", () => {
+  const named = (words, host = "acme-notes.example") => otherSites({ host }, words);
+  assert.deepEqual(named({ paragraphs: ["get the brand kit of shop.example.com", "Ask for “screenshots of www.other-site.io”."] }), ["shop.example.com", "other-site.io"]);
+  assert.deepEqual(named({ headings: [{ text: "Try it", after: "Paste https://example.com/pricing here" }] }), ["example.com"]);
+  assert.deepEqual(named({ paragraphs: ["Open app.acme.com or mail help@else.com", "Works with Node.js, index.html and v2.0", "acme.company"] }, "www.acme.com"), []);
+  assert.deepEqual(named({ paragraphs: ["See docs.acme.co.uk"] }, "acme.co.uk"), []);
+  assert.deepEqual(named({ paragraphs: [...Array(8).fill("Notes"), "far.example.com"] }), []);
+  assert.deepEqual(named({ paragraphs: ["Ask for the brand kit of shop.example.it", "or of shop.example.es, shop.example.me and shop.example.ch", "made for example.gg, HTTPS://WWW.EXAMPLE.COM and b\u00fccher.example.de"] }),
+    ["shop.example.it", "shop.example.es", "shop.example.me", "shop.example.ch", "example.gg", "example.com", "b\u00fccher.example.de"]);
+  assert.deepEqual(named({ paragraphs: ["Willkommen bei b\u00fccher.de", "Just log in.It works"] }, "xn--bcher-kva.de"), []);
+  assert.deepEqual([named({}), named(null)], [[], []]);
 });
 
 test("a planned film.json loads without problems", () => {

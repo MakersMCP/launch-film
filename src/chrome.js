@@ -40,7 +40,7 @@ const confine = require("./confine");
 const { readDoc } = require("./doc");
 const { encoder } = require("./ffmpeg");
 const { getSystemErrorMap } = require("util");
-const { tempDir, tempEnv, release, track, socketFolder, closeProfile, save, socketFits, socketTemp, fetching, PID_MOST } = require("./out");
+const { tempDir, release, track, socketFolder, closeProfile, save, socketFits, socketTemp, PID_MOST } = require("./out");
 const { findProgram, placesOf, wholePath } = require("./program");
 
 // A wait on Chrome that ran out, said with what to do: a machine too busy for
@@ -188,10 +188,10 @@ function selfLink(file) {
 // have a whole path longer than the system takes, and could then not be
 // removed by it: the profile stayed behind. The longest is a file its
 // component updater fetches, named as in the address it comes from, up to
-// the 255 bytes of a name, in a folder of its own (out.js, fetching): 347
-// bytes past the temp folder's own path. That is room as well for the folder
-// Chrome's crash handler makes in its config folder, which is the profile
-// too (offTheDesktop): with none, Chrome stopped with SIGTRAP as it started.
+// the 255 bytes of a name, in a folder of its own: 347 bytes past the temp
+// folder's own path. That is room as well for the folder Chrome's crash
+// handler makes in its config folder, which is the profile too
+// (offTheDesktop): with none, Chrome stopped with SIGTRAP as it started.
 const PATH_MOST = 4095;
 const TEMP_MOST = PATH_MOST - "/launch-film-chrome-".length - PID_MOST - 1 - 6 - "/.org.chromium.Chromium.chrome_chrome_url_fetcher_.XXXXXX/".length - 255;
 function openerFolder() {
@@ -382,6 +382,9 @@ function chromeArgs({ W = 1920, H = 1080, network = false, profile, proxy = 9 })
     // browser that reads a site has its own in it too (READING_FEATURES).
     `--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication${network ? `,${READING_FEATURES.join(",")}` : ""}`,
     "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none",
+    // No red and blue edges on the letters, which a desktop's own setting can
+    // give them: they are drawn alike on every computer.
+    "--disable-lcd-text",
     // Chrome's sandbox does not start as root; anyone else keeps it, so a
     // page that breaks into Chrome's renderer is held there.
     ...(process.getuid && process.getuid() === 0 ? ["--no-sandbox"] : []),
@@ -507,19 +510,21 @@ function pipeReader(take, tooLarge, most = MESSAGE_MOST) {
 
 // The environment with the temp folder of a Chrome that starts in its
 // `profile`: `elsewhere`, a folder of the run's own, where the profile's disk
-// would have Chrome end as it starts (out.js, socketTemp), else the profile
-// for one with network access, where Chrome's socket fits there (out.js,
-// tempEnv), else the system's temp folder, where it fits in that. Under a
-// longer one Chrome stopped as it started, so there its temp folder on Linux
-// is ".", the profile it starts in, which leaves the socket room however
-// long its path is, and what it makes there goes with the profile. Up to
+// would have Chrome end as it starts (out.js, socketTemp), else on Linux the
+// profile, so that all Chrome makes there goes with it. By its path where
+// Chrome's socket fits under that, and else as ".", the profile it starts in,
+// which leaves the socket room however long the path is: under a longer one
+// Chrome stopped as it started. Up to 0.4.3 one without network access, and
+// one whose profile's path left no room, had the system's temp folder where
+// that left some. Chrome makes each piece of memory it shares as a hidden file
+// in its temp folder and takes the name away a moment later
+// (--disable-dev-shm-usage), so one killed right then left it there. Up to
 // 0.3.5 Chrome started in the folder the run was started from and read a
-// TMPDIR of tmp as a folder there, which left its socket room too, and one
-// given whole that takes more than 66 bytes was refused.
-function tempOf(profile, network, elsewhere) {
+// TMPDIR of tmp as a folder there, and one given whole that takes more than
+// 66 bytes was refused.
+function tempOf(profile, elsewhere) {
   if (elsewhere) return { ...process.env, TMPDIR: elsewhere };
-  const env = network ? tempEnv(profile) : process.env;
-  return env === process.env && process.platform === "linux" && !socketFits(os.tmpdir()) ? { ...env, TMPDIR: "." } : env;
+  return process.platform === "linux" ? { ...process.env, TMPDIR: socketFits(profile) ? profile : "." } : process.env;
 }
 
 // A browser with its own temp profile, answering protocol calls by promise.
@@ -534,25 +539,20 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
   // Removed with the socket folder Chrome links from it, however the run
   // ends: Chrome killed by a stop leaves that folder in the temp folder.
   let socket = null;
-  // A Chrome with network access fetches a component in its first seconds,
-  // into folders it makes in its TMPDIR, and one that ends before that is
-  // done leaves them there (out.js, fetching). On Linux it is given its
-  // profile as its TMPDIR, so they go with the profile, and the socket
-  // Chrome makes in a folder there has to fit under it too (socketFits).
-  // Where TMPDIR leaves no room for that under the profile's usual name, the
-  // profile takes a shorter one where that leaves some. Where it leaves
-  // none, as past 44 bytes with a pid of seven digits, Chrome is given
-  // TMPDIR itself (tempOf), and the folders of that kind that came there
-  // while it ran go once it has ended (closeProfile). On a disk that gives
-  // every folder the same mode it is given a folder elsewhere, which goes
-  // with the profile (socketTemp).
+  // On Linux Chrome is given its profile as its TMPDIR (tempOf), so what it
+  // makes there goes with the profile, as the folders one with network access
+  // fetches a component into in its first seconds, and leaves there where it
+  // ends before that is done. The socket Chrome makes in a folder there has to
+  // fit under it too (socketFits): where TMPDIR leaves no room for that under
+  // the usual name of the profile of one with network access, that profile
+  // takes a shorter one where that leaves some. On a disk that gives every
+  // folder the same mode Chrome is given a folder elsewhere, which goes with
+  // the profile (socketTemp).
   const named = (prefix) => path.join(os.tmpdir(), `${prefix}${process.pid}-XXXXXX`);
-  const linux = network && process.platform === "linux";
-  const short = linux && !socketFits(named("launch-film-chrome-")) && socketFits(named("lf-"));
-  let fetched = null;
+  const short = network && process.platform === "linux" && !socketFits(named("launch-film-chrome-")) && socketFits(named("lf-"));
   let elsewhere = null;
   const profile = tempDir(short ? "lf-" : "launch-film-chrome-", (dir) => {
-    closeProfile(dir, socket, fetched);
+    closeProfile(dir, socket);
     if (elsewhere) release(elsewhere);
   }, short ? ownProfile : null);
   elsewhere = socketTemp(profile);
@@ -595,8 +595,7 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     }
   }
   const args = chromeArgs({ W, H, network, profile, proxy: proxy && proxy.port });
-  const env = tempOf(profile, network, elsewhere);
-  if (linux && env === process.env) fetched = fetching();
+  const env = tempOf(profile, elsewhere);
   let child;
   try {
     // It starts in its profile, a folder of the run's own, never the one the

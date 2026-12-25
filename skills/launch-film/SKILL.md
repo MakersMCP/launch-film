@@ -69,9 +69,9 @@ film.json holds `look`, `aspect` (`16:9` or `9:16`), `music` and `clips`, played
 | --- | --- | --- |
 | `scene` | type in motion: a title card, a headline, feature cards, a number | `scene`: a scene object |
 | `screen` | a screenshot in a browser window coming in from depth | `image`, `mode` (`pan`, or `zoom` with `box` [x, y, w, h] in the picture's pixels), `side` |
-| `shots` | two or three store screenshots side by side, as they are | `images` (a list) |
+| `shots` | one to three pictures: phone screenshots side by side, in a fan in 9:16, pictures of other shapes in a row or a column, the smaller the more of them | `images` (a list) |
 | `phone` | a phone's own screen capture in a drawn phone (not a store screenshot: many already show a phone) | `image` |
-| `scroll` | a tall page scrolling in a window | `image` |
+| `scroll` | a tall page scrolling in a window; one that does not fill it stands still in a window of its height | `image` |
 | `logo` | the logo close with the site's address | `logo` (an easybrandkit logo file) or `icon` (an app icon), `site` |
 
 A scene object has a `type` and its words. List every type and its fields with `npx -y launch-film@0.4.3 types`; icon names come from icons, with `{"command": "icons", "word": "<word>"}` as its parameters. The ones a launch film uses most:
@@ -93,7 +93,7 @@ Words between asterisks are set in the accent color. Rules for the words:
 - You may shorten the page's sentences. Keep each scene readable in its time: about 15 letters a second plus a second and a half.
 - Mark one or two words a scene, not more.
 - No em dashes or en dashes on screen; use a comma or a period.
-- Keep the film between 20 and 40 seconds: an opener first, the logo close last, never two screens in a row.
+- Keep the film between 20 and 40 seconds, or 15 when the user asks for a short one: an opener first, the logo close last, never two screens in a row.
 
 ## 4. Render
 
@@ -126,7 +126,7 @@ Then look, because a measurement can't read words. Open `check/sheet.png` (a fra
 - every word is whole, inside the frame and spelled as written;
 - no text lies on other text or runs out of its card;
 - the logo is whole, sharp and the brand's own, on a ground it reads on;
-- the screens are the product's and not a cookie banner or a login page;
+- the screens are the product's and not a cookie banner or a login page, and show no other company's site the user would not want in the film: a plan's note names those the words near the page's top name, where their address has a common ending;
 - nothing is blank where something should show.
 
 Fix what you find in film.json and render again. If the loudness or the peaks fail, tell the user what CHECK.md measured instead of rendering again: the render does not change them. Then give the user the MP4's path, its length and look, the check's verdict, and one line on each clip.
@@ -137,7 +137,7 @@ Fix what you find in film.json and render again. If the loudness or the peaks fa
 {"command": "stills", "source": "film/<name>/film.json", "for": "ph,og,x,play,chrome"}
 ```
 
-This makes the pictures a launch needs from the same plan, at the exact size each place asks for, in `film/<name>/stills/`: the Product Hunt gallery (`ph-1.png` up to `ph-6.png`, 1270x760: the first picture, then one for each scene of the film after it) and thumbnail (240x240), `og.png` (1200x630) for link previews, `x.png` (1600x900) for a post on X, `play-feature.png` (1024x500) for Google Play, and the Chrome Web Store tiles (`chrome-small.png` 440x280 and `chrome-marquee.png` 1400x560). Ask for only the ones the user needs with `for`; a site's address as `source` in place of film.json plans the film first.
+This makes the pictures a launch needs from the same plan, at the exact size each place asks for, in `film/<name>/stills/`: the Product Hunt gallery (`ph-1.png` up to `ph-6.png`, 1270x760: the first picture, which says the opener's text, and its title too where that is not the brand's name, then one for each scene of the film after it) and thumbnail (240x240), `og.png` (1200x630) for link previews, `x.png` (1600x900) for a post on X, `play-feature.png` (1024x500) for Google Play, and the Chrome Web Store tiles (`chrome-small.png` 440x280 and `chrome-marquee.png` 1400x560). Ask for only the ones the user needs with `for`; a site's address as `source` in place of film.json plans the film first.
 
 Read `stills/STILLS.md` and look at every picture with the same list as the frames. The words come from film.json, so fix them there and run `stills` again. Then give the user the folder and say what each file is for.
 
@@ -149,7 +149,7 @@ Read `stills/STILLS.md` and look at every picture with the same list as the fram
 
 Each is a member of the parameters, named by its flag without the two dashes.
 
-- `--look <name>`, `--seconds <20-40>`, `--aspect 9:16` on `plan` or the one-go command: `"look": "pop"`, `"seconds": 30`, `"aspect": "9:16"`.
+- `--look <name>`, `--seconds <15-40>`, `--aspect 9:16` on `plan` or the one-go command: `"look": "pop"`, `"seconds": 30`, `"aspect": "9:16"`.
 - `--brand <folder>` uses an easybrandkit folder you already have; `--words <file>` a words.json you already have: `"brand": "<folder>"`, `"words": "<file>"`. A plan reads each brand.json and words.json only up to 16 MB, where a site's are a few kilobytes, and refuses a larger one, or one that is no file, as a pipe or a device, before it begins; the words.json it writes is no larger, as it leaves out the paragraphs of a page past that and notes it.
 - `--no-music`, `--no-sfx` on `plan` or the one-go command, as `"no-music": true` and `"no-sfx": true`, which write `"music": false` and `"sfx": false` into film.json; for a film already planned, set them in film.json and render again.
 - The cuts fall on bars of the look's own tempo: launch 112 BPM, aurora 96, gridline 120, pop 124, journal 90. A track's beats meet every cut when a bar of the look holds a whole number of the track's beats, with its hit on a cut: four at the look's tempo, two at half of it, eight at twice it, or five for a 120 BPM track in aurora. So when the user has a track of their own, read its tempo first, before you plan the film and before you fit the track: write `{"track": "<track>", "analyze": true}` with your own file tool into a new file and run `npx -y musicfit@0.3.7 --params-once <that file>`, and plan the film in a look that fits it, or tell the user some cuts will fall between beats.

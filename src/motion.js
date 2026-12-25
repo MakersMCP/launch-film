@@ -526,6 +526,9 @@ ${timelineTag()}
 }
 
 // ─── screens ───────────────────────────────────────────────────────────────
+// The room a blurred box needs round it: three times the largest blur.
+const CAST = 135;
+
 // A captured screen in a look (the screen clip, zoom or pan): the page comes in
 // as a window from depth and settles flat on the look's stage; a zoom then
 // moves the camera to its block, the rest of the page goes soft and dark, the
@@ -577,9 +580,10 @@ ${phone ? `.win{box-shadow:0 0 0 14px #0E0F14,0 0 0 16px rgba(255,255,255,.18),0
 .page{position:absolute;left:0;top:${bar}px;width:100%;height:${(image.h * k).toFixed(1)}px}
 .page img{position:absolute;inset:0;width:100%;height:100%;display:block}
 .dim{position:absolute;inset:0;background:${t.dark ? "rgba(6,8,16,.62)" : "rgba(242,241,237,.55)"};opacity:0}
-.lift{position:absolute;border-radius:${phone ? 18 : 12}px;opacity:0;background-image:url(${image.file});background-repeat:no-repeat;
+.lift{position:absolute;border-radius:${phone ? 18 : 12}px;opacity:0;background-color:#fff;background-image:url(${image.file});background-repeat:no-repeat;
 background-size:${ww.toFixed(1)}px ${(image.h * k).toFixed(1)}px}
-.halo2{position:absolute;border-radius:50%;opacity:0;background:radial-gradient(circle,${rgba(t.accent, t.dark ? 0.45 : 0.25)} 0%,${rgba(t.accent, 0)} 62%)}
+.cast{position:absolute;opacity:0}
+.halo2{position:absolute;border-radius:50%;opacity:0;background:radial-gradient(closest-side,${rgba(t.accent, t.dark ? 0.45 : 0.25)} 0%,${rgba(t.accent, 0)} 87.7%)}
 .cursor{position:absolute;width:44px;height:44px;opacity:0}
 .ripple{position:absolute;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:4px solid ${t.accent};opacity:0}
 .tap{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:${rgba("#FFFFFF", 0.45)};box-shadow:0 0 0 3px ${rgba("#FFFFFF", 0.8)};opacity:0}`;
@@ -589,7 +593,17 @@ background-size:${ww.toFixed(1)}px ${(image.h * k).toFixed(1)}px}
   if (block) {
     const pad = Math.max(10, block.w * 0.12);
     world += `<div class="halo2" id="halo2" style="left:${(block.x - pad * 4).toFixed(1)}px;top:${(block.y - pad * 4).toFixed(1)}px;width:${(block.w + pad * 8).toFixed(1)}px;height:${(block.h + pad * 8).toFixed(1)}px"></div>`;
-    world += `<div class="lift" id="lift" style="left:${block.x.toFixed(1)}px;top:${block.y.toFixed(1)}px;width:${block.w.toFixed(1)}px;height:${block.h.toFixed(1)}px;background-position:${(-block.bx).toFixed(1)}px ${(-block.by).toFixed(1)}px"></div>`;
+    // The lifted block's shadow and glow are pictures of blurred boxes behind
+    // it, drawn once as the page opens (a blur made anew for each frame took a
+    // zoom clip about half as long again), not shadows of its own: Chrome draws
+    // a shadow in squares of 256 px, and one blurred over more than about
+    // 128 px of the frame, as the camera's scale makes these, does not meet
+    // from square to square. The block has a white ground, as the window has,
+    // so they do not show through a picture with clear parts.
+    const place = `left:${block.x.toFixed(1)}px;top:${block.y.toFixed(1)}px;width:${block.w.toFixed(1)}px;height:${block.h.toFixed(1)}px`;
+    const cast = (id) => `<canvas class="cast" id="${id}" width="${Math.ceil(block.w + 2 * CAST)}" height="${Math.ceil(block.h + 2 * CAST)}" style="left:${(block.x - CAST).toFixed(1)}px;top:${(block.y - CAST).toFixed(1)}px"></canvas>`;
+    world += cast("glow") + cast("shade");
+    world += `<div class="lift" id="lift" style="${place};background-position:${(-block.bx).toFixed(1)}px ${(-block.by).toFixed(1)}px"></div>`;
     if (phone) stage += `<div class="tap" id="tap" style="left:${cam.cx}px;top:${cam.cy}px"></div>`;
     else stage += `<div class="ripple" id="ripple" style="left:${cam.cx}px;top:${cam.cy}px"></div>` +
       `<svg class="cursor" id="cursor" viewBox="0 0 44 44" style="left:${(W * (port ? 0.7 : 0.74)).toFixed(0)}px;top:${(H * (port ? 0.62 : 0.8)).toFixed(0)}px"><path d="M8 4 L8 34 L16 26 L22 40 L28 37 L22 23 L33 23 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>`;
@@ -597,7 +611,7 @@ background-size:${ww.toFixed(1)}px ${(image.h * k).toFixed(1)}px}
     stage += `<svg class="cursor" id="cursor" viewBox="0 0 44 44" style="left:${(wx + ww * 0.72).toFixed(0)}px;top:${(wy + wh * 0.78).toFixed(0)}px"><path d="M8 4 L8 34 L16 26 L22 40 L28 37 L22 23 L33 23 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>`;
   }
   const origin = { left: "0% 50%", right: "100% 50%", top: "50% 0%", bottom: "50% 100%", center: "50% 50%" }[side] || "50% 50%";
-  const cfg = { seconds, tempo, mode, cam, W, H, dir, origin, end: 0, phone, cursor: block && !phone ? { x: cam.cx, y: cam.cy } : { x: wx + ww * 0.5, y: wy + wh * 0.45 } };
+  const cfg = { seconds, tempo, mode, cam, W, H, dir, origin, end: 0, phone, cast: block && { room: CAST, w: block.w, h: block.h, r: phone ? 18 : 12 }, cursor: block && !phone ? { x: cam.cx, y: cam.cy } : { x: wx + ww * 0.5, y: wy + wh * 0.45 } };
   cfg.end = Math.round(1000 * Math.min(seconds, mode === "zoom" ? T(4.2) : T(1.8)));
   cue("whoosh-cinematic", T(0.05), 0.32);
   if (mode === "zoom") {
@@ -619,7 +633,9 @@ const build = () => {
     tl.to("#soft", { opacity: 1, duration: T(0.7), ease: "power2.out" }, T(1.75));
     tl.set("#lift", { opacity: 1 }, T(1.8));
     tl.to("#halo2", { opacity: 1, duration: T(0.9), ease: "power2.out" }, T(1.85));
-    tl.to("#lift", { scale: 1.06, z: 40, boxShadow: "0 0 0 3px " + getComputedStyle(document.documentElement).getPropertyValue("--accent") + ",0 40px 90px rgba(0,0,0,.45),0 0 80px " + getComputedStyle(document.documentElement).getPropertyValue("--glow"), duration: T(0.9), ease: "expo.out" }, T(1.9));
+    tl.to("#lift", { scale: 1.06, z: 40, boxShadow: "0 0 0 3px " + getComputedStyle(document.documentElement).getPropertyValue("--accent"), duration: T(0.9), ease: "expo.out" }, T(1.9));
+    tl.to("#glow", { scale: 1.06, z: 40, opacity: 1, duration: T(0.9), ease: "expo.out" }, T(1.9));
+    tl.to("#shade", { y: 42, scale: 1.06, z: 40, opacity: 1, duration: T(0.9), ease: "expo.out" }, T(1.9));
     if (C.phone) {
       tl.fromTo("#tap", { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: T(0.25), ease: "power2.out" }, T(3.4));
       tl.to("#tap", { scale: 1.5, opacity: 0, duration: T(0.6), ease: "power2.out" }, T(3.7));
@@ -639,6 +655,13 @@ const build = () => {
   }
   tl.to({}, { duration: C.seconds }, 0);
 };
+for (const [id, blur, color] of C.cast ? [["glow", 40, getComputedStyle(document.documentElement).getPropertyValue("--glow")], ["shade", 45, "rgba(0,0,0,.45)"]] : []) {
+  const g = document.getElementById(id).getContext("2d");
+  g.filter = "blur(" + blur + "px)";
+  g.fillStyle = color;
+  g.roundRect(C.cast.room, C.cast.room, C.cast.w, C.cast.h, C.cast.r);
+  g.fill();
+}
 window.__seek = (ms) => { build(); tl.seek(ms / 1000, false); };
 window.__end = () => C.end;
 window.__holds = () => true;
@@ -822,9 +845,10 @@ function deviceHtml({ mode, look: lookName, port, seconds, accent, image, top = 
   } else {
     const bar = 44;
     const w = Math.round(0.66 * W);
-    const h = H - 150;
-    const view = h - bar;
     const full = w / ia;
+    // A picture less tall than the window makes the window as tall as it is.
+    const view = Math.min(H - 150 - bar, Math.round(full));
+    const h = view + bar;
     dev = { bar, w, h, view, imgW: w, imgH: Math.round(full) };
     dev.travel = Math.max(0, Math.min(full - view, 0.4 * view * Math.max(0, seconds - 1.3)));
   }
@@ -924,6 +948,52 @@ ${timelineTag()}
 }
 
 // ─── store screenshots ─────────────────────────────────────────────────────
+// Where pictures shown together stand in a room of `w` by `h`, `ratios` their
+// widths by their heights: side by side at the room's height where they fit
+// its width. Phone screenshots wider than the room together stand in a fan,
+// each covered by half its width at most, as store screenshots do. Pictures
+// of other shapes would hide one another so (up to 0.4.3 a wide one covered
+// half of its neighbour, and the middle one of three both of its own): these
+// are made smaller, whole, in a row or in a column, whichever shows them
+// larger. A column may be `tall`, more than the room's height, about the
+// room's middle. Returns { cards: [{ x, y, w, h }], total, column }, total the
+// width they take.
+function layShots(ratios, { w, h, gap, tall = h }) {
+  const n = ratios.length;
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  let widths = ratios.map((ratio) => Math.round(h * ratio));
+  let total = sum(widths) + gap * (n - 1);
+  const widest = Math.max(...widths);
+  if (total <= w) return { cards: row(widths, h, (w - total) / 2, 1), total, column: false };
+  const squeeze = (w - widest) / Math.max(1, total - widest);
+  const fan = row(widths, h, 0, squeeze);
+  // The middle card stands in front, and of two the second.
+  const hidden = fan.slice(1).map((card, i) => (fan[i].x + fan[i].w - card.x) / (i + 1 > (n - 1) / 2 && n > 2 ? card.w : fan[i].w));
+  if (n > 1 && Math.max(...ratios) <= 1.25 * Math.min(...ratios) && Math.max(...hidden) <= 0.5) return { cards: fan, total, column: false };
+  const rowH = Math.min(h, (w - gap * (n - 1)) / sum(ratios));
+  const columnW = Math.min(w, (tall - gap * (n - 1)) / sum(ratios.map((ratio) => 1 / ratio)));
+  if (columnW * columnW * sum(ratios.map((ratio) => 1 / ratio)) > rowH * rowH * sum(ratios)) {
+    let y = (h - columnW * sum(ratios.map((ratio) => 1 / ratio)) - gap * (n - 1)) / 2;
+    const cards = ratios.map((ratio) => {
+      const card = { x: (w - columnW) / 2, y, w: columnW, h: columnW / ratio };
+      y += card.h + gap;
+      return card;
+    });
+    return { cards, total: columnW, column: true };
+  }
+  widths = ratios.map((ratio) => Math.floor(rowH * ratio));
+  total = sum(widths) + gap * (n - 1);
+  return { cards: row(widths, rowH, (w - total) / 2, 1, (h - rowH) / 2), total, column: false };
+
+  function row(list, height, x, step, y = 0) {
+    return list.map((width) => {
+      const card = { x, y, w: width, h: height };
+      x += (width + gap) * step;
+      return card;
+    });
+  }
+}
+
 // An app's store screenshots side by side, as cards that come in from depth
 // one after another and settle in a shallow fan, the middle one in front.
 // A store screenshot is often a picture of its own (a phone drawn on a
@@ -941,24 +1011,19 @@ function galleryHtml({ look: lookName, port, seconds, accent, images, fonts = nu
   const T = (x) => +(x * tempo).toFixed(3);
   const n = Math.min(3, images.length);
   const shots = images.slice(0, n);
-  // Every card the same height; the middle one a little larger.
+  // Every card of a row the same height; the middle one a little larger.
   const ch = Math.round(H * (port ? 0.5 : 0.74));
-  const widths = shots.map((im) => Math.round((ch * im.w) / im.h));
-  const gap = port ? 40 : 64;
-  const total = widths.reduce((a, b) => a + b, 0) + gap * (n - 1);
-  // Cards overlap when the row is wider than the frame.
-  const squeeze = Math.min(1, (W * 0.9 - Math.max(...widths)) / Math.max(1, total - Math.max(...widths)));
-  const r = Math.round(Math.min(...widths) * 0.07);
+  // In 9:16 the pictures stand 60 px over the middle, and a column goes on to
+  // the foot margin.
+  const { cards: laid, total, column } = layShots(shots.map((im) => im.w / im.h), { w: W * 0.9, h: ch, gap: port ? 40 : 64, tall: port ? H + 120 - 2 * SAFE.port.bottom : ch });
+  const r = Math.round(Math.min(...laid.map((c) => Math.min(c.w, c.h))) * 0.07);
   const mid = (n - 1) / 2;
-  let x = (W - (squeeze < 1 ? W * 0.9 : total)) / 2;
-  const cards = shots.map((im, i) => {
-    const w = widths[i];
+  const cards = laid.map((c, i) => {
     const off = i - mid;
-    const card = { i, w, h: ch, x: Math.round(x), y: Math.round((H - ch) / 2 - (port ? 60 : 0)), off,
-      rest: fam === "pop" ? { rotation: off * 4, rotationY: 0, z: off ? -40 : 40 } : fam === "gridline" ? { rotation: 0, rotationY: 0, z: off ? -30 : 30 } : { rotation: 0, rotationY: -off * 16, z: off ? -90 : 50 } };
-    x += (w + gap) * (squeeze < 1 ? squeeze : 1);
-    return card;
+    return { i, w: Math.round(c.w), h: Math.round(c.h), x: Math.round(W * 0.05 + c.x), y: Math.round((H - ch) / 2 - (port ? 60 : 0) + c.y), off,
+      rest: column ? { rotation: 0, rotationY: 0, z: 0 } : fam === "pop" ? { rotation: off * 4, rotationY: 0, z: off ? -40 : 40 } : fam === "gridline" ? { rotation: 0, rotationY: 0, z: off ? -30 : 30 } : { rotation: 0, rotationY: -off * 16, z: off ? -90 : 50 } };
   });
+  const foot = Math.max(...cards.map((c) => c.y + c.h));
   const cues = [{ sfx: "whoosh-cinematic", at: T(0.05), volume: 0.3 }];
   cards.forEach((c, k) => cues.push({ sfx: fam === "pop" || fam === "aurora" ? "pop" : "click-soft", at: T(0.55 + k * 0.22), volume: 0.3 }));
   const css = `${fonts ? fonts.css : ""}${BASE_CSS(t, port, fonts || { head: "P", body: "P", label: "P", weight: {} })}
@@ -974,9 +1039,9 @@ ${{
   const glow = fam === "launch" || fam === "aurora"
     ? `<div class="abs" data-drift="0,0,1.1" style="left:${Math.round(W / 2 - ch * 0.8)}px;top:${Math.round(H / 2 - ch * 0.8)}px;width:${Math.round(ch * 1.6)}px;height:${Math.round(ch * 1.6)}px;border-radius:50%;background:radial-gradient(circle,${rgba(t.accent, 0.28)} 0%,${rgba(t.accent, 0.08)} 38%,${rgba(t.accent, 0)} 66%)"></div>`
     : fam === "gridline"
-      ? `<div class="abs" id="slab" style="left:${cards[Math.floor(mid)].x + 40}px;top:${cards[0].y + 40}px;width:${cards[Math.floor(mid)].w}px;height:${ch}px;background:${t.accent};opacity:0"></div>`
+      ? `<div class="abs" id="slab" style="left:${cards[Math.floor(mid)].x + 40}px;top:${cards[Math.floor(mid)].y + 40}px;width:${cards[Math.floor(mid)].w}px;height:${cards[Math.floor(mid)].h}px;background:${t.accent};opacity:0"></div>`
       : "";
-  const floor = `<div class="floor" id="floor" style="left:${Math.round(W / 2 - total * 0.4)}px;top:${cards[0].y + ch - 30}px;width:${Math.round(total * 0.8)}px;height:70px"></div>`;
+  const floor = `<div class="floor" id="floor" style="left:${Math.round(W / 2 - total * 0.4)}px;top:${foot - 30}px;width:${Math.round(total * 0.8)}px;height:70px"></div>`;
   // The middle card is drawn last, so it stands in front.
   const order = [...cards].sort((a, b) => Math.abs(b.off) - Math.abs(a.off));
   const world = order.map((c) => `<div class="shot" id="s${c.i}" style="left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px"><img src="${esc(shots[c.i].file)}" alt=""></div>`).join("");
@@ -1011,7 +1076,7 @@ ${timelineTag()}
 <script>window.__S=${JSON.stringify(cfg)};</script><script>${runtime}</script></body></html>`;
   // The tallest a card is drawn, in the page's pixels: the front one at its
   // rest, with the stage's slow push.
-  return { html, cues, W, H, drawnH: ch * 1.024 * 1.05 };
+  return { html, cues, W, H, drawnH: Math.max(...cards.map((c) => c.h)) * 1.024 * 1.05 };
 }
 
 // ─── stills ────────────────────────────────────────────────────────────────
@@ -1021,7 +1086,8 @@ ${timelineTag()}
 // the still's own shape. spec: { kind ("hero" or "tile"), look, W, H, brand
 // (the film's colours), fonts, mark ({ file, w, h, icon, ground }, served
 // next to the page, or null), name, title (the promise, with *marked*
-// words), site, words (false leaves the title and the site out), screen
+// words), lead (words of a line of their own over it, or none), site, words
+// (false leaves them and the site out), screen
 // ({ file, w, h }, a capture of the site, or null), shots ([{ file, w, h }],
 // store screenshots) }. Returns { html, W, H }.
 function stillHtml(spec) {
@@ -1059,7 +1125,7 @@ function stillHtml(spec) {
   const name = !mark && spec.name ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : 0.07))}px">${esc(spec.name)}</div>` : "";
   const titleSize = Math.max(40, Math.round(H * (pic ? 0.08 : 0.1)));
   const title = words && spec.title && !tile
-    ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${Math.round(titleSize * 3.15)}px;font-size:${titleSize}px">${marked(spec.title)}</div>` : "";
+    ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${Math.round(titleSize * (spec.lead ? 4.2 : 3.15))}px;font-size:${titleSize}px">${spec.lead ? `${marked(spec.lead)}<br>` : ""}${marked(spec.title)}</div>` : "";
   const siteSize = Math.max(22, Math.min(36, Math.round(H * 0.032)));
   const site = words && spec.site && !tile ? `<div class="lg-site st-site">${esc(spec.site)}</div>` : "";
   const block = `<div class="st-words${pic ? "" : " middle"}" style="${pic ? `left:${m}px;width:${textW}px` : `left:${Math.round((W - textW) / 2)}px;width:${textW}px`}">${markHtml}${name}${title}${site}</div>`;
@@ -1095,17 +1161,13 @@ function stillHtml(spec) {
     const x1 = W - Math.round(m * 0.5);
     const shots = spec.shots.slice(0, 3);
     const ch = H - 2 * mv;
-    const widths = shots.map((s) => Math.round((ch * s.w) / s.h));
-    const total = widths.reduce((a, w) => a + w, 0) + 40 * (shots.length - 1);
-    const squeeze = Math.min(1, (x1 - x0 - Math.max(...widths)) / Math.max(1, total - Math.max(...widths)));
+    const { cards: laid, column } = layShots(shots.map((s) => s.w / s.h), { w: x1 - x0, h: ch, gap: 40 });
     const mid = (shots.length - 1) / 2;
-    let x = x0 + Math.max(0, (x1 - x0 - total) / 2);
     const cards = shots.map((s, i) => {
+      const c = laid[i];
       const off = i - mid;
-      const turn = fam === "pop" ? `rotate(${off * 4}deg)` : fam === "gridline" ? "none" : `perspective(2200px) rotateY(${-off * 14}deg)`;
-      const card = `<div class="st-shot" style="left:${Math.round(x)}px;top:${mv}px;width:${widths[i]}px;height:${ch}px;transform:${turn};z-index:${10 - Math.abs(Math.round(off * 2))};border-radius:${Math.round(widths[i] * 0.07)}px"><img src="${esc(s.file)}" alt=""></div>`;
-      x += (widths[i] + 40) * squeeze;
-      return card;
+      const turn = column ? "none" : fam === "pop" ? `rotate(${off * 4}deg)` : fam === "gridline" ? "none" : `perspective(2200px) rotateY(${-off * 14}deg)`;
+      return `<div class="st-shot" style="left:${Math.round(x0 + c.x)}px;top:${Math.round(mv + c.y)}px;width:${Math.round(c.w)}px;height:${Math.round(c.h)}px;transform:${turn};z-index:${10 - Math.abs(Math.round(off * 2))};border-radius:${Math.round(Math.min(c.w, c.h) * 0.07)}px"><img src="${esc(s.file)}" alt=""></div>`;
     });
     product = cards.join("");
   }
@@ -1115,9 +1177,14 @@ function stillHtml(spec) {
     gridline: ".st-shot{box-shadow:0 0 0 1px rgba(17,18,24,.14),0 24px 50px rgba(17,18,24,.12)}",
     pop: ".st-shot{box-shadow:0 0 0 5px #15131A,12px 14px 0 #15131A}",
   }[fam];
+  // The looks that turn a window or a card keep the stage's depth, but what
+  // stands here is laid one over the other in its order: in one 3D world with
+  // it the glow behind a window cut into it, and the first store screenshot's
+  // edge stood out before the middle one.
+  const flat = fam === "launch" || fam === "aurora" ? ".world{transform-style:flat;perspective:2100px;perspective-origin:50% 44%}\n" : "";
   const css = `${fonts.css}${BASE_CSS(t, false, fonts, [W, H])}
 ${closeStyles(fam, spec.look, t, { barW: 0, siteSize })}
-.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:${Math.round(H * 0.045)}px}
+${flat}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:${Math.round(H * 0.045)}px}
 .st-words.middle{align-items:center;text-align:center}
 .st-words>*{flex:none}
 .st-mark{position:relative}

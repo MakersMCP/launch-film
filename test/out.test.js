@@ -2313,9 +2313,17 @@ out.within(dir, async (run) => fs.writeFileSync(run.out("film.mp4"), "new film")
   assert.deepEqual(snap(base), { "film/": "folder", "film/film.mp4": "new film" });
 });
 
+// The socket folders a stand-in Chrome made with the temp folder `temp`: on
+// Linux in its profile there, which is the TMPDIR it is given (chrome.js,
+// tempOf), and elsewhere in `temp` itself.
+function socketFolders(temp) {
+  const dirs = process.platform === "linux" ? fs.readdirSync(temp).filter((n) => n.startsWith("launch-film-chrome-")).map((n) => path.join(temp, n)) : [temp];
+  return dirs.flatMap((dir) => fs.readdirSync(dir)).filter((n) => n.startsWith("com.google.Chrome."));
+}
+
 test("a stop removes the socket folder Chrome links from its profile", { skip: noSignals || noChromeHere }, async () => {
-  // A stand-in Chrome that makes its socket folder in the temp folder, as
-  // Chrome does, and lets SIGTERM go, so the stop has to kill it.
+  // A stand-in Chrome that makes its socket folder in its TMPDIR, as Chrome
+  // does, and lets SIGTERM go, so the stop has to kill it.
   const temp = shortTmp();
   const bin = tmp();
   const fake = path.join(bin, "chrome");
@@ -2336,18 +2344,17 @@ launch({ W: 100, H: 100 }).catch(() => {});
 `;
   const child = spawn(process.execPath, ["-e", script], { stdio: "ignore", env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: fake } });
   const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal)));
-  const socket = () => fs.readdirSync(temp).filter((n) => n.startsWith("com.google.Chrome."));
-  for (let i = 0; i < 500 && !(socket().length && fs.readdirSync(temp).some((n) => n.startsWith("launch-film-chrome-") && fs.existsSync(path.join(temp, n, "SingletonSocket")))); i++) {
+  for (let i = 0; i < 500 && !(socketFolders(temp).length && fs.readdirSync(temp).some((n) => n.startsWith("launch-film-chrome-") && fs.existsSync(path.join(temp, n, "SingletonSocket")))); i++) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.equal(socket().length, 1, "the stand-in made its socket folder");
+  assert.equal(socketFolders(temp).length, 1, "the stand-in made its socket folder");
   child.kill("SIGTERM");
   assert.equal(await ended, "SIGTERM");
   assert.deepEqual(fs.readdirSync(temp), [], "neither the profile nor the socket folder is left");
 });
 
 // A stand-in Chrome in Node that answers every call on the DevTools pipe and
-// makes its socket folder in the temp folder, linked from its profile, as
+// makes its socket folder in its TMPDIR, linked from its profile, as
 // Chrome does. "helper": it starts a helper that names the profile in its
 // command line, as Chrome's helpers do, lets SIGTERM go and writes into the
 // profile; its pid is saved in the file STAND_IN_PID. "closing": on Ctrl-C it
@@ -2453,7 +2460,7 @@ test("a stop as Chrome starts to close removes the socket folder Chrome made", {
   const child = spawn(process.execPath, ["-e", STARTS_CHROME, "waits"], { stdio: ["ignore", "pipe", "ignore"], env });
   const ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal)));
   await new Promise((resolve) => child.stdout.once("data", resolve));
-  assert.equal(fs.readdirSync(temp).filter((n) => n.startsWith("com.google.Chrome.")).length, 1);
+  assert.equal(socketFolders(temp).length, 1);
   child.kill("SIGINT");
   assert.equal(await ended, "SIGINT");
   assert.deepEqual(fs.readdirSync(temp), [], "neither the profile nor the socket folder is left");
@@ -2484,14 +2491,13 @@ ${WAITS}
 // The socket Chrome makes in a folder of its TMPDIR has to fit under the
 // profile it is given as its TMPDIR. Where TMPDIR leaves no room for that
 // under the profile's usual name, launch-film-chrome-<pid>-XXXXXX, the
-// profile takes a shorter one, lf-<pid>-XXXXXX, while that leaves some, past
-// that Chrome is given TMPDIR itself, and past the 62 bytes that leave the
-// socket room there ".", the profile it starts in. The room is Chromium's,
-// whose socket's folder has a name four bytes longer than Google Chrome's:
-// up to 0.4.0 a TMPDIR of 63 to 66 bytes was given to either, and Chromium's
-// socket had no room there. Each way TMPDIR is left
-// as it was found, whether Chrome quits once a page is read or a stop ends
-// it: a folder of that kind that was there before Chrome started stays. The
+// profile takes a shorter one, lf-<pid>-XXXXXX, while that leaves some, and
+// past that Chrome is given ".", the profile it starts in. The room is
+// Chromium's, whose socket's folder has a name four bytes longer than Google
+// Chrome's. Each way TMPDIR is left as it was found, whether Chrome quits
+// once a page is read or a stop ends it: a folder of that kind that was there
+// before Chrome started stays. Up to 0.4.3 Chrome was given TMPDIR itself
+// where that had room and the profile had none, from 45 to 62 bytes. The
 // edges of the shorter name move with the digits of the pid of the process
 // that starts Chrome, which works them out.
 test("a Chrome with network access leaves any TMPDIR it can start from as it found it, however long its path", { skip: process.platform !== "linux" && "the temp folder is left as it is elsewhere" }, async () => {
@@ -2536,7 +2542,7 @@ ${WAITS}
       if (profile) {
         assert.equal(path.dirname(given), temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
         assert.ok(path.basename(given).startsWith(profile), `${how}, ${bytes} bytes: Chrome's TMPDIR was ${given}`);
-      } else assert.equal(given, bytes > 62 ? "." : temp, `${how}, ${bytes} bytes: Chrome's TMPDIR`);
+      } else assert.equal(given, ".", `${how}, ${bytes} bytes: Chrome's TMPDIR`);
     }
   }
 });

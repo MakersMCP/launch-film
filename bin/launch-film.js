@@ -76,7 +76,7 @@ Options:
                        Install it with npm install -g easybrandkit@${EASYBRANDKIT.release}.
   --look <name>        launch, aurora, gridline, pop or journal (default: picked
                        from the brand).
-  --seconds <n>        Aim for this length, 20-40 (default 30).
+  --seconds <n>        Aim for this length, 15-40 (default 30).
   --aspect <ratio>     16:9 (default) or 9:16.
   --jobs <n>           Clips rendered at once, 1 to 4 (default 2).
   --no-music           Plan the film without the music bed (plan, the
@@ -547,8 +547,8 @@ function build(r, start = null) {
   }
   if (flags.aspect !== undefined && !["16:9", "9:16"].includes(flags.aspect)) throw new ArgumentError(`--aspect "${cut(flags.aspect)}": choose 16:9 or 9:16`);
   // The --seconds of check is a length to check against, read below.
-  if (flags.seconds !== undefined && command !== "check" && !(/^\d+(?:\.\d+)?$/.test(flags.seconds) && flags.seconds >= 20 && flags.seconds <= 40)) {
-    throw new ArgumentError(`--seconds "${cut(flags.seconds)}": give a length from 20 to 40 seconds, such as 30`);
+  if (flags.seconds !== undefined && command !== "check" && !(/^\d+(?:\.\d+)?$/.test(flags.seconds) && flags.seconds >= 15 && flags.seconds <= 40)) {
+    throw new ArgumentError(`--seconds "${cut(flags.seconds)}": give a length from 15 to 40 seconds, such as 30`);
   }
   if (flags.jobs !== undefined && !/^[1-4]$/.test(flags.jobs)) throw new ArgumentError(`--jobs "${cut(flags.jobs)}": give a whole number from 1 to 4`);
   // The film's file by its name alone (film.js, outputNamed): one of
@@ -948,7 +948,7 @@ function planArgs(flags, url, outputs) {
 async function makePlan(url, flags, run, inputs) {
   const { runEasybrandkit, readBrand, brandText } = require("../src/brand");
   const { readWords, webPage, wordsText } = require("../src/words");
-  const { planFilm, ADDRESS_MOST } = require("../src/plan");
+  const { planFilm, otherSites, ADDRESS_MOST } = require("../src/plan");
   const { filmText } = require("../src/film");
   const { isStoreUrl, appStoreId, storeBrand } = require("../src/store");
   // The film refers to the brand by a path from its own folder. A kit is
@@ -1039,8 +1039,10 @@ async function makePlan(url, flags, run, inputs) {
   words = written.words;
   const left = written.kept < written.of ? [`words.json keeps the first ${written.kept} of the ${written.of} paragraphs, as launch-film reads a words.json only up to 16 MB: the rest are left out.`] : [];
   save(run.out("words.json"), written.text);
-  const seconds = Math.min(40, Math.max(20, Number(flags.seconds) || 30));
+  const seconds = Math.min(40, Math.max(15, Number(flags.seconds) || 30));
   const film = planFilm(brand, words, { look: flags.look, seconds, aspect: flags.aspect === "9:16" ? "9:16" : "16:9", filmDir: run.part });
+  const others = film.clips.some((c) => c.kind === "screen") ? otherSites(brand, words) : [];
+  if (others.length) left.push(`The page's words name ${others.slice(0, 3).join(", ")}${others.length > 3 ? ` and ${others.length - 3} more` : ""}, not its own site, near its top: look at the pictures of the film's screens before the render, as they are shown with all that is on them.`);
   if (flags.music === false) film.music = false;
   if (flags.sfx === false) film.sfx = false;
   if (brand.url.length > ADDRESS_MOST) left.push(`film.json leaves out the page's address, which is ${brand.url.length} characters long, more than the ${ADDRESS_MOST} it keeps; render and stills do not read it.`);

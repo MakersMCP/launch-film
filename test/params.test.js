@@ -345,7 +345,7 @@ test("each option's refusals and bounds, the very cases of the flags' tests, giv
   const out = path.join(dir, "refused-out");
   const plan = ["plan", url, "--out", out, "--brand", fixture, "--words", words];
   const cases = [
-    [...plan, "--aspect", "4:3"], [...plan, "--aspect", "9:16 "], [...plan, "--seconds", "abc"], [...plan, "--seconds", "1e9"], [...plan, "--seconds", "15"],
+    [...plan, "--aspect", "4:3"], [...plan, "--aspect", "9:16 "], [...plan, "--seconds", "abc"], [...plan, "--seconds", "1e9"], [...plan, "--seconds", "14"],
     [url, "--out", out, "--seconds", "41"], ["stills", url, "--out", out, "--aspect", "1:1"], ["render", film, "--jobs", "0"], ["render", film, "--jobs", "abc"],
     ["render", film, "--jobs", "8"], [url, "--out", out, "--jobs", "1.5"], ["check", "film.mp4", "--expect", "0x0@0"], ["check", "film.mp4", "--expect", "1920x1080@0"],
     ["check", "film.mp4", "--expect", "30s"], ["check", "film.mp4", "--seconds", "abc"], ["check", "film.mp4", "--lufs", "5"], ["check", "film.mp4", "--allow", "27"],

@@ -10,7 +10,7 @@ const { spawn, spawnSync } = require("child_process");
 const { once } = require("events");
 const { findChrome } = require("../src/chrome");
 const { available, probe, readPixels } = require("../src/ffmpeg");
-const { makeStills, parseTargets, galleryClips, TARGETS } = require("../src/stills");
+const { makeStills, heroWords, parseTargets, galleryClips, TARGETS } = require("../src/stills");
 const motion = require("../src/motion");
 const { readBrand } = require("../src/brand");
 const { planFilm } = require("../src/plan");
@@ -43,6 +43,30 @@ test("the gallery takes the film's scenes but the opener and the screen the firs
   assert.equal(g.length, 5);
   assert.equal(g[g.length - 1].kind, "logo");
   assert.ok(!g.some((c) => c.kind === "phone"), "a phone goes before a scene");
+});
+
+// The opener is in no other picture of the gallery. Up to 0.4.3 the first one
+// said its text alone, as its title is most often the name, which the mark
+// says.
+test("the first picture says the opener whole where its title is not the brand's name, and the name once where it is", () => {
+  const brand = { name: "Acme Notes: write it down", host: "acme-notes.example", description: "Notes for teams" };
+  const words = (title, text, more = {}) => heroWords({ opener: { scene: { title, text } }, brand, site: "acme-notes.example", mark: true, ...more });
+  assert.deepEqual(words("Free kits for makers.", "One place."), { name: "Acme Notes: write it down", lead: "Free kits for makers.", title: "*One place.*" });
+  assert.deepEqual(words("Write *once*", ""), { name: "Acme Notes: write it down", lead: "", title: "Write *once*" });
+  // The name, as the brand has it, as its address does, or the start of it.
+  for (const name of ["Acme Notes", "ACME-NOTES", "Acme Notes: Write it down", "*Acme* Notes"]) {
+    assert.deepEqual(words(name, "Notes that think with you"), { name: name.replace(/\*/g, ""), lead: "", title: "Notes that *think* with you" });
+  }
+  assert.equal(words("Acme Notes", "").title, "Notes for *teams*");
+  assert.equal(words("Acme No", "Text here").lead, "Acme No");
+  // With no mark the name is written, and a title said there is not said twice.
+  assert.equal(words("Free kits for makers.", "One place.", { mark: false }).name, "Acme Notes: write it down");
+  assert.deepEqual(heroWords({ opener: { scene: { title: "Free kits", text: "One place" } }, brand: null, site: "", mark: false }), { name: "Free kits", lead: "", title: "*One place*" });
+  assert.equal(heroWords({ opener: { scene: { title: "Free kits", text: "One place" } }, brand: null, site: "", mark: true }).lead, "Free kits");
+  assert.deepEqual(heroWords({ opener: undefined, headline: { scene: { title: "Find *it*" } }, brand, site: "", mark: true }), { name: "Acme Notes: write it down", lead: "", title: "Find *it*" });
+  const hero = (lead) => motion.stillHtml({ kind: "hero", look: "launch", W: 1920, H: 1149, brand: {}, fonts, mark: { file: "mark.png", w: 560, h: 240 }, name: "Acme", lead, title: "*One place.*", site: "acme.example", screen: null, shots: [] }).html;
+  assert.match(hero("Free kits for makers."), />Free kits for makers\.<br><span class="mk">One place\.<\/span><\/div>/);
+  assert.doesNotMatch(hero(""), /<br>/);
 });
 
 test("every look lays out a hero, a hero with no words and a tile", () => {

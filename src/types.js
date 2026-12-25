@@ -216,7 +216,7 @@ function point(scene, k) {
   const L = k.fam;
   const n = String(scene.value);
   const css = `.numeral{position:absolute;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.07em;line-height:.8}
-.numwrap{position:absolute;overflow:hidden}
+.numwrap{position:absolute;clip-path:inset(-140px -140px ${L === "launch" ? "-140px" : "0"} -140px)}
 .fam-launch .numeral{color:transparent;-webkit-text-stroke:3px var(--accent);text-shadow:0 0 80px var(--glow)}
 .fam-aurora .numeral{color:rgba(255,255,255,.14);-webkit-text-stroke:2px rgba(255,255,255,.55);text-shadow:0 0 90px var(--glow)}
 .fam-gridline .numeral{color:var(--fg)}
@@ -227,15 +227,19 @@ function point(scene, k) {
   let html = "";
   if (L === "gridline" || L === "launch") {
     const numH = k.sz(L === "gridline" ? 960 : 820, 720);
-    const numW = k.sz(n.length > 1 ? 900 : 640, a.w);
+    const tx = k.sz(L === "gridline" ? 900 : 920, a.x);
     const nx = k.sz(L === "gridline" ? 40 : 110, a.x - 20);
+    // The number's room ends before its words: digits wider than it, in a
+    // wide typeface or two of them, are made smaller. The wrap hides it below
+    // its foot alone, where it comes up from, and it hangs below that by its
+    // own size, so a smaller one's round digits are not cut either.
+    const numW = k.sz(tx - nx - 60, a.w);
     const ny = k.sz(L === "gridline" ? 80 : 120, 180);
-    html += `<div class="numwrap" style="${box(nx, ny, numW, numH)}"><div class="numeral" style="left:0;bottom:-${R(numH * 0.02)}px;font-size:${R(numH * 1.12)}px"${A("up", 0.1, 1.1)} data-y="${numH}">${k.esc(n)}</div></div>`;
+    html += `<div class="numwrap" style="${box(nx, ny, numW, numH)}"><div class="numeral" data-fit="200" style="left:0;width:${numW}px;white-space:nowrap;bottom:-${(R(numH * 0.02) / R(numH * 1.12)).toFixed(6)}em;font-size:${R(numH * 1.12)}px"${A("up", 0.1, 1.1)} data-y="${numH}">${k.esc(n)}</div></div>`;
     if (L === "gridline") {
       html += `<div class="rule" style="${box(a.x, 96, a.w, 3)}"${A("grow-x", 0.05, 1)}></div>`;
       html += `<div class="disc abs" style="${box(k.W - k.sz(260, 240), k.sz(-170, -140), k.sz(440, 400), k.sz(440, 400))}border-radius:50%;background:var(--accent)"${A("zoom", 0.35, 1.2, 0, ' data-from="0"')}></div>`;
-    } else html += halo(k, nx + numW * 0.4, ny + numH * 0.5, k.sz(560, 460), k.t.accent, 0.32, 0.1);
-    const tx = k.sz(L === "gridline" ? 900 : 920, a.x);
+    } else html += halo(k, nx + k.sz(n.length > 1 ? 360 : 256, a.w * 0.4), ny + numH * 0.5, k.sz(560, 460), k.t.accent, 0.32, 0.1);
     const ty = k.sz(430, 980);
     const tw = k.sz(900, a.w);
     html += `<div class="rule" style="${box(tx + 4, ty - 44, 120, k.sz(14, 14))}background:var(--accent)"${A("grow-x", 0.7, 0.7)}></div>`;
@@ -259,7 +263,9 @@ function point(scene, k) {
   const cx = k.sz(520, k.W / 2);
   const cy = k.sz(430, 640);
   html += `<div class="pdisc" style="${box(cx - d / 2, cy - d / 2, d, d)}"${A("pop", 0.05, 0.9, 0, ' data-from="0.2"')}></div>`;
-  html += `<div class="numeral" style="${box(cx - d / 2, cy - d * 0.42, d, d)}text-align:center;font-size:${R(d * 0.82)}px"${A("pop", 0.3, 0.8, 0, ' data-from="0.3"')}>${k.esc(n)}</div>`;
+  // Two digits are made smaller until they stand inside the disc.
+  const numeral = n.length > 1 ? `data-fit="60" style="${box(cx - d * 0.4, cy - d * 0.592, d * 0.8, d)}line-height:${d}px;white-space:nowrap;` : `style="${box(cx - d / 2, cy - d * 0.42, d, d)}`;
+  html += `<div class="numeral" ${numeral}text-align:center;font-size:${R(d * 0.82)}px"${A("pop", 0.3, 0.8, 0, ' data-from="0.3"')}>${k.esc(n)}</div>`;
   html += bigType(k, k.marked(scene.title), { x: k.sz(900, a.x), y: k.sz(330, 1000), w: k.sz(900, a.w), h: k.sz(300, 320), size: k.sz(136, 120), align: k.port ? "center" : "left", a: "rise", t: 0.7, s: 0.1 });
   html += iconBox(k, scene.icon, k.sz(110, 120), k.sz(cx + d * 0.3, k.W / 2 + d * 0.25), k.sz(cy - d * 0.52, cy - d * 0.55), 0.9);
   sfx(k, "item", 0.1, 0.45);
@@ -1081,15 +1087,15 @@ function notify(scene, k) {
   return { html, css, end: 1.2 + n * 0.35 };
 }
 
-// A conversation: bubbles from the two sides, one after another.
+// A conversation: bubbles from the two sides, one after another. A name
+// stands over its own bubble, on its side, as it is written.
 function chat(scene, k) {
   const a = area(k);
   const n = scene.items.length;
   const css = `.ch-b{position:relative;max-width:${k.sz(1100, 860)}px;padding:${k.sz(26, 24)}px ${k.sz(36, 30)}px;border-radius:34px;font-size:${k.sz(44, 42)}px;line-height:1.28}
 .ch-me{align-self:flex-end;background:var(--accent);color:var(--on);border-bottom-right-radius:10px}
 .ch-them{align-self:flex-start;background:${k.t.dark ? "rgba(255,255,255,.1)" : "#FFFFFF"};color:${k.t.dark ? "var(--fg)" : "#15131A"};border-bottom-left-radius:10px${k.fam === "pop" ? ";box-shadow:0 0 0 4px #15131A" : ""}}
-.ch-from{font-size:${k.sz(22, 22)}px;color:var(--muted);margin:0 10px 8px}
-.ch-me+.ch-from,.ch-from.me{align-self:flex-end}`;
+.ch-from{align-self:flex-start;font-size:${k.sz(26, 26)}px;color:var(--muted);margin:0 10px 8px;letter-spacing:.04em;text-transform:none}`;
   const parts = [];
   scene.items.forEach((it, i) => {
     const me = String(it.from).toLowerCase() === "me";

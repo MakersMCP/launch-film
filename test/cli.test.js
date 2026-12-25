@@ -229,6 +229,22 @@ fs.truncateSync(out + "/brand.json", 16 * 1024 * 1024 + 1);`);
   assert.deepEqual(snap(dir), before);
 });
 
+// A first screen can show another site's address, as an example of what to
+// ask for, and the film then shows it too.
+test("a plan of a page whose words name another site says to look at the pictures of its screens, and one of a page that names none does not", () => {
+  const words = JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8"));
+  const note = "note: The page's words name shop.example.com, not its own site, near its top: look at the pictures of the film's screens before the render, as they are shown with all that is on them.\n";
+  for (const [paragraphs, said] of [[["Ask for the plan of shop.example.com", ...words.paragraphs], true], [words.paragraphs, false]]) {
+    const dir = filmFolder();
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "given-words.json");
+    fs.writeFileSync(file, JSON.stringify({ ...words, paragraphs }));
+    const r = cli("plan", "https://acme-notes.example", "--out", path.join(dir, "film"), "--brand", otherKit(), "--words", file, "--seconds", "15");
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr.includes(note), said, r.stderr);
+  }
+});
+
 // A plan writes no film.json a render refuses: a page's address of more
 // than 8192 characters, which a page can write for itself, is left out of
 // it with a note, as render and stills never read it, and a plan whose
@@ -1611,10 +1627,10 @@ test("an option a command does not take, or a value it cannot use, is refused by
     // Values that were put right or dropped without a word.
     [[...plan, "--aspect", "4:3"], '--aspect "4:3": choose 16:9 or 9:16'],
     [[...plan, "--aspect", "9:16 "], '--aspect "9:16 ": choose 16:9 or 9:16'],
-    [[...plan, "--seconds", "abc"], '--seconds "abc": give a length from 20 to 40 seconds, such as 30'],
-    [[...plan, "--seconds", "1e9"], '--seconds "1e9": give a length from 20 to 40 seconds, such as 30'],
-    [[...plan, "--seconds", "15"], '--seconds "15": give a length from 20 to 40 seconds, such as 30'],
-    [[url, "--out", out, "--seconds", "41"], '--seconds "41": give a length from 20 to 40 seconds, such as 30'],
+    [[...plan, "--seconds", "abc"], '--seconds "abc": give a length from 15 to 40 seconds, such as 30'],
+    [[...plan, "--seconds", "1e9"], '--seconds "1e9": give a length from 15 to 40 seconds, such as 30'],
+    [[...plan, "--seconds", "14"], '--seconds "14": give a length from 15 to 40 seconds, such as 30'],
+    [[url, "--out", out, "--seconds", "41"], '--seconds "41": give a length from 15 to 40 seconds, such as 30'],
     [["stills", url, "--out", out, "--aspect", "1:1"], '--aspect "1:1": choose 16:9 or 9:16'],
     [["render", film, "--jobs", "0"], '--jobs "0": give a whole number from 1 to 4'],
     [["render", film, "--jobs", "abc"], '--jobs "abc": give a whole number from 1 to 4'],
@@ -1777,7 +1793,7 @@ test("every option a command takes gets past the refusal, also as makersmcp give
   const dir = tmp();
   const none = path.join(dir, "none.json");
   // An option the command does not take, or a value it cannot use.
-  const notAnOption = /is not an option|is for a plan|needs a value|would not be read|takes no value|choose 16:9 or 9:16|from 20 to 40|from 1 to 4|above 0|give the (?:full )?path of easybrandkit's/;
+  const notAnOption = /is not an option|is for a plan|needs a value|would not be read|takes no value|choose 16:9 or 9:16|from 15 to 40|from 1 to 4|above 0|give the (?:full )?path of easybrandkit's/;
   const url = "https://acme-notes.example";
   const kit = path.join(dir, "no-such-kit");
   // makersmcp gives the path of the easybrandkit script it installed.

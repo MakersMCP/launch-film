@@ -1995,39 +1995,14 @@ function socketFolder(profile) {
   return null;
 }
 
-// The folders Chrome's component updater downloads and unpacks into, which
-// Chrome makes in its TMPDIR in its first seconds when it may use the
-// network (com.google.Chrome.chrome_chrome_url_fetcher_.XXXXXX and
-// com.google.Chrome.chrome_chrome_Unpacker_BeginUnzipping.XXXXXX, or the
-// same after org.chromium.Chromium. for Chromium): a Chrome that ends
-// before it is done leaves them, empty or with what it fetched. Those in
-// the folder `dir`, as { dir, names }, or null where it cannot be read.
-const FETCHING = /^\.?(com\.google\.Chrome|org\.chromium\.Chromium)\.\w*(url_fetcher_|Unpacker_BeginUnzipping)\.\w+$/;
-function fetching(dir = os.tmpdir()) {
-  try {
-    return { dir, names: new Set(fs.readdirSync(dir).filter((name) => FETCHING.test(name))) };
-  } catch {
-    return null;
-  }
-}
-
 // Run just before a profile is removed: what still uses it is ended first,
 // since Chrome's helpers, still closing or left by a Chrome killed outright,
 // wrote into it after it was removed and so kept it, and the socket folder
-// Chrome made for it (`socket`, else read from its link) goes with it. For a
-// Chrome that had the system's temp folder as its own, `fetched` is what
-// fetching() found there as it started: the folders of that kind of this
-// user's that came since go too, with what is in them. Another Chrome that
-// fetched a component there at that moment loses only that download.
-function closeProfile(profile, socket = null, fetched = null) {
+// Chrome made for it (`socket`, else read from its link) goes with it.
+function closeProfile(profile, socket = null) {
   endAndWait(usersOf(profile));
   const folder = socket || socketFolder(profile);
   if (folder) remove(folder);
-  const now = fetched && fetching(fetched.dir);
-  for (const name of now ? now.names : []) {
-    const at = path.join(now.dir, name);
-    if (!fetched.names.has(name) && mine(at)) remove(at);
-  }
 }
 
 // The processes below `pids`, all the way down: [{ pid, start }]. Read from
@@ -2351,4 +2326,4 @@ function noticed() {
 }
 
 module.exports = { claim, begin, within, makeFolder, heldBackIn, shown, said, shownPath, newPath, say, aftermath, noticed, still, through, remove, tempDir, tempEnv, release, track, letGo, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
-  socketFolder, closeProfile, closeFolder, fetching, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };
+  socketFolder, closeProfile, closeFolder, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };

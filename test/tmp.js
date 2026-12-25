@@ -7,11 +7,10 @@
 // running.
 //
 // Many tests give the program they run a folder of tmp() as its temp
-// folder, and the Chrome it starts makes its socket in a folder there while
-// a socket's 107 bytes hold its path (out.js, socketFits), as they do where
-// TMPDIR's path takes at most 28 bytes, and else in its profile (chrome.js,
-// tempOf). A test that needs it in the temp folder gives a short one,
-// shortTmp().
+// folder, and on Linux the Chrome it starts makes its socket in its profile
+// there, named by its whole path while a socket's 107 bytes hold that
+// (chrome.js, tempOf; out.js, socketFits). A test that needs that path short
+// gives a short folder, shortTmp().
 const { after } = require("node:test");
 const fs = require("fs");
 const os = require("os");

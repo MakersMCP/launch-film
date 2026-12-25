@@ -81,14 +81,15 @@ test("the Chrome that reads a site is started with its requests through launch-f
       "--disable-extensions", "--disable-sync", "--disable-default-apps", "--disable-background-networking",
       "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--metrics-recording-only",
       "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,WebRtcHideLocalIpsWithMdns,CertVerificationNetworkTime,NetworkTimeServiceQuerying,AimEnabled,SafeBrowsingHashPrefixRealTimeLookups",
-      "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none",
+      "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none", "--disable-lcd-text",
       ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []),
       "--host-resolver-rules=MAP * ^NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic",
       "--gaia-url=http://127.0.0.1:9/", "--gcm-checkin-url=http://127.0.0.1:9/", "--disable-auto-reload",
       "--proxy-server=http://127.0.0.1:4567", "--proxy-bypass-list=<-loopback>;update.googleapis.com", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
       "--remote-debugging-pipe", "--user-data-dir=/p", "--window-size=1440,900", "about:blank",
     ]);
-    // The one that renders is started as 0.3.1 started it: offline, behind
+    // The one that renders is started as 0.3.1 started it, but for the
+    // letters' colored edges, which are off since 0.4.4: offline, behind
     // a proxy at 127.0.0.1:9, where launch-film runs none, and with no host
     // sent past it.
     const renders = chromeArgs({ W: 1920, H: 1080, profile: "/p" });
@@ -97,7 +98,7 @@ test("the Chrome that reads a site is started with its requests through launch-f
       "--disable-extensions", "--disable-sync", "--disable-default-apps", "--disable-background-networking",
       "--disable-component-update", "--disable-domain-reliability", "--disable-breakpad", "--metrics-recording-only",
       "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication",
-      "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none",
+      "--use-mock-keychain", "--password-store=basic", "--force-color-profile=srgb", "--font-render-hinting=none", "--disable-lcd-text",
       ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []),
       "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
       "--remote-debugging-pipe", "--user-data-dir=/p", "--window-size=1920,1080", "about:blank",
@@ -574,7 +575,9 @@ test("a profile that cannot be given the Local State that has Chrome's DNS over 
   const files = [];
   t.mock.method(fs, "writeFileSync", (file, ...rest) => {
     if (path.basename(String(file)) !== "Local State") return write(file, ...rest);
-    files.push(String(file));
+    // A profile with the shorter name is held, and written into by its
+    // descriptor (out.js, through); the message has its path.
+    files.push(String(file).startsWith("/proc/") ? path.join(fs.readlinkSync(path.dirname(String(file))), "Local State") : String(file));
     throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
   });
   for (const network of [true, false]) {

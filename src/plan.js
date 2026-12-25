@@ -10,6 +10,7 @@
 // before the render: the words, the order, the look, the lengths.
 
 const path = require("path");
+const { domainToASCII } = require("url");
 const { LOOKS } = require("./motion");
 const { MOODS } = require("./audio");
 const { pickLook } = require("./brand");
@@ -46,6 +47,25 @@ function clause(text, max) {
     out = next;
   }
   return out.replace(/[,;]$/, "");
+}
+// The line of a feature's card: its sentence, or in English the first clause
+// of one too long to read beside its title, where that clause says something
+// by itself ("Nothing to install" of "Nothing to install: the kits run ...");
+// else "". A comma is mostly a list's or a contrast's, whose first part is not
+// what the page says, so the cut is at one only before the words of JOINS.
+const JOINS = /^(with|without|so|which)$/i;
+const OPENS = /^(when|whenever|if|while|as|with|without|after|before|once|until|unless|since|because|although|though|whether|from|for|to|in|on|at|by|instead|unlike|whatever|wherever|whoever|however|here|there)$/i;
+const TURNS = /^(and|or|but|unless|except|excluding|only|if|when|where|until|as|provided|not)$/i;
+// A denial, whose other half says what is meant, and an announcement of what
+// follows.
+const HALF = /\b(not|cannot|\w+n['\u2019]t|this|these|following|what|how|things?)\b/i;
+function cardLine(text, max, lang) {
+  const t = clean(text).replace(/[.]$/, "");
+  if ([...t].length <= max) return t;
+  const m = lang === "en" && /^([^,;:]+)([,;:])\s+(\S+)/.exec(t);
+  if (!m || [...m[1]].length > max || wordsIn(m[1]).length < 3) return "";
+  const next = m[3].replace(/[^\p{L}]/gu, "");
+  return OPENS.test(wordsIn(m[1])[0]) || HALF.test(m[1]) || (m[2] === "," ? !JOINS.test(next) : TURNS.test(next)) ? "" : m[1];
 }
 const secondSentence = (t) => {
   const s = clean(t);
@@ -249,8 +269,8 @@ function copyFrom(brand, words) {
   }
   // A card's line is read along with its title: short lines all round, or
   // titles alone, so the cards match.
-  const short = features.every((f) => f.text && [...f.text].length <= 48);
-  for (const f of features) f.text = short ? f.text.replace(/[.]$/, "") : "";
+  const lines = features.map((f) => cardLine(f.text, 48, w.lang));
+  features.forEach((f, i) => (f.text = lines.every(Boolean) ? lines[i] : ""));
   const stat = findNumber([...(w.headings || []).map((h) => h.text), ...(w.paragraphs || []).slice(0, 40), w.description || ""]);
   const lang = /^[a-z]{2}$/.test(w.lang || "") ? w.lang : "";
   return { name, promise, statement, features, stat, cta: (w.ctas || [])[0] || "", lang };
@@ -269,6 +289,33 @@ function copyFrom(brand, words) {
 // is 91 characters. Kept whole, such an address could make that page's
 // plan larger than a render reads (film.js, FILM_MOST).
 const ADDRESS_MOST = 8192;
+
+// The other sites the words near the page's top name, as an example in a
+// first screen does ("a brand kit of <site>"): the film shows that screen as
+// it is, so the plan says to look at it. Names of the site's own domain are
+// not among them, nor names with an ending that is not in this list, and one
+// written like a sentence's first word ("log in.It") is none. A picture's own
+// words are not read.
+const ENDINGS = "com|net|org|io|ai|co|app|dev|tv|xyz|shop|store|site|online|cloud|tech|agency|studio|design|info|biz|me|gg|so|fm|ly|eu|uk|ie|de|at|ch|fr|be|nl|lu|it|es|pt|pl|cz|gr|ro|hu|se|dk|fi|tr|ca|us|mx|au|nz|br|jp|kr|cn|in|sg";
+const SITE = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_.@/-])(?:https?://)?(?:www\\.)?((?:[\\p{L}\\p{M}\\p{N}-]{1,63}\\.){1,3}(?:${ENDINGS}))(?![\\p{L}\\p{M}\\p{N}_-]|\\.[\\p{L}\\p{N}_])`, "giu");
+function otherSites(brand, words) {
+  const w = words || {};
+  const top = [...(w.headings || []).slice(0, 4).flatMap((h) => [h.text, h.after]), ...(w.paragraphs || []).slice(0, 8)];
+  // The page's address has a name in other letters as xn--..., its words not.
+  const owner = (name) => {
+    const parts = (domainToASCII(name) || name).split(".");
+    return parts.slice(parts.length > 2 && /^(co|com|org|net|gov|edu|ac)$/.test(parts.at(-2)) ? -3 : -2).join(".");
+  };
+  const own = owner(String(brand.host || "").toLowerCase().replace(/^www\./, ""));
+  const found = new Set();
+  for (const text of top) {
+    for (const [, name] of String(text || "").slice(0, 2000).matchAll(SITE)) {
+      const host = name.toLowerCase();
+      if (!/\.\p{Lu}\p{Ll}+$/u.test(name) && owner(host) !== own) found.add(host);
+    }
+  }
+  return [...found];
+}
 
 // Lengths are whole bars of the look's music, so cuts land on downbeats.
 function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", filmDir = path.dirname(brand.dir) } = {}) {
@@ -304,11 +351,15 @@ function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", fi
   // Short films get the name once more, big, and a second look at the
   // screen before the close (never two screens in a row).
   const sum = () => clips.reduce((s, c) => s + c.bars * bar, 0);
-  if (sum() + 2 * bar < 20) scene({ type: "bigword", title: fit(copy.name, 24) }, 2);
-  if (sum() + 2 * bar < 20 && brand.screens[0]) clips.push({ kind: "screen", bars: 2, image: rel(brand.screens[0].file), mode: "pan", side: "top" });
-  // Long films lose the clips that matter least first.
-  while (sum() + 2 * bar > seconds + bar && clips.length > 3) {
-    const drop = ["number", "rating", "shots", "headline"].map((t) => clips.findIndex((c) => (c.scene && c.scene.type === t) || c.kind === t)).find((i) => i > 0);
+  // Under 20 s one is added only where the film comes as near to its length.
+  const short = () => (seconds < 20 ? sum() + 3 * bar <= seconds + 0.001 : sum() + 2 * bar < 20);
+  if (short()) scene({ type: "bigword", title: fit(copy.name, 24) }, 2);
+  if (short() && brand.screens[0]) clips.push({ kind: "screen", bars: 2, image: rel(brand.screens[0].file), mode: "pan", side: "top" });
+  // Long films lose the clips that matter least first. One of less than 20 s
+  // has no room for the cards of the features either, which last longest.
+  const order = seconds < 20 ? ["number", "rating", "shots", "features", "headline"] : ["number", "rating", "shots", "headline"];
+  while (sum() + 2 * bar > seconds + bar + 0.001 && clips.length > (seconds < 20 ? 2 : 3)) {
+    const drop = order.map((t) => clips.findIndex((c) => (c.scene && c.scene.type === t) || c.kind === t)).find((i) => i > 0);
     if (drop === undefined) break;
     clips.splice(drop, 1);
   }
@@ -338,4 +389,4 @@ function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", fi
   };
 }
 
-module.exports = { planFilm, copyFrom, markEnd, findNumber, fit, withoutName, ADDRESS_MOST };
+module.exports = { planFilm, copyFrom, otherSites, markEnd, findNumber, fit, withoutName, ADDRESS_MOST };

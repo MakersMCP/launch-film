@@ -128,6 +128,30 @@ function realScreens(clips) {
 
 const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scene` : { screen: "the site's screen", shots: "the store screenshots", phone: "the phone", scroll: "the page scrolling", logo: "the logo close" }[clip.kind]);
 
+// The first picture's words: { name, lead, title }. The opener's title is
+// most often the name, which the mark says (or the name itself, with no
+// mark), and the promise is its text, else the headline, else the brand's
+// own description. An opener that says something else is shown whole, its
+// title (lead) over its text, as the picture stands for the opener.
+function heroWords({ opener, headline, brand, site, mark }) {
+  const one = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const bare = (text) => one(text).replace(/\*/g, "");
+  const said = opener ? one(opener.scene.title) : "";
+  const own = bare(brand && brand.name);
+  const label = (host) => String(host || "").replace(/^www\./i, "").split(".")[0];
+  const names = [own, label(brand && brand.host), label(site)].map((n) => n.toLowerCase()).filter(Boolean);
+  const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const isName = names.some((n) => letters(n) === letters(said) || (n.startsWith(bare(said).toLowerCase()) && !/[\p{L}\p{N}]/u.test(n.charAt(bare(said).length))));
+  const name = isName || !own ? bare(said) || own : own;
+  let lead = said && !isName && (mark || name !== bare(said)) ? said : "";
+  let title = one(opener && opener.scene.text);
+  if (!title && lead) [title, lead] = [lead, ""];
+  if (!title) title = one(headline && headline.scene.title) || one(brand && brand.description);
+  if (lead && !title.includes("*")) title = `*${title}*`;
+  else if (title && !title.includes("*")) title = markEnd(title);
+  return { name, lead, title };
+}
+
 // Makes the stills of a film.json. Returns { dir, files, notes }. They take
 // the place of the earlier pictures of the same names once all are made
 // (out.js).
@@ -154,20 +178,14 @@ async function drawStills(filmFile, { film, dir, brand, clips }, { chosen, outDi
   const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" });
   if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
 
-  // The words: the opener's name and promise, else the headline, else the
-  // brand's own name and description.
   const scene = (type) => clips.find((c) => c.kind === "scene" && c.scene && c.scene.type === type);
-  const opener = scene("opener");
-  const headline = scene("headline");
-  const name = String((opener && opener.scene.title) || (brand && brand.name) || "").replace(/\*/g, "");
-  let title = String((opener && opener.scene.text) || (headline && headline.scene.title) || (brand && brand.description) || "").replace(/\s+/g, " ").trim();
-  if (title && !title.includes("*")) title = markEnd(title);
   const close = [...clips].reverse().find((c) => c.kind === "logo");
   const site = (close && close.site) || (brand && brand.host) || "";
 
   // The mark, and an app's icon for the square thumbnail.
   const mark = await markFor({ logoFile: close ? close.logoFile : null, iconFile: close ? close.iconFile : null, brand, out: path.join(work, "mark.png"), notes, homes, what: "The stills" });
   if (!mark.file) notes.push(`No logo could be used${mark.refused.length ? ` (${mark.refused.join("; ")})` : ""}, so the name stands in for it.`);
+  const { name, lead, title } = heroWords({ opener: scene("opener"), headline: scene("headline"), brand, site, mark: Boolean(mark.file) });
   let icon = null;
   if (brand && brand.appIcon) {
     try {
@@ -225,7 +243,7 @@ async function drawStills(filmFile, { film, dir, brand, clips }, { chosen, outDi
       }
       const H = Math.round((1920 * target.H) / target.W);
       const own = target.name === "ph-thumbnail" && square ? { ...square, file: "square.png" } : mark.file ? { ...mark, file: "mark.png" } : null;
-      const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, brand: colours, fonts, mark: own, name, title, site,
+      const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, brand: colours, fonts, mark: own, name, lead, title, site,
         words: target.words !== false, screen, shots, lang: film.lang });
       jobs.push({ name: target.name, W: target.W, H: target.H, use: target.use, page: { html: page.html, files, W: 1920, H, at: 0 } });
     }
@@ -262,4 +280,4 @@ function stillsReport({ outDir, filmFile, look, made, notes }) {
   return lines.join("\n");
 }
 
-module.exports = { makeStills, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, TARGETS };
+module.exports = { makeStills, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, TARGETS };

@@ -567,13 +567,14 @@ exit 3
 // so are the stand-ins, links to their own whole paths: with a relative
 // one 0.4.0's first form of them led nowhere, so a render, stills and a
 // plan were refused, "trying xdg-open there gave no such file or
-// directory", where 0.3.5 worked. Chrome alone is handed "." where the whole
-// path takes more than 62 bytes, as from many a project's folder, too long
-// for the socket it makes there: that is its profile, which it starts in
+// directory", where 0.3.5 worked. Chrome alone is handed its profile, and
+// "." where the profile's whole path takes more than 62 bytes, as from many a
+// project's folder, too long for the socket it makes there: that is its
+// profile too, which it starts in
 // (chrome.js tempOf). 0.3.5's started in the folder the run did and read the
 // relative one, and 0.4.0's next form refused the whole one.
-test("a temp folder named from the folder the run starts in, as TMPDIR=./t, is a whole path for the run's Chrome and for the easybrandkit it starts, one too long for Chrome's socket is Chrome's own profile, and it holds nothing of theirs once the run has ended", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, () => {
-  for (const bytes of [60, 61, 130]) {
+test("a temp folder named from the folder the run starts in, as TMPDIR=./t, is a whole path for the easybrandkit the run starts, the run's Chrome has its own profile for one, by a whole path where its socket fits there, and the folder holds nothing of theirs once the run has ended", { skip: (process.platform !== "linux" && "the stand-ins are Linux's") || noChromeHere }, () => {
+  for (const bytes of [26, 61, 130]) {
     const dir = longFolder(shortTmp(), bytes);
     fs.mkdirSync(path.join(dir, "t"));
     const seen = path.join(dir, "seen");
@@ -592,13 +593,15 @@ process.exit(1);
     const env = { ...process.env, TMPDIR: "./t", LAUNCH_FILM_CHROME: chrome, CHROME_PATH: "", LAUNCH_FILM_EASYBRANDKIT: "" };
     const cli = path.join(__dirname, "..", "bin", "launch-film.js");
     for (const [args, said] of [[["render", "film.json"], /Chrome stopped \(exit 3\)/], [["plan", "http://127.0.0.1:9/", "--out", "film", "--easybrandkit", kit], /easybrandkit failed \(exit 1\)/]]) {
+      // In a folder this short a plan gives easybrandkit one of its own in it.
+      if (bytes === 26 && args[0] !== "render") continue;
       const label = `${args[0]}, ${bytes} bytes`;
       fs.rmSync(seen, { force: true });
       const r = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000, env });
       assert.equal(r.status, 1, r.stderr);
       assert.match(r.stderr, said, label);
       const [temp, folder, is] = fs.readFileSync(seen, "utf8").split("\n");
-      assert.equal(temp, args[0] === "render" && bytes > 60 ? "." : path.join(dir, "t"), label);
+      assert.equal(temp, args[0] !== "render" ? path.join(dir, "t") : bytes > 26 ? "." : folder, label);
       assert.ok(path.isAbsolute(folder) && folder.startsWith(dir), folder);
       assert.equal(is, "there", label);
       assert.deepEqual(fs.readdirSync(path.join(dir, "t")), [], label);
@@ -626,6 +629,47 @@ fs.rmdirSync(made);
     assert.ok(fs.statSync(path.join(dir, "film", "stills", "og.png")).size > 0);
     assert.deepEqual(fs.readdirSync(temp), [], TMPDIR);
     assert.deepEqual(fs.readdirSync(dir).filter((name) => name !== "tmp").sort(), ["easybrandkit.js", "film"]);
+  }
+});
+
+// Chrome hides each piece of memory it shares in its temp folder for a moment
+// (.com.google.Chrome.XXXXXX), beside the folder of its socket: one killed
+// right then has no time to take the name away. So all of it is in the
+// profile, which goes with it. Up to 0.4.3 the browser that renders made it
+// in the run's own temp folder, as did one that reads a site from a folder of
+// 45 to 62 bytes. The Chrome this ends is the one it started, told by its
+// profile.
+test("all a Chrome of launch-film's makes for a moment is in its profile, which goes with it, so one that is killed leaves nothing in the temp folder, in the browser that renders and in the one that reads a site, whatever the folder's path takes", { skip: ((!findChrome() && "Chrome not found") || (process.platform !== "linux" && "reads /proc, and elsewhere Chrome makes it in the temp folder")) || noChromeHere, timeout: 120_000 }, async () => {
+  const saved = process.env.TMPDIR;
+  for (const [bytes, network] of [[28, false], [50, false], [50, true], [130, false]]) {
+    const temp = longFolder(shortTmp(), bytes);
+    process.env.TMPDIR = temp;
+    const label = `${bytes} bytes, network ${network}`;
+    try {
+      const browser = await launch({ W: 400, H: 300, network });
+      const page = await browser.page();
+      const [profile, ...more] = fs.readdirSync(temp).filter((name) => !name.startsWith("launch-film-bin-"));
+      assert.match(profile, new RegExp(`^(?:launch-film-chrome|lf)-${process.pid}-\\w{6}$`), label);
+      assert.deepEqual(more, [], label);
+      const at = path.join(temp, profile);
+      const main = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name)).find((name) => {
+        try {
+          const line = fs.readFileSync(`/proc/${name}/cmdline`, "latin1");
+          return line.includes(`--user-data-dir=${at}`) && !line.includes("--type=");
+        } catch {
+          return false;
+        }
+      });
+      const waiting = page.call("Runtime.evaluate", { expression: "new Promise(() => {})", awaitPromise: true });
+      process.kill(Number(main), "SIGKILL");
+      await assert.rejects(waiting, /SIGKILL/, label);
+      browser.close();
+      for (let i = 0; i < 200 && fs.existsSync(at); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(fs.readdirSync(temp).filter((name) => !name.startsWith("launch-film-bin-")), [], label);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
   }
 });
 
