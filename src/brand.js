@@ -18,11 +18,12 @@ const { ofFile } = require("./given");
 const { whereItBreaks } = require("./json");
 const { pictureList } = require("./media");
 const { EASYBRANDKIT } = require("./pins");
+const { shownHost } = require("./stand");
 
 // The largest brand.json read, 16 MB (doc.js): a kit's that film.json
 // names or that a plan is given (--brand), and the one an easybrandkit run
 // of a plan writes (bin/launch-film.js, store.js). easybrandkit 0.4.5 to
-// 0.6.1 write it (its kit.js) and cut each text they take from a page or a
+// 0.6.2 write it (its kit.js) and cut each text they take from a page or a
 // listing, a listing's description at 4000 characters and the rest
 // shorter, and most of its lists, as 6 logos, 8 colors and the listing
 // with 6 more listings or profiles, so a site's kit is a few kilobytes, 12
@@ -589,7 +590,7 @@ function wordsOf(text) {
   return { title: String(text.title || ""), description: String(text.description || ""), headings, ctas: Array.isArray(text.ctas) ? text.ctas.map(String) : [], paragraphs: [], jsonld: [] };
 }
 
-// Whether a note of a kit is one easybrandkit 0.4.4 to 0.6.1 give an address its
+// Whether a note of a kit is one easybrandkit 0.4.4 to 0.6.2 give an address its
 // browser asked for and its proxy did not reach, or how many more there
 // were, by its fixed words on one line. The words are looked for with
 // indexOf, in a time that grows as the note does, as a kit can hold any
@@ -686,7 +687,7 @@ function readBrand(file, home = null) {
   }));
   if (outside.length) throw new Error(`${path.basename(file)} names files outside its folder, which LAUNCH_FILM_CONFINE does not allow: ${outside.join(", ")}`);
   // The kit's own notes that name an address its browser asked for and did
-  // not reach, as easybrandkit 0.4.4 to 0.6.1 write them, as what its page
+  // not reach, as easybrandkit 0.4.4 to 0.6.2 write them, as what its page
   // takes from another port of a site under development: kept apart
   // (unreached), so a
   // plan passes them on to say why the kit lacks what that address held, and
@@ -705,7 +706,7 @@ function readBrand(file, home = null) {
     dir,
     url: String(raw.url || ""),
     host,
-    name: String(raw.name || (appStores[0] && appStores[0].name) || host || "").trim(),
+    name: String(raw.name || (appStores[0] && appStores[0].name) || shownHost(host)).trim(),
     colors,
     accent,
     accent2,

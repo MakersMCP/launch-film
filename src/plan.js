@@ -15,6 +15,7 @@ const { LOOKS } = require("./motion");
 const { MOODS } = require("./audio");
 const { pickLook } = require("./brand");
 const { withoutUser } = require("./address");
+const { shownHost } = require("./stand");
 
 // ─── words ─────────────────────────────────────────────────────────────────
 const STOP = new Set("a an and are as at be by for from has have in into is it its of on or our that the their this to was we with you your will can more all any every just than then them they".split(" "));
@@ -232,7 +233,7 @@ function copyFrom(brand, words) {
     description: read.description || kit.description || "",
     headings: mergeHeadings(kit.headings || [], read.headings || []),
   };
-  const name = clean(brand.name || w.siteName || withoutName(w.title || "", "") || brand.host);
+  const name = clean(brand.name || w.siteName || withoutName(w.title || "", "") || shownHost(brand.host));
   const h1 = (w.headings || []).find((h) => h.level === 1);
   const headings = (w.headings || []).filter((h) => !NAV.test(h.text) && h.text.length >= 3);
   const ld = (w.jsonld || []).find((j) => j.slogan || j.description) || {};
@@ -392,13 +393,13 @@ function planFilm(brand, words, { look = null, seconds = 30, aspect = "16:9", fi
   // An app given by its store page closes on its icon; a site on its logo.
   const siteOf = (u) => {
     try {
-      return new URL(u).hostname.replace(/^www\./, "");
+      return shownHost(new URL(u).hostname.replace(/^www\./, ""));
     } catch {
       return "";
     }
   };
   const logo = brand.app && brand.appIcon ? { kind: "logo", bars: 2, icon: rel(brand.appIcon.file), site: siteOf(brand.app.site) || copy.name }
-    : brand.logos[0] ? { kind: "logo", bars: 2, logo: rel(brand.logos[0].file), site: brand.host || "" }
+    : brand.logos[0] ? { kind: "logo", bars: 2, logo: rel(brand.logos[0].file), site: shownHost(brand.host) }
       : brand.appIcon ? { kind: "logo", bars: 2, icon: rel(brand.appIcon.file), site: copy.name } : null;
   if (logo) clips.push(logo);
   else scene({ type: "bigword", title: fit(copy.name, 24) }, 2);

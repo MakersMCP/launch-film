@@ -188,6 +188,40 @@ test("a planned film.json loads without problems", () => {
   }
 });
 
+test("the language film.json names is that of every scene that names none", () => {
+  const file = path.join(tmp(), "film.json");
+  const clips = [{ type: "headline", title: "Kitap", kicker: "iyi" }, { type: "headline", title: "Books", lang: "en" }].map((scene) => ({ kind: "scene", seconds: 2, scene }));
+  const langs = (lang) => {
+    fs.writeFileSync(file, JSON.stringify({ look: "launch", lang, clips }));
+    const loaded = loadFilm(file);
+    assert.deepEqual(loaded.problems, []);
+    return loaded.clips.map((clip) => clip.parsed.lang);
+  };
+  assert.deepEqual([langs("tr"), langs(undefined)], [["tr", "en"], ["en", "en"]]);
+});
+
+test("a plan writes the site's address as a browser shows it, and compares it in its coded form", () => {
+  const from = (url, over = {}) => {
+    const dir = tmp();
+    fs.cpSync(fixture, dir, { recursive: true });
+    const kit = { ...JSON.parse(fs.readFileSync(path.join(fixture, "brand.json"), "utf8")), url, ...over };
+    fs.writeFileSync(path.join(dir, "brand.json"), JSON.stringify(kit));
+    return readBrand(path.join(dir, "brand.json"));
+  };
+  const siteIn = (brand) => planFilm(brand, words, { filmDir: brand.dir }).clips.at(-1).site;
+  const brand = from("https://www.\u015fekerleme.com/");
+  assert.equal(brand.host, "xn--ekerleme-mwb.com");
+  assert.equal(siteIn(brand), "\u015fekerleme.com");
+  assert.deepEqual(otherSites(brand, { paragraphs: ["\u015fekerleme.com ve xn--ekerleme-mwb.com", "example.com"] }), ["example.com"]);
+  assert.equal(siteIn(from("https://\u0430cme.example/")), "xn--cme-5cd.example");
+  assert.equal(siteIn(from("https://acme-notes.example/")), "acme-notes.example");
+  // A page that names nobody has its address for a name.
+  assert.equal(from("https://www.\u015fekerleme.com/", { name: "", stores: [] }).name, "\u015fekerleme.com");
+  // An app closes on the address of its listing's own site.
+  const app = { site: "https://www.\u015fekerleme.com/app" };
+  assert.equal(siteIn({ ...brand, app }), "\u015fekerleme.com");
+});
+
 // A plan keeps the page's address in film.json up to 8192 characters, more
 // than a page a server sends has, and leaves a longer one out: render and
 // stills never read it, and kept whole, an address a page wrote of a

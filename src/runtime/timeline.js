@@ -534,6 +534,12 @@
       return [...text];
     }
   };
+  // The parts of a word that a line may break between: after a hyphen, and round
+  // each letter of Chinese, Japanese and Korean. Boxes of single letters would
+  // let it break anywhere.
+  const EACH = "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]";
+  const BREAKS = new RegExp(`(?<=[\\p{L}\\p{N}]\\p{M}*[-\\u2010])(?=\\p{L})|(?<=${EACH})(?![\\p{M}\\uff9e\\uff9f])|(?=${EACH})`, "u");
+  const partsOf = (text) => text.split(BREAKS);
   class SplitText {
     static shut = { clipPath: MASK_SHUT };
     static open = { clipPath: MASK_OPEN };
@@ -544,7 +550,13 @@
       this.words = [];
       this.chars = [];
       this.lines = [];
+      // The pairs with no space between them: a run in the other direction
+      // (direction.js) and the sign after it, or a word marked in part.
+      this.tied = [];
       if (!el) return;
+      let spaced = true;
+      const joiner = String.fromCodePoint(0x200d);
+      const JOINS = /^(?=\p{L})[\p{Script=Arabic}\p{Script=Syriac}\u0640]/u;
       const doc = el.ownerDocument;
       const box = (cls, display = "inline-block") => {
         const s = doc.createElement("span");
@@ -569,12 +581,16 @@
             const frag = doc.createDocumentFragment();
             for (const part of parts) {
               if (!part) continue;
-              if (/^[^\S\u00a0]+$/.test(part)) frag.appendChild(doc.createTextNode(part));
-              else {
+              if (/^[^\S\u00a0]+$/.test(part)) {
+                frag.appendChild(doc.createTextNode(part));
+                spaced = true;
+              } else {
                 const w = box("lf-word");
                 w.textContent = part;
                 frag.appendChild(w);
+                if (!spaced) this.tied.push([this.words.at(-1), w]);
                 this.words.push(w);
+                spaced = false;
               }
             }
             child.replaceWith(frag);
@@ -582,33 +598,54 @@
         }
       };
       walk(el);
+      // Letters that join do so through a box's edge no more: a joiner on both
+      // sides keeps their shapes.
+      for (const [before, after] of this.tied) {
+        if (JOINS.test([...before.textContent.replace(/\p{M}+$/u, "")].at(-1)) && JOINS.test([...after.textContent][0])) {
+          before.textContent += joiner;
+          after.textContent = joiner + after.textContent;
+        }
+      }
       if (types.includes("chars")) {
         for (const w of this.words) {
           const text = w.textContent;
           w.textContent = "";
-          for (const g of graphemes(text)) {
-            const c = box("lf-char");
-            c.textContent = g;
-            w.appendChild(c);
-            this.chars.push(c);
+          for (const part of partsOf(text)) {
+            const p = doc.createElement("span");
+            p.className = "lf-part";
+            p.style.whiteSpace = "nowrap";
+            w.appendChild(p);
+            for (const g of graphemes(part)) {
+              const c = box("lf-char");
+              c.textContent = g;
+              p.appendChild(c);
+              this.chars.push(c);
+            }
           }
-        }
-      }
-      if (types.includes("lines")) {
-        let top = null;
-        let line = null;
-        for (const w of this.words) {
-          const y = Math.round(w.offsetTop);
-          if (line === null || Math.abs(y - top) > 2) {
-            line = [];
-            this.lines.push(line);
-            top = y;
-          }
-          line.push(w);
         }
       }
       if (mask === "chars") this.chars.forEach(masked);
       else if (mask === "words" || mask === "lines") this.words.forEach(masked);
+    }
+    // Once the words are in their last place: between two boxes a line may
+    // break where their text gave no place to, and a comma after a run would
+    // begin a line. The word before it goes down with it. Then the words that
+    // stand on one line are known.
+    settle() {
+      const boxOf = (w) => (w.parentElement.className === "lf-mask" ? w.parentElement : w);
+      for (const [before, after] of this.tied.map((pair) => pair.map(boxOf))) {
+        if (after.offsetTop > before.offsetTop + before.offsetHeight / 2) before.before(before.ownerDocument.createElement("br"));
+      }
+      let top = null;
+      for (const w of this.words) {
+        const y = Math.round(boxOf(w).offsetTop);
+        if (top === null || Math.abs(y - top) > 2) {
+          this.lines.push([]);
+          top = y;
+        }
+        this.lines.at(-1).push(w);
+      }
+      return this;
     }
   }
 

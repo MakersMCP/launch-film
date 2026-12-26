@@ -10,7 +10,7 @@ const { spawn, spawnSync } = require("child_process");
 const { once } = require("events");
 const { findChrome } = require("../src/chrome");
 const { available, probe, readPixels } = require("../src/ffmpeg");
-const { makeStills, heroWords, parseTargets, galleryClips, TARGETS } = require("../src/stills");
+const { makeStills, siteOn, heroWords, parseTargets, galleryClips, TARGETS } = require("../src/stills");
 const motion = require("../src/motion");
 const { readBrand } = require("../src/brand");
 const { planFilm } = require("../src/plan");
@@ -67,6 +67,13 @@ test("the first picture says the opener whole where its title is not the brand's
   const hero = (lead) => motion.stillHtml({ kind: "hero", look: "launch", W: 1920, H: 1149, brand: {}, fonts, mark: { file: "mark.png", w: 560, h: 240 }, name: "Acme", lead, title: "*One place.*", site: "acme.example", screen: null, shots: [] }).html;
   assert.match(hero("Free kits for makers."), />Free kits for makers\.<br><span class="mk">One place\.<\/span><\/div>/);
   assert.doesNotMatch(hero(""), /<br>/);
+});
+
+test("the stills say the close's address as film.json has it, and the brand's own as a browser shows it", () => {
+  const brand = { host: "xn--ekerleme-mwb.com" };
+  assert.equal(siteOn({ site: "xn--ekerleme-mwb.com/tr" }, brand), "xn--ekerleme-mwb.com/tr");
+  for (const close of [undefined, {}, { site: "" }]) assert.equal(siteOn(close, brand), "\u015fekerleme.com");
+  assert.deepEqual([siteOn(undefined, null), siteOn(undefined, { host: "acme.example" })], ["", "acme.example"]);
 });
 
 test("every look lays out a hero, a hero with no words and a tile", () => {

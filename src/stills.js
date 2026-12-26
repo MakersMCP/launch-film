@@ -20,6 +20,7 @@ const { within, reason, save, still, through, newPath } = require("./out");
 // long (confine.js).
 const { said, saidPath, md } = require("./confine");
 const { cut } = require("./params");
+const { shownHost } = require("./stand");
 
 // What each target makes. kind: hero (mark, promise and screen), tile (the
 // mark alone) or frames (the film's scenes, for the rest of a gallery).
@@ -127,6 +128,10 @@ function realScreens(clips) {
 
 const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scene` : { screen: "the site's screen", shots: "the store screenshots", phone: "the phone", scroll: "the page scrolling", logo: "the logo close" }[clip.kind]);
 
+// The address on the stills: the close's, as film.json has it, else the
+// brand's own.
+const siteOn = (close, brand) => (close && close.site) || shownHost(brand && brand.host);
+
 // The first picture's words: { name, lead, title }. The opener's title is
 // most often the name, which the mark says (or the name itself, with no
 // mark), and the promise is its text, else the headline, else the brand's
@@ -179,7 +184,7 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
 
   const scene = (type) => clips.find((c) => c.kind === "scene" && c.scene && c.scene.type === type);
   const close = [...clips].reverse().find((c) => c.kind === "logo");
-  const site = (close && close.site) || (brand && brand.host) || "";
+  const site = siteOn(close, brand);
 
   // The mark, and an app's icon for the square thumbnail.
   const mark = await markFor({ logoFile: close ? close.logoFile : null, iconFile: close ? close.iconFile : null, brand, out: path.join(work, "mark.png"), notes, homes, what: "The stills" });
@@ -279,4 +284,4 @@ function stillsReport({ outDir, filmFile, look, made, notes }) {
   return lines.join("\n");
 }
 
-module.exports = { makeStills, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, TARGETS };
+module.exports = { makeStills, siteOn, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, TARGETS };

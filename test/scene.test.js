@@ -13,6 +13,17 @@ test("a scene with its fields passes and keeps its words", () => {
   assert.equal(scene.style, "launch");
 });
 
+// Without it a kicker of "iyi" in a Turkish film was drawn as "IYI": the word
+// has none of the letters the language was guessed by.
+test("a scene that names no language is in the film's, and in a film of none its letters tell", () => {
+  const langOf = (scene, lang) => parseScene({ type: "headline", title: "Kitap", kicker: "iyi", ...scene }, { lang }).scene.lang;
+  assert.equal(langOf({}, "tr"), "tr");
+  assert.equal(langOf({}, "tr-TR"), "tr");
+  assert.equal(langOf({ lang: "en" }, "tr"), "en");
+  assert.equal(langOf({ title: "Eşya" }, "de"), "de");
+  for (const none of [undefined, "", null, 7, "turkish"]) assert.deepEqual([langOf({}, none), langOf({ title: "Eşya" }, none)], ["en", "tr"], String(none));
+});
+
 test("missing and too long fields are named", () => {
   assert.match(parseScene({ type: "headline" }).problems.join(), /"title" is missing/);
   assert.match(parseScene({ type: "opener", title: "x".repeat(61) }).problems.join(), /longer than 60/);

@@ -33,7 +33,7 @@ require("../src/fonts").loadFont = async (family) => (family === "Acme Latin" ? 
 const { renderFilm, loadFilm, fontsFor } = require("../src/film");
 const { makeStills } = require("../src/stills");
 const { available, readPixels } = require("../src/ffmpeg");
-const { PLAIN, familiesFor, cjkFor, pageLang, wordsByKind, addressKind } = require("../src/stand");
+const { PLAIN, familiesFor, cjkFor, pageLang, wordsByKind, addressKind, shownHost } = require("../src/stand");
 const { TYPES, parseScene, iconSvg } = require("../src/scene");
 const { LOOKS, sceneHtml, logoHtml, stillHtml } = require("../src/motion");
 
@@ -229,6 +229,21 @@ test("the address on the closing card is judged in the type of the look", inChro
     const { stand } = await standOn(both, { look, clips: [{ type: "headline", title: "Pine Desk" }, { site: "\u015bwie\u017co.example" }] });
     for (const one of ["sans", "mono", "serif"]) assert.equal(stand[one] === PLAIN[one], one !== kind, `${look} ${one}`);
   }
+});
+
+test("a host is shown as a browser shows it, and a label that can be read as another site's in its coded form", () => {
+  const shown = (name) => shownHost(new URL(`https://${name}/`).hostname);
+  for (const name of ["\u015fekerleme.com", "b\u00fccher.example", "\u043f\u0440\u0438\u043c\u0435\u0440.example", "\u30ae\u30d5\u30c8shop.example", "acme-notes.example", "127.0.0.1", "[::1]"]) assert.equal(shown(name), name);
+  // A Cyrillic a in acme, a Greek omicron in notes.
+  assert.equal(shown("\u0430cme.example"), "xn--cme-5cd.example");
+  assert.equal(shown("n\u03bftes.\u015fekerleme.com"), `${new URL("https://n\u03bftes.com").hostname.split(".")[0]}.\u015fekerleme.com`);
+  // Wholly of Cyrillic letters that look like Latin ones, which stands in its
+  // letters where the host ends as one in Cyrillic does; a sign like a slash.
+  assert.equal(shown("\u0430\u0440\u0440\u04cf\u0435.com"), "xn--80ak6aa92e.com");
+  assert.equal(shown("\u0441\u0443\u0445\u043e.ru"), "\u0441\u0443\u0445\u043e.ru");
+  assert.equal(shown("acme.com\u2044login.example"), new URL("https://acme.com\u2044login.example").hostname);
+  // Coded forms that stand for no name stay.
+  assert.deepEqual(["xn--a.example", "", null].map(shownHost), ["xn--a.example", "", ""]);
 });
 
 const VIETNAMESE = ["DejaVu Sans Mono", "Liberation Mono", "Liberation Sans"];

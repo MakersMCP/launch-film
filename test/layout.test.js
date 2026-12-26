@@ -346,7 +346,10 @@ test("nothing is cut from a scene's words and cards once they are in place, and 
     const far = (k) => Math.abs(seen[k] - wanted[k]) > 8;
     let other = 0;
     for (let k = 0; k < seen.length; k += 4) if (far(k) || far(k + 1) || far(k + 2)) other++;
-    assert.ok(other < 120, `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
+    // The edges of letters are smoothed another way once the mask is gone: up
+    // to 71 pixels here and 165 on Ubuntu 22.04. A bigword cut at 0.15 em gave
+    // 1,248, and a card wiped in without room for its shadow at least 2,203.
+    assert.ok(other < 400, `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
   });
 });
 

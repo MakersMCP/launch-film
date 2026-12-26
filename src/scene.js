@@ -84,7 +84,7 @@ const TYPES = {
   code: { about: "a code card; code keeps its lines (up to 14)", need: { code: true } },
 };
 
-function parseScene(spec, { look = "launch", portrait = false, brand = {} } = {}) {
+function parseScene(spec, { look = "launch", portrait = false, brand = {}, lang = "" } = {}) {
   const problems = [];
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return { problems: ["a scene must be one JSON object"] };
   const type = String(spec.type || "");
@@ -204,7 +204,10 @@ function parseScene(spec, { look = "launch", portrait = false, brand = {} } = {}
     }
     scene.items.push(out);
   });
-  // Capitals follow the language: in Turkish "i" is "İ".
+  // Capitals follow the language: in Turkish "i" is "İ". A scene that names
+  // none is in the film's, `lang`, whose tag can say more ("tr-TR"), and in a
+  // film of none its letters tell.
+  if (!scene.lang) scene.lang = (/^[a-z]{2}(?=$|[-_])/i.exec(lang) || [""])[0].toLowerCase();
   if (!scene.lang) scene.lang = /[\u011f\u015f\u0131\u0130]/.test(JSON.stringify(spec)) ? "tr" : "en";
   return { scene, problems };
 }

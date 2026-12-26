@@ -150,7 +150,7 @@ function loadFilm(file) {
     // LAUNCH_FILM_CONFINE's (kit lessons 3.41).
     const clip = { index: i, kind: c.kind, seconds };
     if (c.kind === "scene") {
-      const { scene, problems: p } = parseScene(c.scene, { look: film.look, portrait: film.aspect === "9:16", brand: brandColours(brand) });
+      const { scene, problems: p } = parseScene(c.scene, { look: film.look, portrait: film.aspect === "9:16", brand: brandColours(brand), lang: film.lang });
       p.forEach((msg) => problems.push(`${at}.scene: ${msg}`));
       clip.parsed = scene;
       // Its words as film.json has them, which the stills say (stills.js).

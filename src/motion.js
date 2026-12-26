@@ -15,13 +15,21 @@
 
 const fs = require("fs");
 const path = require("path");
-const { PLAIN, RAW, pageLang, sceneWords } = require("./stand");
+const { PLAIN, pageLang, sceneWords } = require("./stand");
+const { UNSHOWN } = require("./unseen");
+const { RAW, JOINED, runsOf, written, isolated, mirrored, mirroredHtml, loosened, pointsAside } = require("./direction");
 
-// The timeline every page runs on, read once, as the first page is made:
-// never as this file loads, which build, judging a call, has done without
-// reading any file (bin/launch-film.js).
-let TIMELINE = null;
-const timelineTag = () => `<script>${(TIMELINE ??= fs.readFileSync(path.join(__dirname, "runtime", "timeline.js"), "utf8"))}</script>`;
+// What runs in the pages: the timeline, and the fitting of words to their
+// room. Each is read once, as the first page is made: never as this file
+// loads, which build, judging a call, has done without reading any file
+// (bin/launch-film.js).
+const READ = new Map();
+function runtimeTag(name) {
+  if (!READ.has(name)) READ.set(name, fs.readFileSync(path.join(__dirname, "runtime", name), "utf8"));
+  return `<script>${READ.get(name)}</script>`;
+}
+const timelineTag = () => runtimeTag("timeline.js");
+const fitTag = () => runtimeTag("fit.js");
 
 // ─── colour ────────────────────────────────────────────────────────────────
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(String(hex).replace("#", "").padEnd(6, "0").slice(k - 1, k + 1), 16));
@@ -171,6 +179,7 @@ LOOKS.journal = {
 .lk-journal .disc{background:transparent;box-shadow:inset 0 0 0 4px var(--accent)}
 .lk-journal .rule{height:1px;box-shadow:0 5px 0 var(--fg)}
 .lk-journal .chip{border-radius:2px;background:transparent;color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--fg)}`,
+  // The upright line stands where the lines of the page end, on either side.
   ground: (t, seed, port, size = null) => {
     const W = size ? size[0] : port ? 1080 : 1920;
     const x0 = port ? 84 : 120;
@@ -178,7 +187,7 @@ LOOKS.journal = {
       `<div class="abs" style="inset:0;background-image:${grainUrl(0.5)};opacity:.07"></div>` +
       `<i class="abs" data-a="grow-x" data-t="0.02" data-d="1" style="left:${x0}px;right:${x0}px;top:${port ? 180 : 64}px;height:1px;background:${t.fg};transform-origin:0 50%"></i>` +
       `<i class="abs" data-a="grow-x" data-t="0.08" data-d="1" style="left:${x0}px;right:${x0}px;top:${port ? 186 : 70}px;height:1px;background:${t.fg};transform-origin:0 50%"></i>` +
-      `<i class="abs" data-a="grow-y" data-t="0.1" data-d="1.1" data-o="50% 0%" style="left:${W - x0}px;top:${port ? 186 : 70}px;bottom:${port ? 300 : 60}px;width:1px;background:${t.line}"></i>`;
+      `<i class="abs" data-a="grow-y" data-t="0.1" data-d="1.1" data-o="50% 0%" style="inset-inline-start:${W - x0}px;top:${port ? 186 : 70}px;bottom:${port ? 300 : 60}px;width:1px;background:${t.line}"></i>`;
   },
 };
 
@@ -222,7 +231,33 @@ font-family:var(--body),var(--sans);font-weight:var(--bw);-webkit-font-smoothing
 .num{font-variant-numeric:tabular-nums lining-nums}
 `;
 
-// The browser side: fitting, splitting, and one paused timeline built from
+// What a page from right to left has besides (direction.js). An arrow between
+// two things and a trend line are drawn the other way round, and an icon that
+// is an arrow. A mark in italics leans the way of Latin letters, and those of
+// these scripts have none.
+const RTL_CSS = `.way{transform:scaleX(-1)}
+.lk-journal .mk{font-style:normal}.lk-journal .mk [dir=ltr],.lk-journal [dir=ltr] .mk{font-style:italic}
+`;
+// Letters that join have no space between them and no type of one width, whose
+// letters are pulled long. A line over a headline stands clear of the rule
+// under it: their ink goes further down than capitals do.
+const JOINED_CSS = `.joined .stage *{letter-spacing:0!important}
+.joined .label{font-family:var(--label),var(--sans)}
+.joined .kick{line-height:1.2;margin-top:-.08em}
+`;
+// Whether the words of a page are in letters that join, but for those in a run
+// of the other direction, which have it written on them.
+const joins = (words, rtl) => {
+  const text = words.join("\n");
+  return JOINED.test(text) && (rtl || !runsOf(text, false).length);
+};
+const extraCss = (rtl, joined) => `${rtl ? RTL_CSS : ""}${joined ? JOINED_CSS : ""}`;
+const rtlOf = (fonts) => Boolean(fonts && fonts.stand && fonts.stand.rtl);
+
+// The scripts whose letters stand alone, as a page's own pattern writes them.
+const STAND_ALONE = ["Latin", "Greek", "Cyrillic", "Hebrew", "Armenian", "Georgian", "Han", "Hiragana", "Katakana", "Hangul", "Bopomofo", "Common"].map((script) => `\\p{scx=${script}}`).join("");
+
+// The browser side: splitting, and one paused timeline built from
 // the elements' data-a (what), data-t (when), data-d (how long), data-s
 // (stagger) and data-to (where a card settles).
 const RUNTIME = String.raw`(() => {
@@ -248,23 +283,6 @@ function numberFormat(text) {
   };
   return { value, show };
 }
-// Shrinks an element's type until its words fit its box.
-// A block whose height flows with its lines is checked for width alone:
-// accents and descenders reach past a tight line box, and that overflow is
-// not a word that does not fit.
-function fit(el) {
-  const min = parseFloat(el.dataset.fit) || 20;
-  const fixedHeight = Boolean(el.style.height) && el.style.height !== "auto";
-  let size = parseFloat(getComputedStyle(el).fontSize);
-  for (let i = 0; i < 60; i++) {
-    const over = el.scrollWidth > el.clientWidth + 1 || (fixedHeight && el.scrollHeight > el.clientHeight + Math.max(4, size * 0.2));
-    if (!over || size <= min) break;
-    size = Math.max(min, size * 0.95);
-    el.style.fontSize = size + "px";
-  }
-  // One size for a group (the cards of a row): the smallest of them.
-  if (el.dataset.group) el.dataset.size = size;
-}
 const E = { out: "expo.out", soft: "power3.out", io: "power2.inOut", back: "back.out(1.5)", pop: "back.out(2.2)" };
 // The content block, measured once its words fit: centred in the room above
 // the margins, and grown into it (up to 1.3x) or shrunk to fit it.
@@ -272,49 +290,150 @@ function compose() {
   const c = document.querySelector(".content");
   if (!c || !C.compose) return;
   // Type is measured by its ink (its box may be taller than its lines).
-  const rectOf = (el) => {
-    if (!el.matches(".fit,.title,.body")) return el.getBoundingClientRect();
+  const inkOf = (el) => {
     const range = document.createRange();
     range.selectNodeContents(el);
-    const r = range.getBoundingClientRect();
+    return range.getBoundingClientRect();
+  };
+  const rectOf = (el) => {
+    const r = el.matches(".fit,.title,.body") ? inkOf(el) : el.getBoundingClientRect();
     return r.width > 2 ? r : el.getBoundingClientRect();
   };
   const boxes = [...c.children].filter((el) => !el.classList.contains("free")).map(rectOf).filter((r) => r.width > 0 && r.height > 0 && (r.width > 2 || r.height > 2));
   if (!boxes.length) return;
-  const B = { x: Math.min(...boxes.map((r) => r.left)), y: Math.min(...boxes.map((r) => r.top)), x2: Math.max(...boxes.map((r) => r.right)), y2: Math.max(...boxes.map((r) => r.bottom)) };
-  B.w = B.x2 - B.x;
-  B.h = B.y2 - B.y;
+  const placed = (boxes, U) => {
+    const B = { x: Math.min(...boxes.map((r) => r.left)), y: Math.min(...boxes.map((r) => r.top)), x2: Math.max(...boxes.map((r) => r.right)), y2: Math.max(...boxes.map((r) => r.bottom)) };
+    B.w = B.x2 - B.x;
+    B.h = B.y2 - B.y;
+    const s = Math.max(0.6, Math.min(C.grow, U.w / B.w, U.h / B.h));
+    const centred = Math.abs((B.x + B.x2) / 2 - C.W / 2) < 60;
+    const start = C.rtl ? Math.min(U.x + U.w, Math.max(B.x2, U.x + s * B.w)) - s * B.w : Math.max(U.x, Math.min(B.x, U.x + U.w - s * B.w));
+    const left = centred ? (C.W - s * B.w) / 2 : start;
+    const top = U.y + (U.h - s * B.h) / 2;
+    return { s, top, x: left - s * B.x, y: top - s * B.y };
+  };
   const U = C.room;
-  const s = Math.max(0.6, Math.min(C.grow, U.w / B.w, U.h / B.h));
-  const centred = Math.abs((B.x + B.x2) / 2 - C.W / 2) < 60;
-  const left = centred ? (C.W - s * B.w) / 2 : Math.max(U.x, Math.min(B.x, U.x + U.w - s * B.w));
-  const top = U.y + (U.h - s * B.h) / 2;
+  let at = placed(boxes, U);
+  // Words that go on past their box, as a bar's value may, are measured with
+  // the rest where they would pass the margin.
+  const passes = (r) => (C.rtl ? at.x + at.s * r.left < U.x - 12 : at.x + at.s * r.right > U.x + U.w + 12);
+  const past = [...c.children].filter((el) => el.dataset.room).map(inkOf).filter(passes);
+  if (past.length) at = placed([...boxes, ...past], U);
+  // A block whose letters would reach the lines at the head of its page keeps
+  // under them.
+  const rise = C.under ? Math.max(0, at.top - (at.y + at.s * inkTop(c))) : 0;
+  if (at.top - rise < C.under) at = placed([...boxes, ...past], { ...U, y: C.under + rise, h: U.y + U.h - C.under - rise });
   c.style.transformOrigin = "0 0";
-  c.style.transform = "translate(" + (left - s * B.x) + "px," + (top - s * B.y) + "px) scale(" + s + ")";
-  c.dataset.scale = s.toFixed(3);
+  c.style.transform = "translate(" + at.x + "px," + at.y + "px) scale(" + at.s + ")";
+  c.dataset.scale = at.s.toFixed(3);
 }
+// Letters that stand alone come in one by one. Those of other scripts join, as
+// in Arabic, or form groups, as in Hindi and Thai: their words come in whole.
+const NOT_ALONE = /[^\P{L}${STAND_ALONE}]/u;
+// What moves from one side to the other, or turns in depth, goes the other way
+// in a page from right to left.
+const WAY = C.rtl ? -1 : 1;
+// The letters of an element as they stand, one line under the other. A joiner
+// that keeps letters joined between two boxes is none of them.
+function linesOf(el) {
+  const joiner = String.fromCodePoint(0x200d);
+  const range = document.createRange();
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let said = "";
+  let top = null;
+  while (walk.nextNode()) {
+    for (const { 0: letter, index } of walk.currentNode.data.matchAll(/\S/gu)) {
+      if (letter === joiner) continue;
+      range.setStart(walk.currentNode, index);
+      range.setEnd(walk.currentNode, index + letter.length);
+      const box = range.getBoundingClientRect();
+      if (top !== null && Math.abs(box.top - top) > box.height / 2) said += "\n";
+      said += letter;
+      top = box.top;
+    }
+  }
+  return said;
+}
+// Words that are crossed out have a stroke through each of their lines, one
+// after another: one alone stood under the first line or between two. A word of
+// a script that is written without blanks may go on over several lines.
+function strikeLines(stroke, words) {
+  const text = stroke.previousElementSibling;
+  const block = text.getBoundingClientRect();
+  const scale = block.width / text.offsetWidth;
+  const lines = [];
+  const range = document.createRange();
+  for (const word of words) {
+    range.selectNodeContents(word);
+    for (const box of range.getClientRects()) {
+      if (lines.length && box.top < lines.at(-1)[0].top + box.height / 2) lines.at(-1).push(box);
+      else lines.push([box]);
+    }
+  }
+  lines.forEach((boxes, i) => {
+    const from = (Math.min(...boxes.map((box) => box.left)) - block.left) / scale - 8;
+    const to = (Math.max(...boxes.map((box) => box.right)) - block.left) / scale + 8;
+    const top = (boxes[0].top + 0.52 * boxes[0].height - block.top) / scale;
+    const own = i ? stroke.cloneNode() : stroke;
+    Object.assign(own.style, { left: text.offsetLeft + from + "px", right: "auto", width: to - from + "px", top: text.offsetTop + top + "px" });
+    own.dataset.t = Number(stroke.dataset.t) + (i ? 0.1 : 0);
+    if (i) stroke.after(own);
+    stroke = own;
+  });
+}
+const turnedTo = (el) => {
+  const to = JSON.parse(el.dataset.to || "{}");
+  if (to.rotationY) to.rotationY *= WAY;
+  return to;
+};
 let master = null;
 let built = false;
 function build() {
   if (built) return;
   built = true;
   try {
-    $$("[data-fit]").forEach(fit);
-    const groups = {};
-    $$("[data-group]").forEach((el) => { const g = el.dataset.group; groups[g] = Math.min(groups[g] || 1e9, parseFloat(el.dataset.size || 1e9)); });
-    $$("[data-group]").forEach((el) => { el.style.fontSize = groups[el.dataset.group] + "px"; });
-    compose();
+    // A line that is typed out is one text, so letters that join in a part of
+    // it take the space from between all of it.
+    for (const el of $$('[data-a="type"]')) if (el.querySelector("[dir][style]")) el.style.letterSpacing = "0";
     gsap.registerPlugin(SplitText, DrawSVGPlugin);
+    const styled = $$("#world *").map((el) => [el, el.getAttribute("style"), el.getAttribute("class")]);
+    const place = () => {
+      fitWords();
+      compose();
+      clearWords();
+    };
+    place();
+    // Words that come in piece by piece stand in a box each, or in one for each
+    // letter, and lines of boxes do not all break where the lines of their text
+    // did. Where one does not, room is found once more, for the boxes.
+    const splits = new Map();
+    let moved = false;
+    for (const el of $$('[data-a^="rise"]')) {
+      const { a } = el.dataset;
+      const type = a === "rise-lines" ? "lines" : a === "rise-chars" && !NOT_ALONE.test(el.textContent) ? "chars" : "words";
+      const lines = linesOf(el);
+      splits.set(el, { type, split: new SplitText(el, { type: type === "chars" ? "words,chars" : type, mask: type }) });
+      moved ||= linesOf(el) !== lines;
+    }
+    if (moved) {
+      const put = (el, name, value) => (value === null ? el.removeAttribute(name) : el.setAttribute(name, value));
+      for (const [el, style, cls] of styled) {
+        put(el, "style", style);
+        put(el, "class", cls);
+      }
+      place();
+    }
+    for (const { split } of splits.values()) split.settle();
+    for (const stroke of $$(".cp-strike")) strikeLines(stroke, splits.get(stroke.previousElementSibling).split.words);
     master = gsap.timeline({ paused: true });
     const T = C.tempo;
     for (const el of $$("[data-a]")) {
       const a = el.dataset.a;
       const t = parseFloat(el.dataset.t || 0) * T;
       const d = parseFloat(el.dataset.d || 0.9) * Math.max(0.7, T);
-      const s = parseFloat(el.dataset.s || 0.07) * T;
-      if (a === "rise" || a === "rise-chars" || a === "rise-lines") {
-        const type = a === "rise-chars" ? "chars" : a === "rise-lines" ? "lines" : "words";
-        const split = new SplitText(el, { type: type === "chars" ? "words,chars" : type, mask: type });
+      if (splits.has(el)) {
+        const { type, split } = splits.get(el);
+        const s = parseFloat(el.dataset.s || 0.07) * T * (a === "rise-chars" && type === "words" ? 3 : 1);
         master.from(split[type], { yPercent: 118, rotate: type === "chars" ? 4 : 0, duration: d, ease: E.out, stagger: s }, t);
         // A word waits unseen: the light round a marked one reaches over the
         // foot it waits behind.
@@ -326,23 +445,23 @@ function build() {
       } else if (a === "fade") master.from(el, { opacity: 0, duration: d, ease: E.soft }, t);
       else if (a === "up") master.from(el, { y: parseFloat(el.dataset.y || 40), opacity: 0, duration: d, ease: E.out }, t);
       else if (a === "down") master.from(el, { y: -parseFloat(el.dataset.y || 30), opacity: 0, duration: d, ease: E.out }, t);
-      else if (a === "left") master.from(el, { x: -parseFloat(el.dataset.y || 80), opacity: 0, duration: d, ease: E.out }, t);
-      else if (a === "right") master.from(el, { x: parseFloat(el.dataset.y || 80), opacity: 0, duration: d, ease: E.out }, t);
+      else if (a === "left") master.from(el, { x: -parseFloat(el.dataset.y || 80) * WAY, opacity: 0, duration: d, ease: E.out }, t);
+      else if (a === "right") master.from(el, { x: parseFloat(el.dataset.y || 80) * WAY, opacity: 0, duration: d, ease: E.out }, t);
       else if (a === "pop") master.from(el, { scale: parseFloat(el.dataset.from || 0.4), opacity: 0, duration: d, ease: E.pop }, t);
       else if (a === "zoom") master.from(el, { scale: parseFloat(el.dataset.from || 1.25), opacity: 0, duration: d, ease: E.out }, t);
       else if (a === "card") {
-        const to = JSON.parse(el.dataset.to || "{}");
+        const to = turnedTo(el);
         master.fromTo(el, { z: -900, rotationX: 22, rotationY: (to.rotationY || 0) * 2.4, y: 150, opacity: 0 },
           { z: 0, rotationX: 0, y: 0, opacity: 1, ...to, duration: d * 1.5, ease: E.out }, t);
       } else if (a === "flip") master.from(el, { rotationX: -96, transformOrigin: "50% 0%", opacity: 0, duration: d, ease: E.back }, t);
       // What stands round the box, a ring or a shadow, is wiped in with it: a
       // clip at the box's own edge left it out for good.
-      else if (a === "wipe") master.fromTo(el, { clipPath: "inset(-40% 140% -40% -40%)" }, { clipPath: "inset(-40% -40% -40% -40%)", duration: d, ease: E.out }, t);
+      else if (a === "wipe") master.fromTo(el, { clipPath: C.rtl ? "inset(-40% -40% -40% 140%)" : "inset(-40% 140% -40% -40%)" }, { clipPath: "inset(-40% -40% -40% -40%)", duration: d, ease: E.out }, t);
       else if (a === "wipe-up") master.fromTo(el, { clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0% 0 0 0)", duration: d, ease: E.out }, t);
-      else if (a === "grow-x") master.from(el, { scaleX: 0, transformOrigin: el.dataset.o || "0% 50%", duration: d, ease: E.out }, t);
+      else if (a === "grow-x") master.from(el, { scaleX: 0, transformOrigin: el.dataset.o || (C.rtl ? "100% 50%" : "0% 50%"), duration: d, ease: E.out }, t);
       else if (a === "grow-y") master.from(el, { scaleY: 0, transformOrigin: el.dataset.o || "50% 100%", duration: d, ease: E.out }, t);
       else if (a === "draw") master.from(el, { drawSVG: el.dataset.from || "0%", duration: d, ease: el.dataset.e || E.io }, t);
-      else if (a === "to") master.to(el, { ...JSON.parse(el.dataset.to || "{}"), duration: d, ease: el.dataset.e ? (E[el.dataset.e] || el.dataset.e) : E.out }, t);
+      else if (a === "to") master.to(el, { ...turnedTo(el), duration: d, ease: el.dataset.e ? (E[el.dataset.e] || el.dataset.e) : E.out }, t);
       else if (a === "count") {
         const text = el.dataset.v;
         const f = numberFormat(text);
@@ -359,11 +478,13 @@ function build() {
         const signs = el.dataset.signs || "0123456789#%&@$";
         const o = { p: 0 };
         const chars = [...text];
-        el.textContent = chars.map((c) => (c === " " ? " " : signs[Math.floor(rnd() * signs.length)])).join("");
+        // A space, and the marks that hold a number's direction.
+        const stays = (c) => /[\s${UNSHOWN}]/u.test(c);
+        el.textContent = chars.map((c) => (stays(c) ? c : signs[Math.floor(rnd() * signs.length)])).join("");
         master.to(o, { p: 1, duration: d * 1.2, ease: "none", onUpdate() {
           if (this.progress() >= 1) return void (el.textContent = text);
           const locked = Math.floor(o.p * (chars.length + 0.999));
-          el.textContent = chars.map((c, i) => (i < locked || c === " " ? c : signs[Math.floor(rnd() * signs.length)])).join("");
+          el.textContent = chars.map((c, i) => (i < locked || stays(c) ? c : signs[Math.floor(rnd() * signs.length)])).join("");
         } }, t);
       } else if (a === "type") {
         const text = el.dataset.v;
@@ -414,12 +535,13 @@ document.fonts.ready.then(() => requestAnimationFrame(tick));
 
 // ─── text helpers given to the types ───────────────────────────────────────
 // Separators stay at the end of a line, glued to the word before them, and
-// handles, addresses and e-mails (stand.js, RAW) keep their case under a
+// handles, addresses and e-mails (direction.js, RAW) keep their case under a
 // capitals label.
 const glue = (text) => String(text).replace(/\s+([\u00B7\u2022|\u2013\u2014])(?=\s)/g, "\u00A0$1");
-const keep = (text) => glue(text).split(/(\s+)/).map((w) => (RAW.test(w) ? `<span class="raw">${esc(w)}</span>` : esc(w))).join("");
-// *Marked* words become .mk spans; punctuation against a mark goes into it.
-function marked(text) {
+const kept = (text) => text.split(/(\s+)/).map((w) => (RAW.test(w) ? `<span class="raw">${esc(w)}</span>` : esc(w))).join("");
+// *Marked* words: { said, marks }, the text without its asterisks and where
+// they stood; punctuation against a mark goes into it.
+function marksIn(text) {
   const parts = glue(text).split(/(\*[^*]+\*)/).filter(Boolean);
   for (let p = 0; p < parts.length; p++) {
     if (!/^\*[^*]+\*$/.test(parts[p])) continue;
@@ -429,8 +551,29 @@ function marked(text) {
       parts[p + 1] = parts[p + 1].slice(after[0].length);
     }
   }
-  return parts.filter(Boolean).map((part) => (/^\*[^*]+\*$/.test(part) ? `<span class="mk">${keep(part.slice(1, -1))}</span>` : keep(part))).join("");
+  const marks = [];
+  let said = "";
+  for (const part of parts) {
+    const own = /^\*[^*]+\*$/.test(part) ? part.slice(1, -1) : part;
+    if (own !== part) marks.push({ from: said.length, to: said.length + own.length });
+    said += own;
+  }
+  return { said, marks };
 }
+// The words of a page from left to right, or from right to left (direction.js):
+// keep, with its handles and separators; marked, with its marks as .mk spans
+// too; words, as they are; and typed, for an attribute whose words the page
+// writes itself.
+const wordsOf = (rtl) => ({
+  keep: (text) => written(glue(text), rtl, kept),
+  marked: (text) => {
+    const { said, marks } = marksIn(text);
+    return written(said, rtl, kept, marks);
+  },
+  words: (text) => written(String(text), rtl, esc),
+  typed: (text) => esc(isolated(String(text), rtl)),
+});
+const iconIn = (icon, rtl) => (name, weight = "fill") => (name ? `<span class="ic${rtl && pointsAside(name) ? " way" : ""}">${icon(name, weight, "")}</span>` : "");
 const plainText = (text) => String(text || "").replace(/\*/g, "");
 
 function hash(text) {
@@ -509,12 +652,13 @@ function sceneHtml(scene, { fonts, seconds = 6, icon }) {
   const cues = [];
   let rand = seed;
   const fam = look.family || scene.style;
+  const rtl = rtlOf(fonts);
   const k = {
     W, H, port, look: scene.style, fam, t, seed, seconds, tempo, safe: port ? SAFE.port : SAFE.land,
     lang: scene.lang, titleLang: scene.titleLang,
     sz: (land, portrait) => (port ? portrait : land),
-    esc, keep, marked, plain: plainText,
-    icon: (name, weight = "fill") => (name ? `<span class="ic">${icon(name, weight, "")}</span>` : ""),
+    esc, ...wordsOf(rtl), plain: plainText, rtl,
+    icon: iconIn(icon, rtl),
     rnd: () => ((rand = (Math.imul(rand, 1664525) + 1013904223) >>> 0) / 4294967296),
     cue: (sfx, at, volume = 0.45) => cues.push({ sfx, at: at * tempo, volume }),
     rgba, mix, turn, readable, contrast,
@@ -529,14 +673,19 @@ function sceneHtml(scene, { fonts, seconds = 6, icon }) {
   const end = Math.min(seconds, (out.end || 2.4) * tempo + 0.35);
   const safe = port ? SAFE.port : SAFE.land;
   const room = { x: safe.x, y: safe.top, w: W - 2 * safe.x, h: H - safe.top - safe.bottom };
-  const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: out.grow || 1.3, compose: out.compose !== false };
-  const html = `<!doctype html><html lang="${esc(pageLang(scene.lang, sceneWords(scene).join(" "), fonts.stand))}"><head><meta charset="utf-8">
+  const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: out.grow || 1.3, under: out.under || 0, compose: out.compose !== false, ...(rtl ? { rtl } : {}) };
+  // A type is laid out from left to right, and mirrored as a whole.
+  const words = sceneWords(scene);
+  const joined = joins(words, rtl);
+  const laid = (turn) => (text) => (joined ? loosened : String)(rtl ? turn(text) : text);
+  const [cssOf, htmlOf] = [laid(mirrored), laid(mirroredHtml)];
+  const html = `<!doctype html><html lang="${esc(pageLang(scene.lang, words.join(" "), fonts.stand))}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
 ${timelineTag()}
-<style>${fonts.css}${BASE_CSS(t, port, fonts)}${TYPES.KIT_CSS(k)}${out.css || ""}${look.css ? look.css(t) : ""}</style></head>
-<body class="lk-${scene.style} fam-${fam} t-${scene.type} ${port ? "port" : "land"}">
-<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, port) : groundHtml(fam, t, seed, port)}</div><div class="world" id="world">${out.deco || ""}<div class="content">${out.html}</div></div>
+<style>${fonts.css}${joined ? loosened(BASE_CSS(t, port, fonts)) : BASE_CSS(t, port, fonts)}${cssOf(TYPES.KIT_CSS(k))}${cssOf(out.css || "")}${look.css ? look.css(t) : ""}${extraCss(rtl, joined)}</style></head>
+<body class="lk-${scene.style} fam-${fam} t-${scene.type} ${port ? "port" : "land"}${joined ? " joined" : ""}">
+<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, port) : groundHtml(fam, t, seed, port)}</div><div class="world" id="world">${htmlOf(out.deco || "")}<div class="content">${htmlOf(out.html)}</div></div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
-<script>window.__V2=${JSON.stringify(config)};</script><script>${RUNTIME}</script>
+<script>window.__V2=${JSON.stringify(config)};</script>${fitTag()}<script>${RUNTIME}</script>
 </body></html>`;
   return { html, end, cues, W, H };
 }
@@ -752,6 +901,7 @@ function logoHtml(close, { fonts, seconds = 5, icon }) {
   const port = Boolean(close.portrait);
   const [W, H] = port ? FRAME.port : FRAME.land;
   const fam = look.family || close.style;
+  const rtl = rtlOf(fonts);
   // An even seed: pop closes on the brand's own field, never on cream.
   const h = hash(`logo|${Math.round(close.mark.w)}x${Math.round(close.mark.h)}|${close.site || ""}`);
   const seed = h - (h % 2);
@@ -769,6 +919,9 @@ function logoHtml(close, { fonts, seconds = 5, icon }) {
   const siteSize = port ? 48 : 40;
   const gap = port ? 56 : 44;
   const siteH = Math.round(siteSize * 1.2 + 30);
+  // The widest an address may be, with what stands round it, for a page that
+  // compose makes no smaller than 0.6 of its size.
+  const siteMost = Math.round(room.w / 0.6 - 60);
   // Where the mark settles once compose has centred the group in the room.
   const cy = room.y + room.h / 2 - (site ? (gap + siteH + (fam === "gridline" ? 30 : 0)) / 2 : 0);
   const A = (a, at, d, more = "") => ` data-a="${a}" data-t="${at}" data-d="${d}"${more}`;
@@ -794,8 +947,8 @@ function logoHtml(close, { fonts, seconds = 5, icon }) {
   const bar = fam === "gridline" ? `<i class="lg-bar"${A("grow-x", 0.92, 0.7)} data-o="50% 50%"></i>` : "";
   const glyph = { launch: "globe-simple", aurora: "globe-simple", gridline: "arrow-right", pop: "hand-pointing" }[fam];
   const siteHtml = site
-    ? `<div class="lg-site-hold"${fam === "pop" ? A("pop", 1, 0.7) + ` data-from="0.5"` : A("up", 1.22, 0.8) + ` data-y="22"`}><div class="lg-site">` +
-      `${close.style === "journal" ? "" : `<span class="ic">${icon(glyph, "bold", "")}</span>`}<span>${esc(site)}</span></div></div>`
+    ? `<div class="lg-site-hold"${fam === "pop" ? A("pop", 1, 0.7) + ` data-from="0.5"` : A("up", 1.22, 0.8) + ` data-y="22"`}><div class="lg-site" data-fit="26" data-room="${siteMost}" data-or>` +
+      `${close.style === "journal" ? "" : iconIn(icon, rtl)(glyph, "bold")}<span${rtl ? ' dir="ltr"' : ""}>${esc(site)}</span></div></div>`
     : "";
   // A glow behind the mark (launch, aurora), and the page's rules (gridline).
   const glowR = Math.round(Math.max(mw, mh + (plated ? 2 * padY : 0)) * (port ? 0.95 : 0.8));
@@ -813,19 +966,20 @@ function logoHtml(close, { fonts, seconds = 5, icon }) {
 .lg-sheen{-webkit-mask:url(${esc(close.mark.file)}) 0 0/100% 100% no-repeat;mask:url(${esc(close.mark.file)}) 0 0/100% 100% no-repeat;
 background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,${fam === "launch" || fam === "aurora" ? 0.75 : 0.6}) 50%,transparent 58%) 100% 0/300% 100% no-repeat}
 .lg-site{display:inline-flex;align-items:center;gap:14px;font-size:${siteSize}px;line-height:1.2;white-space:nowrap}
+.lg-site.or{max-width:${siteMost + 60}px;white-space:normal}.lg-site.or span:last-child{min-width:0}
 .lg-site .ic{width:1.05em;height:1.05em}
 .lg-bar{display:block;margin:${close.style === "journal" ? "0" : `-${Math.round(gap * 0.4)}px 0`}}
-${markCss}`;
+${rtl ? `${mirrored(markCss)}${RTL_CSS}` : markCss}`;
   const end = Math.min(seconds, 1.95 * tempo + 0.35);
   const cues = CLOSE_SFX[fam].filter(([sfx, at]) => (sfx !== "sparkle" || light) && (site || at < 1.2)).map(([sfx, at, volume]) => ({ sfx, at: +(at * tempo).toFixed(3), volume }));
-  const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: 1, compose: true };
-  const html = `<!doctype html><html lang="${esc(pageLang(close.lang, site, fonts.stand))}"><head><meta charset="utf-8">
+  const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: 1, compose: true, ...(rtl ? { rtl } : {}) };
+  const html = `<!doctype html><html lang="${esc(pageLang(close.lang, site, fonts.stand))}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
 ${timelineTag()}
 <style>${fonts.css}${BASE_CSS(t, port, fonts)}${css}${look.css ? look.css(t) : ""}</style></head>
 <body class="lk-${close.style} fam-${fam} t-logo ${port ? "port" : "land"}">
 <div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, port) : groundHtml(fam, t, seed, port)}</div><div class="world" id="world">${deco}<div class="content"><div class="lg">${hold}${bar}${siteHtml}</div></div></div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
-<script>window.__V2=${JSON.stringify(config)};</script><script>${RUNTIME}</script>
+<script>window.__V2=${JSON.stringify(config)};</script>${fitTag()}<script>${RUNTIME}</script>
 </body></html>`;
   return { html, end, cues, W, H, plated };
 }
@@ -1052,8 +1206,11 @@ function galleryHtml({ look: lookName, port, seconds, accent, images, fonts = nu
   const { cards: laid, total, column } = layShots(shots.map((im) => im.w / im.h), { w: W * 0.9, h: ch, gap: port ? 40 : 64, tall: port ? H + 120 - 2 * SAFE.port.bottom : ch });
   const r = Math.round(Math.min(...laid.map((c) => Math.min(c.w, c.h))) * 0.07);
   const mid = (n - 1) / 2;
+  // The first picture stands first for who reads from right to left too.
+  if (rtlOf(fonts)) for (const c of laid) c.x = W * 0.9 - c.x - c.w;
+  const way = rtlOf(fonts) ? -1 : 1;
   const cards = laid.map((c, i) => {
-    const off = i - mid;
+    const off = (i - mid) * way;
     return { i, w: Math.round(c.w), h: Math.round(c.h), x: Math.round(W * 0.05 + c.x), y: Math.round((H - ch) / 2 - (port ? 60 : 0) + c.y), off,
       rest: column ? { rotation: 0, rotationY: 0, z: 0 } : fam === "pop" ? { rotation: off * 4, rotationY: 0, z: off ? -40 : 40 } : fam === "gridline" ? { rotation: 0, rotationY: 0, z: off ? -30 : 30 } : { rotation: 0, rotationY: -off * 16, z: off ? -90 : 50 } };
   });
@@ -1133,6 +1290,8 @@ function stillHtml(spec) {
   const b = spec.brand || {};
   const t = look.tokens({ accent: b.accent || null, background: b.background || null, accent2: b.accent2 || null }, seed);
   const fonts = spec.fonts;
+  const rtl = rtlOf(fonts);
+  const said = wordsOf(rtl);
   const words = spec.words !== false;
   const m = Math.round(W * 0.0625);
   const mv = Math.max(44, Math.round(H * 0.11));
@@ -1156,12 +1315,12 @@ function stillHtml(spec) {
     const img = `<div class="st-mark${mark.icon ? " icon" : ""}" style="width:${mw}px;height:${mh}px"><img src="${esc(mark.file)}" alt=""></div>`;
     markHtml = plated ? `<div class="lg-plate" style="background:${mark.ground};padding:${Math.max(16, Math.round(0.3 * mh))}px ${Math.max(28, Math.round(0.12 * mw + 20))}px">${img}</div>` : img;
   }
-  const name = !mark && spec.name ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : 0.07))}px">${esc(spec.name)}</div>` : "";
+  const name = !mark && spec.name ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : 0.07))}px">${said.words(spec.name)}</div>` : "";
   const titleSize = Math.max(40, Math.round(H * (pic ? 0.08 : 0.1)));
   const title = words && spec.title && !tile
-    ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${Math.round(titleSize * (spec.lead ? 4.2 : 3.15))}px;font-size:${titleSize}px">${spec.lead ? `${marked(spec.lead)}<br>` : ""}${marked(spec.title)}</div>` : "";
+    ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${Math.round(titleSize * (spec.lead ? 4.2 : 3.15))}px;font-size:${titleSize}px">${spec.lead ? `${said.marked(spec.lead)}<br>` : ""}${said.marked(spec.title)}</div>` : "";
   const siteSize = Math.max(22, Math.min(36, Math.round(H * 0.032)));
-  const site = words && spec.site && !tile ? `<div class="lg-site st-site">${esc(spec.site)}</div>` : "";
+  const site = words && spec.site && !tile ? `<div class="lg-site st-site"><span data-fit data-min="20"${rtl ? ' dir="ltr"' : ""}>${esc(spec.site)}</span></div>` : "";
   const block = `<div class="st-words${pic ? "" : " middle"}" style="${pic ? `left:${m}px;width:${textW}px` : `left:${Math.round((W - textW) / 2)}px;width:${textW}px`}">${markHtml}${name}${title}${site}</div>`;
 
   // The product: the site's screen in a window, or the store screenshots.
@@ -1216,8 +1375,7 @@ function stillHtml(spec) {
   // it the glow behind a window cut into it, and the first store screenshot's
   // edge stood out before the middle one.
   const flat = fam === "launch" || fam === "aurora" ? ".world{transform-style:flat;perspective:2100px;perspective-origin:50% 44%}\n" : "";
-  const css = `${fonts.css}${BASE_CSS(t, false, fonts, [W, H])}
-${closeStyles(fam, spec.look, t, { barW: 0, siteSize })}
+  const css = `${closeStyles(fam, spec.look, t, { barW: 0, siteSize })}
 ${flat}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:${Math.round(H * 0.045)}px}
 .st-words.middle{align-items:center;text-align:center}
 .st-words>*{flex:none}
@@ -1228,6 +1386,7 @@ ${flat}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction
 .st-title{line-height:1.02}
 .st-name{line-height:1}
 .lg-site{display:inline-flex;align-items:center;font-size:${siteSize}px;line-height:1.2;white-space:nowrap;padding-top:${Math.round(siteSize * 0.35)}px;padding-bottom:${Math.round(siteSize * 0.35)}px}
+.st-site{max-width:100%}.st-site span{min-width:0;overflow-wrap:anywhere}
 .st-win{position:absolute;overflow:hidden;background:#fff;transform-origin:50% 50%}
 .st-win .bar{position:absolute;left:0;right:0;top:0;background:${t.dark ? "#171A26" : "#F3F3F6"};border-bottom:1px solid ${t.dark ? "rgba(255,255,255,.08)" : "#E2E3EA"};display:flex;align-items:center;gap:10px;padding-left:20px}
 .st-win .bar i{width:13px;height:13px;border-radius:50%;display:block}
@@ -1237,6 +1396,10 @@ ${flat}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction
 ${shotStyle}
 .tile{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}`;
   const body = tile ? `<div class="tile">${markHtml || name}</div>` : `${behind}${product}${block}`;
+  // The words stand at the right and the pictures at the left in a film from
+  // right to left. A window keeps its dots where they are, as its picture.
+  const joined = joins([spec.name, spec.lead, spec.title].map((text) => text || ""), rtl);
+  const [ownCss, ownBody] = rtl ? [`${mirrored(joined ? loosened(css) : css)}.st-win .bar{direction:ltr;padding:0 20px}`, mirroredHtml(body)] : [css, body];
   // Type that does not fit its box is made smaller, once, then the box hugs
   // it. Descenders reach past a tight line box; that is not overflow.
   const fit = String.raw`window.__fit = () => {
@@ -1244,21 +1407,27 @@ ${shotStyle}
     if (el.dataset.done) continue;
     const min = parseFloat(el.dataset.min) || 20;
     let size = parseFloat(getComputedStyle(el).fontSize);
-    for (let i = 0; i < 80 && size > min && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + size * 0.2); i++) {
+    const over = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + size * 0.2;
+    openLines([el]);
+    for (let i = 0; i < 80 && size > min && over(); i++) {
       size *= 0.96;
       el.style.fontSize = size + "px";
     }
+    openLines([el]);
+    // An address longer than its room even so goes on in a second line.
+    if (over()) el.style.whiteSpace = "normal";
     el.style.height = "auto";
     el.dataset.done = "1";
   }
 };
 document.fonts.ready.then(() => window.__fit());`;
-  const html = `<!doctype html><html lang="${esc(pageLang(spec.lang, [spec.name, spec.lead, spec.title, spec.site].join(" "), fonts.stand))}"><head><meta charset="utf-8">
-<style>${css}${look.css ? look.css(t) : ""}</style></head>
-<body class="lk-${spec.look} fam-${fam} t-still">
-<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, [W, H]) : groundHtml(fam, t, seed, false, [W, H])}</div><div class="world">${body}</div>
+  const html = `<!doctype html><html lang="${esc(pageLang(spec.lang, [spec.name, spec.lead, spec.title, spec.site].join(" "), fonts.stand))}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
+<style>${fonts.css}${BASE_CSS(t, false, fonts, [W, H])}
+${ownCss}${look.css ? look.css(t) : ""}${extraCss(rtl, joined)}</style></head>
+<body class="lk-${spec.look} fam-${fam} t-still${joined ? " joined" : ""}">
+<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, [W, H]) : groundHtml(fam, t, seed, false, [W, H])}</div><div class="world">${ownBody}</div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
-<script>${fit}</script></body></html>`;
+${fitTag()}<script>${fit}</script></body></html>`;
   return { html, W, H };
 }
 
