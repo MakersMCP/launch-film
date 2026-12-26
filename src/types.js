@@ -128,7 +128,7 @@ function cardSlots(k, n, { top, height, gap = 36, maxW = 560 }) {
 function opener(scene, k) {
   const a = area(k);
   const L = k.fam;
-  const css = `.op-sub{color:var(--accent);font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.03em;line-height:1.04}
+  const css = `.op-sub{color:var(--accent);font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.03em;line-height:1.04}
 .ghost{position:absolute;border-radius:24px}
 .fam-launch .ghost{background:linear-gradient(180deg,var(--surface2),var(--surface));box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),0 30px 70px rgba(0,0,0,.45)}
 .ghost i{position:absolute;left:28px;height:12px;border-radius:6px;background:rgba(255,255,255,.08)}
@@ -215,7 +215,7 @@ function point(scene, k) {
   const a = area(k);
   const L = k.fam;
   const n = String(scene.value);
-  const css = `.numeral{position:absolute;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.07em;line-height:.8}
+  const css = `.numeral{position:absolute;margin:0;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.07em;line-height:.8}
 .numwrap{position:absolute;clip-path:inset(-140px -140px ${L === "launch" ? "-140px" : "0"} -140px)}
 .fam-launch .numeral{color:transparent;-webkit-text-stroke:3px var(--accent);text-shadow:0 0 80px var(--glow)}
 .fam-aurora .numeral{color:rgba(255,255,255,.14);-webkit-text-stroke:2px rgba(255,255,255,.55);text-shadow:0 0 90px var(--glow)}
@@ -346,7 +346,7 @@ function typewriter(scene, k) {
   const a = area(k);
   const text = k.plain(scene.text);
   const css = `.tw-win{position:absolute}
-.tw-text{position:absolute;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.03em;line-height:1.08}
+.tw-text{position:absolute;margin:0;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.03em;line-height:1.08}
 .tw-caret{display:inline-block;width:.06em;height:.85em;margin-left:.04em;vertical-align:-.08em;background:var(--accent);animation:twb 1s steps(1) infinite}
 @keyframes twb{50%{opacity:0}}`;
   const size = k.sz(text.length > 90 ? 92 : 124, text.length > 90 ? 78 : 96);
@@ -425,7 +425,7 @@ function number(scene, k) {
   const a = area(k);
   const L = k.fam;
   const v = String(scene.value);
-  const css = `.big{position:absolute;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.06em;line-height:1;white-space:nowrap}
+  const css = `.big{position:absolute;margin:0;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.06em;line-height:1;white-space:nowrap}
 .fam-launch .big,.fam-aurora .big{color:#F6F7FF;text-shadow:0 0 90px var(--glow),0 0 2px rgba(255,255,255,.6)}
 .fam-pop .big{color:var(--on)}
 .ring circle{fill:none}`;
@@ -474,7 +474,7 @@ function number(scene, k) {
 function numbers(scene, k) {
   const n = scene.items.length;
   const slots = cardSlots(k, n, { top: k.sz(300, 420), height: k.sz(440, 380), gap: k.sz(32, 30), maxW: 520 });
-  const css = `.nb-v{position:absolute;left:44px;right:44px;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1;white-space:nowrap;color:var(--fg)}
+  const css = `.nb-v{position:absolute;left:44px;right:44px;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1;white-space:nowrap;color:var(--fg)}
 .fam-launch .nb-v,.fam-aurora .nb-v{text-shadow:0 0 50px var(--glow)}
 .fam-gridline .nb-v,.fam-pop .nb-v{color:#15131A}
 .nb-l{position:absolute;left:44px;right:44px;font-size:${k.sz(40, 40)}px;line-height:1.25;color:var(--muted)}
@@ -496,7 +496,7 @@ function numbers(scene, k) {
 function change(scene, k) {
   const a = area(k);
   const [was, now] = scene.items;
-  const css = `.ch-v{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1;white-space:nowrap}
+  const css = `.ch-v{position:absolute;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1;white-space:nowrap}
 .ch-was{color:var(--muted)}
 .ch-now{color:var(--accent)}
 .fam-launch .ch-now,.fam-aurora .ch-now{text-shadow:0 0 70px var(--glow)}
@@ -529,7 +529,7 @@ function donut(scene, k) {
   const cy = k.sz(470, 720);
   const r = k.sz(300, 330);
   const pct = Math.max(0, Math.min(100, scene.percent || 0));
-  const css = `.dn-v{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1;text-align:center;white-space:nowrap}
+  const css = `.dn-v{position:absolute;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1;text-align:center;white-space:nowrap}
 .fam-launch .dn-v,.fam-aurora .dn-v{text-shadow:0 0 60px var(--glow)}`;
   let html = halo(k, cx, cy, r * 1.7, k.t.accent, 0.36, 0);
   const stroke = k.sz(46, 50);
@@ -559,7 +559,7 @@ function progress(scene, k) {
   const css = `.pg{position:absolute;border-radius:${k.fam === "gridline" ? 2 : 10}px;background:var(--faint)}
 .pg.on{background:var(--accent)}
 .fam-launch .pg.on,.fam-aurora .pg.on{box-shadow:0 0 18px var(--glow)}
-.pg-v{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1;white-space:nowrap}`;
+.pg-v{position:absolute;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1;white-space:nowrap}`;
   let html = `<div class="pg-v fit num" data-fit="80" style="${box(a.x, k.sz(300, 330), k.sz(780, a.w), k.sz(300, 300))}font-size:${k.sz(260, 260)}px"${A("up", 0.1, 0.9)}>${k.esc(scene.value)}</div>`;
   if (scene.title) html += bigType(k, k.marked(scene.title), { x: a.x, y: k.sz(620, 660), w: k.sz(780, a.w), h: k.sz(200, 200), size: k.sz(72, 72), a: "rise", t: 0.4 });
   for (let i = 0; i < total; i++) {
@@ -577,7 +577,7 @@ function features(scene, k) {
   const n = scene.items.length;
   const a = area(k);
   const hasTitle = Boolean(scene.title);
-  const css = `.ft-h{position:absolute;left:44px;right:44px;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.035em;line-height:1.02;color:var(--fg)}
+  const css = `.ft-h{position:absolute;left:44px;right:44px;margin:0;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.035em;line-height:1.02;color:var(--fg)}
 .fam-gridline .ft-h,.fam-pop .ft-h{color:#15131A}
 .ft-p{position:absolute;left:44px;right:44px;margin:0;line-height:1.3;color:var(--muted)}
 .fam-gridline .ft-p,.fam-pop .ft-p{color:#4A4D5C}
@@ -629,14 +629,14 @@ function features(scene, k) {
 function track(scene, k, { labels, dates = null, active = -1, kind }) {
   const a = area(k);
   const n = labels.length;
-  const css = `.tk-node{position:absolute;border-radius:50%;display:grid;place-items:center;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800}
+  const css = `.tk-node{position:absolute;border-radius:50%;display:grid;place-items:center;font-family:var(--head),var(--sans);font-weight:800}
 .fam-launch .tk-node,.fam-aurora .tk-node{background:var(--surface2);box-shadow:inset 0 0 0 2px rgba(255,255,255,.14);color:var(--fg)}
 .fam-launch .tk-node.on,.fam-aurora .tk-node.on{background:var(--accent);color:var(--on);box-shadow:0 0 0 10px ${k.rgba(k.t.accent, 0.18)},0 0 50px var(--glow)}
 .fam-gridline .tk-node{background:var(--ground);box-shadow:inset 0 0 0 3px var(--fg);color:var(--fg);border-radius:2px}
 .fam-gridline .tk-node.on{background:var(--accent);color:var(--on);box-shadow:none}
 .fam-pop .tk-node{background:#fff;color:#15131A;box-shadow:0 0 0 5px #15131A}
 .fam-pop .tk-node.on{background:var(--accent);color:var(--on)}
-.tk-lab{position:absolute;margin:0;line-height:1.18;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.025em}
+.tk-lab{position:absolute;margin:0;line-height:1.18;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.025em}
 .tk-date{position:absolute;color:var(--accent);font-size:${k.sz(30, 30)}px}
 .tk-line{position:absolute;background:var(--line)}
 .tk-fill{position:absolute;background:var(--accent)}
@@ -719,8 +719,8 @@ function checklist(scene, k) {
 .fam-pop .cl-box{background:#fff;box-shadow:0 0 0 4px #15131A}
 .cl-fill{position:absolute;inset:0;border-radius:inherit;background:var(--accent)}
 .fam-launch .cl-fill,.fam-aurora .cl-fill{box-shadow:0 0 30px var(--glow)}
-.cl-t{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.025em;line-height:1.15}
-.cl-count{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.04em;color:var(--accent)}`;
+.cl-t{font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.025em;line-height:1.15}
+.cl-count{position:absolute;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.04em;color:var(--accent)}`;
   let html = scene.title ? bigType(k, k.marked(scene.title), { x: a.x, y: k.sz(100, 240), w: k.sz(1300, a.w), h: k.sz(150, 200), size: k.sz(110, 96), a: "rise", t: 0.05 }) : "";
   const top = k.sz(scene.title ? 290 : 200, scene.title ? 520 : 400);
   const avail = k.H - k.safe.bottom - top - 20;
@@ -750,8 +750,8 @@ function tiles(scene, k) {
   const top = k.sz(scene.title ? 300 : 210, scene.title ? 520 : 400);
   const w = (a.w - gap * (cols - 1)) / cols;
   const h = Math.min(k.sz(320, 360), (k.H - k.safe.bottom - top - gap * (rows - 1)) / rows);
-  const css = `.tl-n{position:absolute;left:36px;top:30px;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;font-size:${k.sz(84, 76)}px;letter-spacing:-.04em;color:var(--accent)}
-.tl-t{position:absolute;left:36px;right:36px;bottom:34px;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.025em;line-height:1.12}
+  const css = `.tl-n{position:absolute;left:36px;top:30px;font-family:var(--head),var(--sans);font-weight:800;font-size:${k.sz(84, 76)}px;letter-spacing:-.04em;color:var(--accent)}
+.tl-t{position:absolute;left:36px;right:36px;bottom:34px;margin:0;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.025em;line-height:1.12}
 .fam-gridline .tl-t,.fam-pop .tl-t{color:#15131A}
 .fam-gridline .tl-n{color:var(--accent)}
 .tl-on{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px var(--accent),0 0 60px ${k.rgba(k.t.accent, 0.35)};opacity:0}`;
@@ -773,7 +773,7 @@ function compare(scene, k) {
   const [was, now] = scene.items;
   const css = `.cp{position:absolute;border-radius:34px;padding:${k.sz(58, 52)}px}
 .cp-l{font-size:${k.sz(24, 26)}px}
-.cp-t{position:absolute;left:${k.sz(58, 52)}px;right:${k.sz(58, 52)}px;margin:0;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.035em;line-height:1.04}
+.cp-t{position:absolute;left:${k.sz(58, 52)}px;right:${k.sz(58, 52)}px;margin:0;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.035em;line-height:1.04}
 .cp-old{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .cp-old .cp-l{color:#FF7A7A}.cp-old .cp-t{color:var(--muted)}
 .cp-new{background:linear-gradient(160deg,${k.mix(k.t.accent, k.t.ground, 0.55)},${k.mix(k.t.accent, k.t.ground, 0.78)});box-shadow:inset 0 0 0 1px ${k.rgba(k.t.accent, 0.6)},0 30px 90px ${k.rgba(k.t.accent, 0.35)}}
@@ -811,8 +811,8 @@ function compare(scene, k) {
 function bars(scene, k, vertical = false) {
   const a = area(k);
   const n = scene.items.length;
-  const css = `.br-l{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.02em;line-height:1.1}
-.br-v{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.03em;white-space:nowrap}
+  const css = `.br-l{position:absolute;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.02em;line-height:1.1}
+.br-v{position:absolute;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.03em;white-space:nowrap}
 .br-b{position:absolute;border-radius:${k.fam === "gridline" ? 0 : 12}px;background:var(--faint)}
 .br-b.hl{background:var(--accent)}
 .fam-launch .br-b.hl,.fam-aurora .br-b.hl{box-shadow:0 0 40px var(--glow)}
@@ -887,7 +887,7 @@ function split(scene, k) {
 .sp-bar i{display:block;height:100%}
 .fam-pop .sp-bar{box-shadow:0 0 0 5px #15131A}
 .sp-key{position:absolute}
-.sp-v{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.04em;line-height:1}
+.sp-v{font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.04em;line-height:1}
 .sp-l{margin-top:10px;font-size:${k.sz(38, 38)}px;color:var(--muted)}
 .sp-dot{display:inline-block;width:18px;height:18px;border-radius:50%;margin-right:12px;vertical-align:.2em}`;
   let html = scene.title ? bigType(k, k.marked(scene.title), { x: a.x, y: k.sz(110, 260), w: a.w, h: k.sz(150, 200), size: k.sz(96, 84), a: "rise", t: 0.05 }) : "";
@@ -948,7 +948,7 @@ function gauge(scene, k) {
   const r = k.sz(400, 400);
   const cx = k.W / 2;
   const cy = k.sz(scene.title ? 720 : 680, 1100);
-  const css = `.gg-v{position:absolute;font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1;text-align:center;white-space:nowrap}`;
+  const css = `.gg-v{position:absolute;font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1;text-align:center;white-space:nowrap}`;
   let html = scene.title ? bigType(k, k.marked(scene.title), { x: a.x, y: k.sz(100, 300), w: a.w, h: k.sz(150, 200), size: k.sz(96, 84), align: "center", a: "rise", t: 0.05 }) : "";
   halo(k, cx, cy, r * 1.4, k.t.accent, 0.3, 0);
   const sw = k.sz(56, 60);
@@ -969,7 +969,7 @@ function rating(scene, k) {
   const a = area(k);
   const score = Math.max(0, Math.min(5, scene.score || 0));
   const size = k.sz(150, 150);
-  const css = `.rt-v{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1}
+  const css = `.rt-v{font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1}
 .rt-stars{display:flex;gap:${k.sz(22, 18)}px}
 .rt-s{position:relative;width:${size}px;height:${size}px}
 .rt-s svg{position:absolute;inset:0;width:100%;height:100%}`;
@@ -994,8 +994,8 @@ function funnel(scene, k) {
   const a = area(k);
   const n = scene.items.length;
   const css = `.fn-s{position:absolute;display:flex;align-items:center;justify-content:space-between;padding:0 ${k.sz(50, 40)}px;border-radius:${k.fam === "gridline" ? 0 : 18}px}
-.fn-l{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.02em}
-.fn-v{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.03em}`;
+.fn-l{font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.02em}
+.fn-v{font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.03em}`;
   let html = scene.title ? bigType(k, k.marked(scene.title), { x: a.x, y: k.sz(100, 250), w: a.w, h: k.sz(150, 200), size: k.sz(92, 84), a: "rise", t: 0.05 }) : "";
   const top = k.sz(scene.title ? 290 : 220, scene.title ? 520 : 420);
   const rowH = Math.min(k.sz(150, 170), (k.H - k.safe.bottom - top) / n - 14);
@@ -1021,7 +1021,7 @@ function cycle(scene, k) {
   const cy = k.sz(scene.title ? 560 : 500, 900);
   const R0 = k.sz(330, 340);
   const css = `.cy-n{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:28px;padding:0 20px}
-.cy-t{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.02em;line-height:1.1}
+.cy-t{font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.02em;line-height:1.1}
 .fam-gridline .cy-n,.fam-pop .cy-n{color:#15131A}`;
   let html = scene.title ? bigType(k, k.marked(scene.title), { x: area(k).x, y: k.sz(90, 250), w: area(k).w, h: k.sz(140, 200), size: k.sz(88, 80), align: "center", a: "rise", t: 0.05 }) : "";
   html += `<svg class="abs" style="${box(cx - R0 - 10, cy - R0 - 10, 2 * R0 + 20, 2 * R0 + 20)}" viewBox="0 0 ${2 * R0 + 20} ${2 * R0 + 20}"><circle cx="${R0 + 10}" cy="${R0 + 10}" r="${R0}" fill="none" stroke="${k.t.accent}" stroke-opacity=".6" stroke-width="5" transform="rotate(-90 ${R0 + 10} ${R0 + 10})"${A("draw", 0.2, 1.4)}/></svg>`;
@@ -1044,7 +1044,7 @@ function proscons(scene, k) {
 .pc-h{font-size:${k.sz(26, 26)}px;margin-bottom:24px}
 .pc-row{display:flex;align-items:flex-start;gap:22px;margin-bottom:${k.sz(26, 22)}px}
 .pc-i{flex:none;width:${k.sz(76, 70)}px;height:${k.sz(76, 70)}px;border-radius:50%;display:grid;place-items:center;font-size:${k.sz(42, 40)}px;font-weight:800}
-.pc-t{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.02em;line-height:1.15;font-size:${k.sz(64, 58)}px}`;
+.pc-t{font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.02em;line-height:1.15;font-size:${k.sz(64, 58)}px}`;
   const pros = scene.pros || [];
   const cons = scene.cons || [];
   const colW = k.sz((a.w - 80) / 2, a.w);
@@ -1066,7 +1066,7 @@ function notify(scene, k) {
   const n = scene.items.length;
   const css = `.nt{position:absolute;display:flex;align-items:center;gap:${k.sz(30, 26)}px;padding:0 ${k.sz(36, 30)}px}
 .nt .box{width:${k.sz(92, 86)}px;height:${k.sz(92, 86)}px;font-size:${k.sz(46, 42)}px}
-.nt-t{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);letter-spacing:-.02em;line-height:1.1}
+.nt-t{font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.02em;line-height:1.1}
 .nt-p{color:var(--muted);line-height:1.25;margin-top:6px}
 .fam-gridline .nt-t,.fam-pop .nt-t{color:#15131A}
 .fam-gridline .nt-p,.fam-pop .nt-p{color:#4A4D5C}
@@ -1118,11 +1118,11 @@ function search(scene, k) {
 .fam-launch .sr-box,.fam-aurora .sr-box{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 0 60px ${k.rgba(k.t.accent, 0.25)}}
 .fam-gridline .sr-box{background:#fff;border-radius:4px;box-shadow:0 0 0 2px #111218}
 .fam-pop .sr-box{background:#fff;color:#15131A;box-shadow:0 0 0 5px #15131A}
-.sr-q{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);font-size:${k.sz(52, 46)}px;white-space:nowrap;overflow:hidden}
+.sr-q{font-family:var(--head),var(--sans);font-weight:var(--hw);font-size:${k.sz(52, 46)}px;white-space:nowrap;overflow:hidden}
 .sr-caret{display:inline-block;width:4px;height:1em;background:var(--accent);vertical-align:-.12em;animation:srb 1s steps(1) infinite}
 @keyframes srb{50%{opacity:0}}
 .sr-r{width:100%;padding:${k.sz(26, 24)}px ${k.sz(36, 30)}px;position:relative}
-.sr-t{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:var(--hw);font-size:${k.sz(44, 42)}px;letter-spacing:-.02em;color:var(--accent)}
+.sr-t{font-family:var(--head),var(--sans);font-weight:var(--hw);font-size:${k.sz(44, 42)}px;letter-spacing:-.02em;color:var(--accent)}
 .sr-p{font-size:${k.sz(32, 32)}px;color:var(--muted);margin-top:6px}
 .fam-pop .sr-t{color:#15131A}.fam-pop .sr-p,.fam-gridline .sr-p{color:#4A4D5C}`;
   const tq = 0.3;
@@ -1145,7 +1145,7 @@ function pricing(scene, k) {
   const n = scene.items.length;
   const css = `.pr{position:absolute;padding:${k.sz(48, 40)}px}
 .pr-n{font-size:${k.sz(28, 26)}px;color:var(--muted)}
-.pr-p{font-family:var(--head),system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-weight:800;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}
+.pr-p{font-family:var(--head),var(--sans);font-weight:800;letter-spacing:-.05em;line-height:1;margin-top:18px;white-space:nowrap}
 .pr-per{font-size:${k.sz(30, 28)}px;color:var(--muted);margin-left:8px;font-weight:500;letter-spacing:0}
 .pr ul{list-style:none;margin:26px 0 0;padding:0}
 .pr li{font-size:${k.sz(32, 30)}px;line-height:1.3;margin-top:12px;display:flex;gap:12px}
@@ -1171,7 +1171,7 @@ function code(scene, k) {
   const lines = scene.code || [];
   const css = `.cd{position:absolute;padding:${k.sz(50, 40)}px;border-radius:26px;background:#0D1117;box-shadow:0 0 0 1px rgba(255,255,255,.1),0 40px 90px rgba(0,0,0,.5)}
 .cd-dots{display:flex;gap:10px;margin-bottom:26px}.cd-dots i{width:14px;height:14px;border-radius:50%;display:block}
-.cd pre{margin:0;font-family:"JetBrains Mono",monospace;color:#E6EDF3;line-height:1.45;white-space:pre}`;
+.cd pre{margin:0;font-family:"JetBrains Mono",var(--mono);color:#E6EDF3;line-height:1.45;white-space:pre}`;
   const fs = Math.min(k.sz(40, 30), R(k.sz(1500, 900) / Math.max(20, ...lines.map((l) => l.length)) / 0.62));
   const total = lines.join("\n");
   const cps = Math.max(40, total.length / 1.8);

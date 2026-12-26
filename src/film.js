@@ -11,6 +11,7 @@ const os = require("os");
 const path = require("path");
 const motion = require("./motion");
 const { parseScene, resolveFonts, iconSvg } = require("./scene");
+const { standFor } = require("./stand");
 const { renderPage, PAGE_FILE_MAX } = require("./chrome");
 const { pictureInput, picture, whole, writePicture, run, mustRun, pictureSize, readPixels, readSound, loudnessOf, loudnormPass, levelOf } = require("./ffmpeg");
 const { tell, tellPicture, pictureList, listed, SOUNDS } = require("./media");
@@ -434,6 +435,29 @@ function brandColours(brand) {
   };
 }
 
+// What is told of the letters neither the film's typefaces nor a font of this
+// computer draws well (stand.js, standFor).
+function lettersNote({ missing, beside, help }) {
+  const some = (letters) => letters.slice(0, 12).join(" ") + (letters.length > 12 ? ` and ${letters.length - 12} more` : "");
+  const faults = [...(missing.length ? [`have no shape for ${some(missing)}`] : []), ...(beside.length ? [`set the accent of ${some(beside)} beside the letter`] : [])];
+  return `The fonts of this computer ${faults.join(" and ")}, and the film's typefaces do not have ${missing.length + beside.length > 1 ? "these letters" : "it"}` +
+    `${help ? `: install a font that has, such as ${help}, and render again` : ""}.`;
+}
+
+// The typefaces of a film's pages (scene.js resolveFonts), and as `stand` the
+// families of this computer behind them (stand.js), decided here once for a
+// run, before its first page. A film and its stills ask with the same words,
+// so they come out alike. `loaded` is loadFilm's, and `stills` says which of the
+// two is drawn; what was not to be had is told in `notes`.
+async function fontsFor(loaded, { offline = false, stills = false, notes }) {
+  const colours = brandColours(loaded.brand);
+  const fonts = await resolveFonts({ style: loaded.film.look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" }, { offline });
+  if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
+  const stand = await standFor(loaded, fonts, { stills });
+  if (stand.missing.length || stand.beside.length) notes.push(lettersNote(stand));
+  return { ...fonts, stand };
+}
+
 // The colour of a picture's first rows (a phone's status bar takes it).
 function topColour(file) {
   const p = readPixels(file, 64);
@@ -489,7 +513,7 @@ async function buildClip(clip, ctx) {
   for (const file of clip.imageFiles || (clip.imageFile ? [clip.imageFile] : [])) noteFrom(ctx.notes, ctx.homes, file);
   if (clip.kind === "scene") {
     const scene = { ...clip.parsed, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" };
-    const sceneFonts = scene.type === "code" ? await resolveFonts({ style: look, font: scene.font, bodyFont: scene.bodyFont, type: "code" }) : fonts;
+    const sceneFonts = scene.type === "code" ? { ...(await resolveFonts({ style: look, font: scene.font, bodyFont: scene.bodyFont, type: "code" })), stand: fonts.stand } : fonts;
     const page = motion.sceneHtml(scene, { fonts: sceneFonts, seconds, icon: iconSvg });
     if (!page) throw new Error(`clip ${clip.index + 1}: the ${scene.type} type has no drawing`);
     return { html: page.html, files: {}, cues: page.cues, W: page.W, H: page.H };
@@ -749,7 +773,8 @@ async function renderFilm(file, { output = null, jobs = 2, log = () => {}, keep 
   return within(path.dirname(out), (job) => renderInto(job, file, loaded, { out, track, jobs, log, keep, offline, kit }), { files: [file], byFile: path.basename(out) });
 }
 
-async function renderInto(job, file, { film, dir, brand, clips, music }, { out, track, jobs, log, keep, offline, kit }) {
+async function renderInto(job, file, loaded, { out, track, jobs, log, keep, offline, kit }) {
+  const { film, dir, brand, clips, music } = loaded;
   const look = film.look;
   const port = film.aspect === "9:16";
   const colours = brandColours(brand);
@@ -757,8 +782,7 @@ async function renderInto(job, file, { film, dir, brand, clips, music }, { out, 
   const notes = [...(brand ? brand.notes : [])];
   const homes = homesOf(dir, kit);
   try {
-    const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" }, { offline });
-    if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
+    const fonts = await fontsFor(loaded, { offline, notes });
     // Every clip but the last runs on under the next one's crossfade.
     let at = 0;
     clips.forEach((c, i) => {
@@ -825,4 +849,4 @@ async function renderInto(job, file, { film, dir, brand, clips, music }, { out, 
   }
 }
 
-module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, timelineOf, addSound, buildClip, markFor, homesOf, noteFrom, brandColours, pagePicture, threadsFor, FPS, FADE };
+module.exports = { loadFilm, filmText, checkMusic, musicfitRun, trackNote, renderFilm, outputNamed, timelineOf, addSound, fontsFor, buildClip, markFor, homesOf, noteFrom, brandColours, pagePicture, threadsFor, FPS, FADE };

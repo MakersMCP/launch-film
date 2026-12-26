@@ -10,8 +10,7 @@
 const fs = require("fs");
 const path = require("path");
 const motion = require("./motion");
-const { loadFilm, buildClip, markFor, homesOf, noteFrom, brandColours, pagePicture } = require("./film");
-const { resolveFonts } = require("./scene");
+const { loadFilm, fontsFor, buildClip, markFor, homesOf, noteFrom, brandColours, pagePicture } = require("./film");
 const { snapshots } = require("./chrome");
 const { probe, pictureSize, coverPng } = require("./ffmpeg");
 const { prepareIcon, prepareLogo } = require("./logo");
@@ -163,7 +162,8 @@ async function makeStills(filmFile, { targets = null, out = null, log = () => {}
   return within(outDir, (run) => drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }), { files: [filmFile] });
 }
 
-async function drawStills(filmFile, { film, dir, brand, clips }, { chosen, outDir, run, log, kit }) {
+async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
+  const { film, dir, brand, clips } = loaded;
   // The pages' marks and pictures, in the part folder.
   const work = path.join(run.part, ".work");
   try {
@@ -175,8 +175,7 @@ async function drawStills(filmFile, { film, dir, brand, clips }, { chosen, outDi
   const homes = homesOf(dir, kit);
   const look = film.look;
   const colours = brandColours(brand);
-  const fonts = await resolveFonts({ style: look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" });
-  if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
+  const fonts = await fontsFor(loaded, { stills: true, notes });
 
   const scene = (type) => clips.find((c) => c.kind === "scene" && c.scene && c.scene.type === type);
   const close = [...clips].reverse().find((c) => c.kind === "logo");

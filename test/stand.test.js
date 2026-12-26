@@ -1,0 +1,413 @@
+"use strict";
+// The computer's own fonts behind a film's typefaces (src/stand.js and
+// src/letters.js). A word comes in one font with each accent over its letter,
+// also where the computer's first font is one made for Japanese; a script
+// that font has no letters of comes in the bold face where the words are
+// bold; and every page of a film, its stills' too, asks for the same families.
+//
+// The tests make such computers out of a fontconfig file, on Linux, with fonts
+// of the machine they run on, and are skipped where those are not there.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const { spawnSync } = require("child_process");
+const { tmp, noChromeHere } = require("./tmp");
+const chrome = require("../src/chrome");
+const { launch, openPage, snapshots, findChrome } = chrome;
+
+// The pages a render and the stills draw, taken as they are handed to Chrome,
+// and the typeface a film gets in place of any of Google's: none, or `face`.
+let face = "";
+let drawn = [];
+const STOP = "the pages are taken";
+chrome.renderPage = async ({ html, W, H, seconds }) => {
+  drawn.push({ html, W, H, at: "end", until: Math.round(seconds * 1000) - 60, scale: 0.5 });
+  throw new Error(STOP);
+};
+chrome.snapshots = async (pages) => {
+  drawn.push(...pages);
+  throw new Error(STOP);
+};
+require("../src/fonts").loadFont = async (family) => (family === "Acme Latin" ? face : "");
+const { renderFilm, loadFilm, fontsFor } = require("../src/film");
+const { makeStills } = require("../src/stills");
+const { available, readPixels } = require("../src/ffmpeg");
+const { PLAIN, familiesFor, cjkFor, pageLang, wordsByKind, addressKind } = require("../src/stand");
+const { TYPES, parseScene, iconSvg } = require("../src/scene");
+const { LOOKS, sceneHtml, logoHtml, stillHtml } = require("../src/motion");
+
+// ─── computers ─────────────────────────────────────────────────────────────
+const FILES = tmp();
+const fontFile = (family, weight) => {
+  const { stdout } = spawnSync("fc-list", [`${family}:${weight}:slant=0:width=100`, "file", "family"], { encoding: "utf8" });
+  // Of a family with one name alone, and of one in a collection whichever name
+  // it has there.
+  const found = String(stdout || "").split("\n").map((line) => line.split(": ")).find(([, names]) => names && names.split(",").includes(family));
+  return found ? found[0] : null;
+};
+// A computer that has only the fonts of these families, the first one before
+// all others: the path of its fontconfig file, or null where one is not here.
+function computerWith(...families) {
+  const at = path.join(FILES, families.join(" "));
+  fs.mkdirSync(path.join(at, "fonts"), { recursive: true });
+  for (const family of families) {
+    for (const weight of ["regular", "bold"]) {
+      const file = fontFile(family, weight);
+      if (!file) return null;
+      const link = path.join(at, "fonts", path.basename(file));
+      if (!fs.existsSync(link)) fs.symlinkSync(file, link);
+    }
+  }
+  const conf = path.join(at, "fonts.conf");
+  fs.writeFileSync(conf, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig><dir>${at}/fonts</dir><cachedir>${at}/cache</cachedir>
+<match target="pattern"><edit name="family" mode="append_last" binding="strong"><string>${families[0]}</string></edit></match>
+</fontconfig>
+`);
+  return conf;
+}
+async function withEnv(name, value, work) {
+  const was = process.env[name];
+  process.env[name] = value;
+  try {
+    return await work();
+  } finally {
+    if (was === undefined) delete process.env[name];
+    else process.env[name] = was;
+  }
+}
+const onComputer = (conf, work) => withEnv("FONTCONFIG_FILE", conf, work);
+// Work that must start no Chrome: there is none to be found.
+const withoutChrome = (work) => withEnv("LAUNCH_FILM_CHROME", path.join(FILES, "no-chrome"), work);
+const JAPANESE = "Noto Sans CJK JP";
+const WITH_ALL = ["Noto Sans", "DejaVu Sans", "Liberation Sans"].find((family) => computerWith(family));
+const noChrome = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : noChromeHere;
+const both = WITH_ALL && computerWith(JAPANESE, WITH_ALL);
+const inChrome = { skip: noChrome || (!both && "the two fonts are not here"), timeout: 240_000 };
+// The tests of a computer with these families alone.
+const on = (...families) => ({ skip: noChrome || (!computerWith(...families) && "the fonts are not here"), timeout: 240_000 });
+
+// ─── films ─────────────────────────────────────────────────────────────────
+// An invented firm's film, its scenes with words of its own.
+function film({ clips, brand = null, ...more }) {
+  const dir = tmp();
+  if (brand) {
+    fs.mkdirSync(path.join(dir, "brand"));
+    fs.writeFileSync(path.join(dir, "brand", "brand.json"), JSON.stringify({ version: 1, url: "https://pine-desk.example/", colors: [], logos: [], screenshots: [], icons: [], images: [], links: [], stores: [], notes: [], ...brand }));
+  }
+  const file = path.join(dir, "film.json");
+  fs.writeFileSync(file, JSON.stringify({ version: 1, look: "launch", music: false, sfx: false, ...(brand ? { brand: "brand/brand.json" } : {}), ...more,
+    clips: clips.map((scene) => (scene.site ? { kind: "logo", seconds: 2, logo: "logo.svg", site: scene.site } : { kind: "scene", seconds: 2, scene })) }));
+  fs.writeFileSync(path.join(dir, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='100'><rect width='400' height='100'/></svg>");
+  return file;
+}
+// What is decided for a film on a computer: its lists, and what is noted.
+async function standOn(conf, given, { stills = false } = {}) {
+  const notes = [];
+  const { stand } = await onComputer(conf, () => fontsFor(loadFilm(film(given)), { stills, notes }));
+  return { stand, notes: notes.filter((note) => note.startsWith("The fonts of this computer")) };
+}
+const saying = (title, more = {}) => ({ clips: [{ type: "headline", title, ...more }] });
+// The pages of its film and those of its stills.
+async function filmPages(file) {
+  drawn = [];
+  await assert.rejects(renderFilm(file, { jobs: 100 }), (err) => err.message.includes(STOP));
+  return drawn;
+}
+async function stillPages(file) {
+  drawn = [];
+  await assert.rejects(makeStills(file, { targets: "ph,og" }), { message: STOP });
+  return drawn;
+}
+
+const TURKISH = [{ type: "opener", title: "İğde Şerbeti", text: "Şişede ışıl ışıl", kicker: "yeni" }, { type: "bigword", title: "İzmir" },
+  { type: "notify", items: [{ title: "Şimdi ağaç dik", text: "Bir kez yaz, İğde ağacını bul", time: "Işık" }, { title: "Güçlü", text: "ve sessiz" }] }];
+const POLISH = [{ type: "typewriter", text: "Napisz raz i znajdź każdą myśl, także późną nocą", kicker: "Łucja Żółć" }, { type: "wordstack", items: ["Źródło Ćmy", "Święty spokój", "Dźwięk"] },
+  { type: "pricing", items: [{ name: "Żółć", price: "9 zł", features: ["Znajdź później"] }, { name: "Światło", price: "19 zł", features: ["Źródło świeżości"] }] }];
+
+// How many pixels of two pictures are clearly of another color.
+function differing(one, other) {
+  const [a, b] = [one, other].map((png, i) => {
+    const file = path.join(FILES, `${i}.png`);
+    fs.writeFileSync(file, png);
+    return readPixels(file);
+  });
+  assert.deepEqual([a.width, a.height], [b.width, b.height]);
+  let count = 0;
+  for (let i = 0; i < a.data.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a.data[i + c] - b.data[i + c]) > 40)) count++;
+  return count;
+}
+
+// A typeface with the letters of western Europe alone, as a brand's can be, or
+// up to another letter.
+const latinFace = (last = "00FF") => `@font-face{font-family:"Acme Latin";font-weight:100 900;src:url(data:font/ttf;base64,${fs.readFileSync(fontFile(WITH_ALL, "bold")).toString("base64")});unicode-range:U+0000-${last}}`;
+
+for (const [name, clips, lang] of [["Turkish", TURKISH, "tr"], ["Polish", POLISH, "pl"]]) {
+  for (const own of [false, true]) {
+    test(`${name} words ${own ? "whose letters the brand's typeface lacks" : "without a typeface"} are drawn as on a computer with every accent where the first font is one made for Japanese`, inChrome, async () => {
+      face = own ? latinFace() : "";
+      const file = film({ clips: clips.map((scene) => ({ ...scene, lang })), lang, brand: { name: "Pine Desk", fonts: own ? { heading: "Acme Latin", body: "Acme Latin" } : {} } });
+      const shots = [];
+      for (const conf of [both, computerWith(WITH_ALL)]) shots.push(await onComputer(conf, async () => snapshots(await filmPages(file))));
+      assert.equal(shots[0].length, clips.length);
+      shots[0].forEach((shot, i) => assert.equal(differing(shot.png, shots[1][i].png), 0, clips[i].type));
+    });
+  }
+}
+
+// ─── bold words ────────────────────────────────────────────────────────────
+async function titleFonts(page) {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), page.html);
+  const browser = await launch({ W: page.W, H: page.H });
+  try {
+    const { page: open } = await openPage(browser, dir, { W: page.W, H: page.H });
+    await open.call("DOM.enable");
+    await open.call("CSS.enable");
+    const { root } = await open.call("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await open.call("DOM.querySelector", { nodeId: root.nodeId, selector: ".head" });
+    return (await open.call("CSS.getPlatformFontsForNode", { nodeId })).fonts.map((font) => font.postScriptName);
+  } finally {
+    browser.close();
+  }
+}
+for (const [script, family, title] of [["Arabic", "Noto Sans Arabic", "\u062f\u0641\u062a\u0631 \u0627\u0644\u0635\u0646\u0648\u0628\u0631"], ["Devanagari", "Noto Sans Devanagari", "\u0916\u094b\u091c"],
+  ["Thai", "Noto Sans Thai", "\u0e04\u0e49\u0e19\u0e2b\u0e32"], ["Hebrew", "Noto Sans Hebrew", "\u05d7\u05d9\u05e4\u05d5\u05e9"],
+  ["Armenian", "Noto Sans Armenian", "\u0546\u0578\u0580"], ["Georgian", "Noto Sans Georgian", "\u10d0\u10ee\u10d0\u10da\u10d8"], ["Ethiopic", "Noto Sans Ethiopic", "\u12a0\u12f2\u1235"]]) {
+  const here = !noChrome && computerWith("Noto Sans", family);
+  test(`a headline in ${script} comes in the bold face, which Chrome's own fallback does not look for`, { skip: noChrome || (!here && "the fonts are not here"), timeout: 120_000 }, async () => {
+    face = "";
+    const [page] = await onComputer(here, () => filmPages(film({ clips: [{ type: "headline", title: `${title} 24` }] })));
+    const names = await onComputer(here, () => titleFonts(page));
+    assert.ok(names.some((name) => name.startsWith(family.replace(/ /g, ""))), names.join());
+    for (const name of names) assert.match(name, /Bold/, names.join());
+  });
+}
+
+// ─── what is asked, and what is told ───────────────────────────────────────
+test("the computer's first font stays first where it has every letter, and Chrome is not asked about a film with western letters alone", inChrome, async () => {
+  face = "";
+  const standOf = async (conf, clips) => (await standOn(conf, { clips })).stand;
+  assert.deepEqual(await standOf(computerWith(WITH_ALL), [...TURKISH, ...POLISH]), PLAIN);
+  const failing = await standOf(both, TURKISH);
+  assert.equal(failing.sans, familiesFor("sans", { whole: WITH_ALL }));
+  assert.equal(failing.mono, familiesFor("mono", { whole: WITH_ALL }));
+  await withoutChrome(async () => {
+    for (const title of ["Notes that stay easy to find, 24/7", "\u00c9t\u00e9 fran\u00e7ais, gr\u00f6\u00dfer, ma\u00f1ana"]) assert.deepEqual(await standOf(both, [{ type: "headline", title }]), PLAIN);
+  });
+});
+
+test("letters that come out of another font in the middle of a word are enough for a whole font to go first", inChrome, async () => {
+  face = "";
+  const { stand, notes } = await standOn(both, saying("K\u0131sa \u015fark\u0131"));
+  assert.equal(stand.sans, familiesFor("sans", { whole: WITH_ALL }));
+  assert.deepEqual(notes, []);
+});
+
+test("a letter the brand's typeface has is not asked of the computer's fonts", inChrome, async () => {
+  const given = { brand: { name: "Pine Desk", fonts: { heading: "Acme Latin", body: "Acme Latin" } }, ...saying("Nic \u015bwie\u017co") };
+  face = latinFace("017F");
+  assert.equal((await standOn(both, given)).stand.sans, PLAIN.sans);
+  face = latinFace();
+  assert.notEqual((await standOn(both, given)).stand.sans, PLAIN.sans);
+});
+
+test("a label is judged in the capitals it is drawn in, in its own type, and in both weights", inChrome, async () => {
+  face = "";
+  const { stand } = await standOn(both, saying("Pine Desk", { kicker: "iyi geziler", lang: "tr" }));
+  assert.equal(stand.sans, PLAIN.sans);
+  assert.equal(stand.mono, familiesFor("mono", { whole: WITH_ALL }));
+  // An address keeps its small letters there.
+  assert.equal((await standOn(both, saying("Pine Desk", { kicker: "pine.app/iyi", lang: "tr" }))).stand.mono, PLAIN.mono);
+});
+
+test("the address on the closing card is judged in the type of the look", inChrome, async () => {
+  face = "";
+  for (const [look, kind] of [["launch", "mono"], ["aurora", "sans"], ["journal", "serif"]]) {
+    const { stand } = await standOn(both, { look, clips: [{ type: "headline", title: "Pine Desk" }, { site: "\u015bwie\u017co.example" }] });
+    for (const one of ["sans", "mono", "serif"]) assert.equal(stand[one] === PLAIN[one], one !== kind, `${look} ${one}`);
+  }
+});
+
+const VIETNAMESE = ["DejaVu Sans Mono", "Liberation Mono", "Liberation Sans"];
+test("the family that draws the letters best goes first: a Vietnamese label on a computer whose monospace has no place for a second accent", on(...VIETNAMESE), async () => {
+  face = "";
+  const { stand, notes } = await standOn(computerWith(...VIETNAMESE), saying("Pine Desk", { kicker: "\u0110\u01b0\u1eddng ph\u1ed1 Hu\u1ebf" }));
+  assert.match(stand.mono, /^"Liberation Mono",/);
+  assert.equal(stand.sans, PLAIN.sans);
+  assert.deepEqual(notes, []);
+  // This one comes apart in the bold face alone.
+  assert.notEqual((await standOn(computerWith(...VIETNAMESE), saying("k\u1ec9"))).stand.sans, PLAIN.sans);
+});
+
+test("no family goes before the computer's first font where it would mend nothing", inChrome, async () => {
+  face = "";
+  // The wide letters of Japanese are signs of their own, not letters of a word.
+  const wide = await withoutChrome(() => standOn(both, saying("Pine Desk\u306e\u65b0\uff21\uff29")));
+  assert.match(wide.stand.sans, /^system-ui,/);
+  assert.equal((await standOn(computerWith(JAPANESE), saying("K\u0131sa \u015fark\u0131"))).stand.sans, PLAIN.sans);
+});
+
+const noteOf = (what) => `The fonts of this computer ${what}, and the film's typefaces do not have these letters: install a font that has, such as Noto Sans, and render again.`;
+test("where no font of the computer has a letter, or sets its accent over it, one note names the letters the film shows and what to install", inChrome, async () => {
+  face = "";
+  const alone = computerWith(JAPANESE);
+  for (const [title, what] of [["Nic \u015bwie\u017co", "set the accent of \u015b \u017c beside the letter"], ["\u0218tiin\u021b\u0103 \u0219i art\u0103", "have no shape for \u0218 \u021b \u0219"],
+    ["\u0141\u00f3d\u017a", "have no shape for \u0141 and set the accent of \u017a beside the letter"], ["K\u0131sa \u015fiir", "have no shape for \u0131 \u015f"]]) {
+    const { notes } = await standOn(alone, saying(title));
+    assert.deepEqual(notes, [noteOf(what)], title);
+  }
+  // The brand's own words are on the stills alone.
+  const brand = { name: "Nic \u015bwie\u017co", fonts: {} };
+  assert.deepEqual((await standOn(alone, { ...saying("Pine Desk"), brand })).notes, []);
+  assert.equal((await standOn(alone, { ...saying("Pine Desk"), brand }, { stills: true })).notes.length, 1);
+});
+
+test("the accents that stand before a Greek capital by right are not taken for a fault", on("Noto Sans"), async () => {
+  face = "";
+  const { stand, notes } = await standOn(computerWith("Noto Sans"), saying("\u1f8d\u03b4\u03b7\u03c2 \u03ba\u03b1\u1f76 \u1f2d\u03bb\u03b9\u03bf\u03c2 \u1f4d\u03c2"));
+  assert.deepEqual(stand, PLAIN);
+  assert.deepEqual(notes, []);
+});
+
+test("a letter as wide and as high as the box of a missing one is not taken for it", on("Noto Sans Mono"), async () => {
+  face = "";
+  const { stand, notes } = await standOn(computerWith("Noto Sans Mono"), saying("\u0395\u0396\u03a3 \u0415"));
+  assert.deepEqual(stand, PLAIN);
+  assert.deepEqual(notes, []);
+});
+
+test("a font that is there already is not named as one to install", on("Noto Sans"), async () => {
+  face = "";
+  // A letter of 2024, which that font may come to have.
+  const { notes } = await standOn(computerWith("Noto Sans"), saying("\u1c89"));
+  for (const note of notes) assert.equal(note, "The fonts of this computer have no shape for \u1c89, and the film's typefaces do not have it.");
+});
+
+// Each field of each scene says a word of its own, in small letters, and the
+// page is asked in which type it draws it, and in what case.
+test("the words of every scene are judged in the type and the case the scene draws them in", { skip: noChrome, timeout: 240_000 }, async () => {
+  const lists = { sans: "Drawn A", mono: "Drawn B", serif: "Drawn C" };
+  const stand = { ...PLAIN, ...lists };
+  const fonts = { css: "", head: "P", body: "P", label: "P", weight: {}, stand };
+  let count = 0;
+  const word = () => `iyi${String.fromCharCode(...[...String(++count).padStart(3, "0")].map((digit) => 97 + Number(digit)))}`;
+  const itemOf = (item) => (Array.isArray(item) ? word() : Object.fromEntries(Object.entries(item).map(([key, kind]) =>
+    [key, Array.isArray(kind) ? word() : kind === "pct" ? 50 : kind === "bool" ? true : kind === "icon" ? "leaf" : [word(), word()]])));
+  const sceneOf = (type, { need = {}, items, item }) => ({ type, lang: "tr", kicker: word(), title: word(), text: word(), stamp: word(), source: word(),
+    value: type === "progress" ? "3/5" : type === "point" ? "3" : word(), code: word(), icon: "leaf", percent: 50, score: 4, points: [1, 2, 3],
+    ...(need.pros ? { pros: [word(), word()], cons: [word(), word()] } : {}), ...(items ? { items: Array.from({ length: Math.max(2, items[0]) }, () => itemOf(item)).slice(0, items[1]) } : {}) });
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), "<!doctype html>");
+  const browser = await launch({ W: 1920, H: 1080 });
+  try {
+    const { page } = await openPage(browser, dir, { W: 1920, H: 1080 });
+    // Every piece of text of a page, with the type and the case it comes in.
+    const texts = async (html) => {
+      const drawn = html.replace(/<script[\s\S]*?<\/script>/g, "");
+      return chrome.evaluate(page, `(() => {
+        document.documentElement.innerHTML = ${JSON.stringify(drawn)};
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        const found = [];
+        while (walk.nextNode()) {
+          const style = getComputedStyle(walk.currentNode.parentElement);
+          for (const [word] of walk.currentNode.data.matchAll(/iyi[a-z]+/g)) {
+            found.push([style.fontFamily, style.textTransform === "uppercase" ? word.toLocaleUpperCase("tr") : word]);
+          }
+        }
+        return found;
+      })()`);
+    };
+    for (const [type, def] of Object.entries(TYPES)) {
+      for (const [look, portrait] of [["launch", false], ["gridline", true], ["journal", false]]) {
+        const { scene, problems } = parseScene(sceneOf(type, def), { look, portrait });
+        assert.deepEqual(problems, [], type);
+        const words = wordsByKind(scene);
+        for (const [family, drawn] of await texts(sceneHtml(scene, { fonts, seconds: 4, icon: iconSvg }).html)) {
+          const kind = Object.keys(lists).find((one) => family.includes(lists[one]));
+          assert.ok((words[kind] || []).some((text) => text.includes(drawn)), `${type} in ${look}: ${drawn} in ${family}`);
+        }
+      }
+    }
+    for (const look of Object.keys(LOOKS)) {
+      const html = logoHtml({ style: look, brand: {}, mark: { file: "mark.png", w: 400, h: 100 }, ground: "#FFFFFF", site: "iyia.example", lang: "tr" }, { fonts, seconds: 3, icon: iconSvg }).html;
+      const [[family, drawn]] = await texts(html);
+      assert.ok(family.includes(lists[addressKind(look)]) && drawn === "iyia", `${look}: ${drawn} in ${family}`);
+    }
+  } finally {
+    browser.close();
+  }
+});
+
+// ─── one list for a film ───────────────────────────────────────────────────
+// The three lists of a page.
+const listsOf = (html) => /--sans:[^}]*(?=\})/.exec(html)[0];
+test("every page of a film and of its stills asks for the same families, by the scripts their words hold", { skip: !available() && "ffmpeg not found" }, async () => {
+  face = "";
+  const file = film({ look: "journal", brand: { name: "\u0e42\u0e15\u0e4a\u0e30\u0e44\u0e21\u0e49\u0e2a\u0e19" }, clips: [{ type: "opener", title: "Pine Desk", text: "\u62ab\u7d22" }, { type: "headline", title: "\u062f\u0641\u062a\u0631" }, { type: "bigword", title: "Plain" }, { type: "code", code: "npm i" }] });
+  const pages = [...await filmPages(file), ...await stillPages(file), ...await filmPages(file)];
+  assert.ok(pages.length >= 8, `${pages.length} pages`);
+  assert.equal(new Set(pages.map(({ html }) => listsOf(html))).size, 1);
+  const lists = listsOf(pages[0].html);
+  assert.match(lists, /--sans:system-ui,-apple-system,"Noto Sans Arabic",.*"Noto Sans Thai",.*"Noto Sans CJK SC",.*sans-serif;--mono:monospace,"Noto Sans Arabic",.*;--serif:serif,"Noto Sans Arabic"/);
+});
+
+test("no page names a family of the computer's but through the lists", () => {
+  for (const name of ["motion.js", "types.js"]) {
+    const text = fs.readFileSync(path.join(__dirname, "..", "src", name), "utf8");
+    assert.doesNotMatch(text, /system-ui|sans-serif|monospace|Segoe|Arial/, name);
+    // The quotation mark of a quote is one sign, drawn as a figure.
+    assert.equal((text.replace(/.*\.qm\{.*/g, "").match(/font-family:[^;}]*(?<!var\(--(?:sans|mono|serif)\))(?=[;}])/g) || []).length, 0, name);
+  }
+});
+
+test("a film with plain letters asks for the families it always asked for", () => {
+  assert.equal(PLAIN.sans, "system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif");
+  assert.equal(PLAIN.mono, "monospace");
+  assert.equal(PLAIN.serif, "serif");
+});
+
+// ─── Japanese, Chinese and Korean ──────────────────────────────────────────
+test("the language a film gives says whose signs come first, and its words where it gives none", () => {
+  const first = (said, langs = [], brand = "") => cjkFor({ said, brand, langs });
+  assert.deepEqual(first("\u677e\u306e\u673a"), ["ja"]);
+  assert.deepEqual(first("\u8fd9\u4e2a\u9875\u9762"), ["zh-Hans"]);
+  assert.deepEqual(first("\u9019\u500b\u9801\u9762"), ["zh-Hant"]);
+  assert.deepEqual(first("\uc18c\ub098\ubb34"), ["ko"]);
+  assert.deepEqual(first("\u677e\u6728", ["en", "ja"]), ["ja", "zh-Hans"]);
+  assert.deepEqual(first("\u677e\u6728", ["zh-TW"]), ["zh-Hant", "zh-Hans"]);
+  assert.deepEqual(first("\u677e\u6728", ["zh"]), ["zh-Hans"]);
+  // A Chinese film of a firm whose own words are Japanese.
+  assert.deepEqual(first("\u8fd9\u4e2a", [], "\u677e\u306e\u673a"), ["zh-Hans", "ja"]);
+  assert.deepEqual(first("Pine Desk", ["ja"]), []);
+  // A tag is any text of film.json's.
+  assert.deepEqual(first("\u677e\u6728", [{ a: 1 }, 7, null]), ["zh-Hans"]);
+});
+
+test("a page with such signs says which language they are in, and any other page its own", () => {
+  const stand = { lang: "zh-Hans" };
+  assert.equal(pageLang("", "\u677e\u6728", stand), "zh-Hans");
+  assert.equal(pageLang("en", "\u677e\u6728", stand), "zh-Hans");
+  assert.equal(pageLang("zh", "\u677e\u6728", stand), "zh-Hans");
+  assert.equal(pageLang("ja", "\u677e\u6728", stand), "ja");
+  assert.equal(pageLang("tr", "\u00c7am", stand), "tr");
+  assert.equal(pageLang("", "Pine", stand), "en");
+  assert.equal(pageLang("tr", "\u677e", undefined), "tr");
+  // Labels are set in capitals by the page's language, which in these is not
+  // that of other languages.
+  for (const lang of ["tr", "tr-TR", "az", "el", "lt"]) assert.equal(pageLang(lang, "\u677e\u6728", stand), lang);
+});
+
+test("the language of every kind of page is that of its signs, but for Turkish, whose capitals would go", () => {
+  const fonts = { css: "", head: "P", body: "P", label: "P", weight: {}, stand: { ...PLAIN, lang: "zh-Hans" } };
+  const signs = "\u677e\u6728";
+  const scene = (lang) => sceneHtml(parseScene({ type: "headline", title: "Kitap", kicker: signs, lang }).scene, { fonts, seconds: 3, icon: iconSvg }).html;
+  const close = (lang) => logoHtml({ style: "launch", brand: {}, mark: { file: "mark.png", w: 400, h: 100 }, ground: "#FFFFFF", site: `${signs}.example`, lang }, { fonts, seconds: 3, icon: iconSvg }).html;
+  const still = (lang) => stillHtml({ kind: "hero", look: "launch", W: 1920, H: 1080, brand: {}, fonts, mark: null, name: "Pine", title: signs, site: "", lang }).html;
+  for (const page of [scene, close, still]) {
+    assert.match(page("en"), /<html lang="zh-Hans">/, page.name);
+    assert.match(page("tr"), /<html lang="tr">/, page.name);
+  }
+});

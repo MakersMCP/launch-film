@@ -15,14 +15,13 @@
 
 const fs = require("fs");
 const path = require("path");
+const { PLAIN, RAW, pageLang, sceneWords } = require("./stand");
 
 // The timeline every page runs on, read once, as the first page is made:
 // never as this file loads, which build, judging a call, has done without
 // reading any file (bin/launch-film.js).
 let TIMELINE = null;
 const timelineTag = () => `<script>${(TIMELINE ??= fs.readFileSync(path.join(__dirname, "runtime", "timeline.js"), "utf8"))}</script>`;
-// The faces a page falls back on when its own cannot be had.
-const FALLBACK = "system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 
 // ─── colour ────────────────────────────────────────────────────────────────
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(String(hex).replace("#", "").padEnd(6, "0").slice(k - 1, k + 1), 16));
@@ -194,13 +193,17 @@ const FRAME = { land: [1920, 1080], port: [1080, 1920] };
 const SAFE = { land: { x: 120, top: 96, bottom: 120 }, port: { x: 84, top: 220, bottom: 380 } };
 
 // size: [W, H] for a page of another shape (a still), else the frame's.
+// --sans, --mono and --serif are what stands behind a typeface of the film's,
+// or in for it: the film's lists (stand.js, standFor), the same on every page,
+// so no rule of a page names a family of the computer's by itself.
 const BASE_CSS = (t, port, fonts, size = null) => `
 :root{--fg:${t.fg};--muted:${t.muted};--faint:${t.faint};--line:${t.line};--accent:${t.accent};--accent2:${t.accent2};--accent3:${t.accent3 || t.accent2};
 --surface:${t.surface};--surface2:${t.surface2};--ground:${t.ground};--on:${t.on};--glow:${rgba(t.accent, 0.55)};--glow2:${rgba(t.accent2, 0.45)};
---head:"${fonts.head}";--body:"${fonts.body}";--label:"${fonts.label}";--hw:${fonts.weight.head || 700};--bw:${fonts.weight.body || 500}}
+--head:"${fonts.head}";--body:"${fonts.body}";--label:"${fonts.label}";--hw:${fonts.weight.head || 700};--bw:${fonts.weight.body || 500};
+${["sans", "mono", "serif"].map((kind) => `--${kind}:${(fonts.stand || PLAIN)[kind]}`).join(";")}}
 *{box-sizing:border-box}
 html,body{margin:0;width:${size ? size[0] : port ? 1080 : 1920}px;height:${size ? size[1] : port ? 1920 : 1080}px;overflow:hidden;background:${t.ground};color:var(--fg);
-font-family:var(--body),${FALLBACK};font-weight:var(--bw);-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
+font-family:var(--body),var(--sans);font-weight:var(--bw);-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
 .stage{position:absolute;inset:0;overflow:hidden;perspective:${port ? 1700 : 2100}px;perspective-origin:50% 44%}
 .ground{position:absolute;inset:0;overflow:hidden}
 .world{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
@@ -209,8 +212,8 @@ font-family:var(--body),${FALLBACK};font-weight:var(--bw);-webkit-font-smoothing
 .vignette{position:absolute;inset:0;background:radial-gradient(ellipse 78% 72% at 50% 46%,rgba(0,0,0,0) 55%,rgba(0,0,0,${t.dark ? 0.5 : 0}) 100%)}
 .grain{position:absolute;inset:-60px;background-image:${grainUrl(t.dark ? 0.55 : 0.35)};opacity:${t.dark ? 0.09 : 0.06}}
 .abs{position:absolute}
-.head{font-family:var(--head),${FALLBACK};font-weight:var(--hw);letter-spacing:-.04em;line-height:.98}
-.label{font-family:var(--label),monospace;font-weight:500;letter-spacing:.12em;text-transform:uppercase}
+.head{font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.04em;line-height:.98}
+.label{font-family:var(--label),var(--mono);font-weight:500;letter-spacing:.12em;text-transform:uppercase}
 .raw{text-transform:none!important}
 .mk{color:var(--accent)}
 .fit{overflow-wrap:normal;word-break:normal;hyphens:none}
@@ -411,8 +414,8 @@ document.fonts.ready.then(() => requestAnimationFrame(tick));
 
 // ─── text helpers given to the types ───────────────────────────────────────
 // Separators stay at the end of a line, glued to the word before them, and
-// handles, addresses and e-mails keep their case under a capitals label.
-const RAW = /^(@[\w.]+|https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+(\.[\w-]+)+|[\w-]+(\.[\w-]+)*\.(com|net|org|ai|io|co|app|shop|store|tr|me)(\/\S*)?)[.,;:!?]?$/i;
+// handles, addresses and e-mails (stand.js, RAW) keep their case under a
+// capitals label.
 const glue = (text) => String(text).replace(/\s+([\u00B7\u2022|\u2013\u2014])(?=\s)/g, "\u00A0$1");
 const keep = (text) => glue(text).split(/(\s+)/).map((w) => (RAW.test(w) ? `<span class="raw">${esc(w)}</span>` : esc(w))).join("");
 // *Marked* words become .mk spans; punctuation against a mark goes into it.
@@ -484,7 +487,8 @@ function groundHtml(look, t, seed, port, size = null) {
 
 // ─── assembly ──────────────────────────────────────────────────────────────
 // scene: parsed by scene.js' parseScene. fonts: its resolveFonts
-// (css with the faces, head/body/label families and weights). icon(name,
+// (css with the faces, head/body/label families and weights, and stand, the
+// computer's own families behind them: film.js fontsFor). icon(name,
 // weight): a Phosphor SVG. Returns { html, end, cues, W, H }, or null when
 // this module does not draw the type (the caller draws it in the look's
 // fallback).
@@ -526,7 +530,7 @@ function sceneHtml(scene, { fonts, seconds = 6, icon }) {
   const safe = port ? SAFE.port : SAFE.land;
   const room = { x: safe.x, y: safe.top, w: W - 2 * safe.x, h: H - safe.top - safe.bottom };
   const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: out.grow || 1.3, compose: out.compose !== false };
-  const html = `<!doctype html><html lang="${esc(scene.lang || "en")}"><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${esc(pageLang(scene.lang, sceneWords(scene).join(" "), fonts.stand))}"><head><meta charset="utf-8">
 ${timelineTag()}
 <style>${fonts.css}${BASE_CSS(t, port, fonts)}${TYPES.KIT_CSS(k)}${out.css || ""}${look.css ? look.css(t) : ""}</style></head>
 <body class="lk-${scene.style} fam-${fam} t-${scene.type} ${port ? "port" : "land"}">
@@ -717,20 +721,20 @@ ${timelineTag()}
 function closeStyles(fam, style, t, { barW, siteSize }) {
   return {
     launch: `.lg-plate{border-radius:28px;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 40px 100px rgba(0,0,0,.55),0 0 120px ${rgba(t.accent, 0.3)}}
-.lg-site{padding:14px 28px 14px 22px;border-radius:999px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);font-family:var(--label),monospace;color:var(--fg)}
+.lg-site{padding:14px 28px 14px 22px;border-radius:999px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);font-family:var(--label),var(--mono);color:var(--fg)}
 .lg-site .ic{color:var(--accent)}`,
     aurora: `.lg-plate{border-radius:40px;box-shadow:0 0 0 1.5px rgba(255,255,255,.4),0 50px 120px rgba(6,4,30,.5)}
 .lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),${rgba(t.ground, 0.4)};box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 1px rgba(255,255,255,.18);font-weight:600;color:#fff}`,
     gridline: style === "journal"
       ? `.lg-plate{border-radius:2px;box-shadow:0 0 0 1px rgba(26,25,22,.22),0 16px 34px rgba(26,25,22,.08)}
 .lg-bar{height:1px;width:${barW}px;background:var(--fg);box-shadow:0 5px 0 var(--fg)}
-.lg-site{font-family:var(--head),serif;font-style:italic;font-weight:600;font-size:${Math.round(siteSize * 1.25)}px;color:${readable(t.accent, t.ground, 4.8)}}`
+.lg-site{font-family:var(--head),var(--serif);font-style:italic;font-weight:600;font-size:${Math.round(siteSize * 1.25)}px;color:${readable(t.accent, t.ground, 4.8)}}`
       : `.lg-plate{border-radius:0;box-shadow:0 0 0 1px rgba(17,18,24,.14),14px 14px 0 var(--accent)}
 .lg-bar{height:8px;width:120px;background:var(--accent)}
-.lg-site{font-family:var(--label),monospace;font-weight:500;color:var(--fg);letter-spacing:.02em}
+.lg-site{font-family:var(--label),var(--mono);font-weight:500;color:var(--fg);letter-spacing:.02em}
 .lg-site .ic{color:var(--accent)}`,
     pop: `.lg-plate{border-radius:32px;box-shadow:0 0 0 5px #15131A,12px 14px 0 #15131A;transform:rotate(-2deg)}
-.lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:${t.accent};color:${inkOn(t.accent)};box-shadow:0 0 0 4px #15131A,6px 7px 0 #15131A;font-family:var(--label),monospace;font-weight:700;transform:rotate(2deg)}`,
+.lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:${t.accent};color:${inkOn(t.accent)};box-shadow:0 0 0 4px #15131A,6px 7px 0 #15131A;font-family:var(--label),var(--mono);font-weight:700;transform:rotate(2deg)}`,
   }[fam];
 }
 
@@ -815,7 +819,7 @@ ${markCss}`;
   const end = Math.min(seconds, 1.95 * tempo + 0.35);
   const cues = CLOSE_SFX[fam].filter(([sfx, at]) => (sfx !== "sparkle" || light) && (site || at < 1.2)).map(([sfx, at, volume]) => ({ sfx, at: +(at * tempo).toFixed(3), volume }));
   const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: 1, compose: true };
-  const html = `<!doctype html><html lang="${esc(close.lang || "en")}"><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${esc(pageLang(close.lang, site, fonts.stand))}"><head><meta charset="utf-8">
 ${timelineTag()}
 <style>${fonts.css}${BASE_CSS(t, port, fonts)}${css}${look.css ? look.css(t) : ""}</style></head>
 <body class="lk-${close.style} fam-${fam} t-logo ${port ? "port" : "land"}">
@@ -908,7 +912,7 @@ ${phone ? `.dev{border-radius:${r}px;background:#0E0F14;box-shadow:inset 0 0 0 2
 .dev:before{left:-4px;top:${Math.round(dev.h * 0.2)}px;height:${Math.round(dev.h * 0.07)}px;box-shadow:0 ${Math.round(dev.h * 0.1)}px 0 #2B2C31}
 .dev:after{right:-4px;top:${Math.round(dev.h * 0.26)}px;height:${Math.round(dev.h * 0.1)}px}
 .scr{left:${dev.b}px;top:${dev.b}px;width:${dev.sw}px;height:${dev.sh}px;border-radius:${r - dev.b}px}
-.sb{position:absolute;left:0;top:0;width:100%;height:${dev.bar}px;background:${top};color:${ink};z-index:2;font:600 ${Math.round(0.4 * dev.bar)}px/1 var(--body),${FALLBACK}}
+.sb{position:absolute;left:0;top:0;width:100%;height:${dev.bar}px;background:${top};color:${ink};z-index:2;font:600 ${Math.round(0.4 * dev.bar)}px/1 var(--body),var(--sans)}
 .sb .tm{position:absolute;left:${Math.round(0.11 * dev.sw)}px;top:50%;transform:translateY(-50%)}
 .sb .isl{position:absolute;left:50%;top:${Math.round(0.2 * dev.bar)}px;width:${Math.round(0.3 * dev.sw)}px;height:${Math.round(0.58 * dev.bar)}px;margin-left:-${Math.round(0.15 * dev.sw)}px;border-radius:999px;background:#000}
 .sb .bat{position:absolute;right:${Math.round(0.09 * dev.sw)}px;top:50%;width:${Math.round(0.075 * dev.sw)}px;height:${Math.round(0.28 * dev.bar)}px;transform:translateY(-50%);border-radius:4px;box-shadow:inset 0 0 0 2px ${rgba(ink, 0.55)}}
@@ -1249,7 +1253,7 @@ ${shotStyle}
   }
 };
 document.fonts.ready.then(() => window.__fit());`;
-  const html = `<!doctype html><html lang="${esc(spec.lang || "en")}"><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${esc(pageLang(spec.lang, [spec.name, spec.lead, spec.title, spec.site].join(" "), fonts.stand))}"><head><meta charset="utf-8">
 <style>${css}${look.css ? look.css(t) : ""}</style></head>
 <body class="lk-${spec.look} fam-${fam} t-still">
 <div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, [W, H]) : groundHtml(fam, t, seed, false, [W, H])}</div><div class="world">${body}</div>
