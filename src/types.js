@@ -259,6 +259,7 @@ function point(scene, k) {
 .fam-aurora .numeral{color:rgba(255,255,255,.14);-webkit-text-stroke:2px rgba(255,255,255,.55);text-shadow:0 0 90px var(--glow)}
 .fam-gridline .numeral{color:var(--fg)}
 .fam-pop .numeral{color:var(--on)}
+${k.rtl ? ".numwrap .numeral{text-indent:.07em}.joined .numwrap .numeral{text-indent:0}" : ""}
 .pdisc{position:absolute;border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px #15131A,14px 16px 0 #15131A}
 .ticks{position:absolute;display:flex;gap:12px}
 .ticks i{display:block;width:72px;height:8px;background:var(--line)}`;
@@ -266,7 +267,7 @@ function point(scene, k) {
   if (L === "gridline" || L === "launch") {
     const numH = k.sz(L === "gridline" ? 960 : 820, 720);
     const tx = k.sz(L === "gridline" ? 900 : 920, a.x);
-    const nx = k.sz(L === "gridline" ? 40 : 110, a.x - 20);
+    const nx = k.sz(110, a.x - 20);
     // The number's room ends before its words: digits wider than it, in a
     // wide typeface or two of them, are made smaller. The wrap hides it below
     // its foot alone, where it comes up from, and figures that would hang

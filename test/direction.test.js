@@ -8,7 +8,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { findChrome, launch, openPage, evaluate } = require("../src/chrome");
+const { findChrome, launch, openPage, evaluate, snapshots } = require("../src/chrome");
+const { available, readPixels } = require("../src/ffmpeg");
 const { parseScene, iconSvg } = require("../src/scene");
 const { PLAIN, standFor } = require("../src/stand");
 const { isRtl, runsOf, isolated, mirrored, mirroredHtml, pointsAside } = require("../src/direction");
@@ -214,6 +215,49 @@ test("the upright line of journal's page stands where its lines end", inChrome, 
   const ask = `Math.round(at(".ground i", 2).middle)`;
   const [ltr, rtl] = await asked([false, true].map((rtl) => ({ page: sceneOf({ type: "headline", title: "פתקים" }, { rtl, look: "journal" }), ask })));
   assert.ok(ltr > 1700 && rtl < 220, `${ltr} and ${rtl}`);
+});
+
+// Digits are set close by a space taken from the right of each, so that the
+// last one of a Hebrew page reached over its box, and over the page's end. A
+// gallery picture is less wide than the film and loses a strip at each side.
+test("a giant number ends inside its box, and stands whole in a gallery's picture, in a page of either direction", inChrome, async () => {
+  const cut = (1920 - (1080 * 1270) / 760) / 2;
+  const cases = [["en", "Notes that think"], ["he", "פתקים"], ["ar", "ملاحظات"]].flatMap(([lang, title]) => LOOKS.flatMap((look) => ["3", "88"].map((value) => [look, { type: "point", value, title, icon: "package", lang }])));
+  const answers = await asked(cases.map(([look, spec]) => ({ page: sceneOf(spec, { look, rtl: spec.lang !== "en" }), ask: `(() => {
+    const el = document.querySelector(".numeral"), range = document.createRange(), wrap = document.querySelector(".numwrap");
+    range.selectNodeContents(el);
+    const { left, right } = range.getBoundingClientRect(), close = parseFloat(getComputedStyle(el).letterSpacing) || 0;
+    return { left, right: right - close, past: !wrap || getComputedStyle(el).direction === "ltr" ? 0 : right - close - at(".numwrap").right };
+  })()` })));
+  answers.forEach(({ left, right, past }, i) => {
+    assert.ok(Math.abs(past) < 6, `${JSON.stringify(cases[i])}: ${past} px past its box`);
+    assert.ok(left > cut && right < 1920 - cut, `${JSON.stringify(cases[i])}: ${left} to ${right}`);
+  });
+});
+
+// Dots that all but touch a letter of the next line are read as that letter's.
+test("the dots under an Arabic line stand clear of the next one", { ...inChrome, skip: inChrome.skip || (!available() && "ffmpeg not found") }, async () => {
+  const colors = "<style>body{background:#fff!important}.stage *{visibility:hidden}.st-title,.st-title *{visibility:visible!important;color:#000!important}.st-title .mk,.st-title .mk *{color:#f00!important}</style>";
+  const pages = LOOKS.map((look) => stillOf(look, { lang: "ar", name: "", lead: "بيبي بيبي بيبي", title: "*طلال طلال طلال*" })).map(({ html, W, H }) => ({ html: html.replace("</head>", `${colors}</head>`), W, H }));
+  const file = path.join(tmp(), "still.png");
+  (await snapshots(pages)).forEach(({ png }, i) => {
+    fs.writeFileSync(file, png);
+    const { data, width, height } = readPixels(file);
+    let least = Infinity;
+    for (let x = 0; x < width; x++) {
+      let foot = null;
+      for (let y = 0; y < height; y++) {
+        const [r, g] = data.subarray(4 * (y * width + x));
+        if (r < 100 && g < 100) foot = y;
+        else if (foot !== null && r > 180 && g < 100) {
+          least = Math.min(least, y - foot);
+          break;
+        }
+      }
+    }
+    // 5 px before, with letters of 108.
+    assert.ok(least >= 6 && least < 200, `${LOOKS[i]}: ${least} px`);
+  });
 });
 
 test("a number keeps its signs where they are written, while it counts and when it stands", inChrome, async () => {

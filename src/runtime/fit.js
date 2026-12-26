@@ -198,9 +198,19 @@
   // Lines set as tight as a headline's hold no capital with a mark under it
   // over one with a mark on it (a Ş over an İ): they go apart as far as that
   // needs and a little further. The rows of a stack do so together.
+  // Letters that join have dots, and those under one line that all but touch a
+  // letter of the next are read as that letter's: such lines keep DOTS of their
+  // size between them.
+  const DOTS = 0.06;
+  function lowered(word) {
+    const by = DOTS * word.size;
+    return { ...word, y: word.y + by, top: word.top + by, bottom: word.bottom + by };
+  }
   function openLines(list) {
     const rows = list.length > 1 && list.every((el) => el.parentElement.matches(".stk"));
-    const meet = (words) => words.some((a, i) => words.slice(i + 1).some((b) => !onOneLine(a, b) && touch(a, b)));
+    const dotted = document.body.matches(".joined");
+    const near = (a, b) => touch(a, b) || (dotted && touch(lowered(a), b));
+    const meet = (words) => words.some((a, i) => words.slice(i + 1).some((b) => !onOneLine(a, b) && near(a, b)));
     const stand = () => (rows ? meet(list.flatMap((el) => wordsOf(el))) : list.some((el) => meet(wordsOf(el))));
     const heightOf = (el) => (parseFloat(getComputedStyle(el).lineHeight) || 1.2 * sizeOf(el)) / sizeOf(el);
     const open = () => list.forEach((el) => (el.style.lineHeight = (heightOf(el) + 0.04).toFixed(3)));
