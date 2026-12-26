@@ -12,8 +12,8 @@
 // the bold face is there. The lists are easycarouselkit's.
 
 const { domainToUnicode } = require("node:url");
-const { onlyLetters, isWestern, judge } = require("./letters");
-const { RAW, isRtl } = require("./direction");
+const { onlyLetters, onlyStruck, isWestern, judge } = require("./letters");
+const { RAW, joins, isRtl } = require("./direction");
 
 const CJK = {
   ja: ["Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo"],
@@ -55,6 +55,20 @@ const KINDS = {
   serif: { first: "serif", last: "", whole: ["Noto Serif", "DejaVu Serif", "Liberation Serif", "Times New Roman", ...WHOLE] },
 };
 
+// Emoji that these two families have too, without their colors.
+const PLAIN_EMOJI = /[\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u{1f0cf}\u{1f311}-\u{1f318}\u{1f42d}\u{1f42e}\u{1f431}\u{1f435}\u{1f600}-\u{1f640}\u{1f643}]/u;
+const WITH_PLAIN_EMOJI = ["DejaVu Sans", "DejaVu Sans Mono"];
+// The families with the accents that come before all others, in two parts: those
+// that can stand behind the one put first, and those with such emoji where the
+// words hold one. These can only be the first itself, so that the emoji comes
+// out of the computer's font for emoji wherever another draws the letters as
+// well, but for a computer whose own first font is one of the two.
+function wholeFor(kind, text) {
+  const { whole } = KINDS[kind];
+  const isPlain = (family) => WITH_PLAIN_EMOJI.includes(family) && PLAIN_EMOJI.test(text);
+  return [whole.filter((family) => !isPlain(family)), whole.filter(isPlain)];
+}
+
 // ─── languages ─────────────────────────────────────────────────────────────
 // Japanese, Chinese and Korean draw one sign in different ways, and a font
 // for one of them has the signs of all: the language says which comes first.
@@ -62,10 +76,30 @@ const KINDS = {
 const HAN = /\p{Script=Han}/u;
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const HANGUL = /\p{Script=Hangul}/u;
-// Characters only Traditional Chinese writes, and their Simplified forms.
-const TRADITIONAL = /[這個們來時會為國說學對開關從東動發經過還進樣點實麼現間長書車門見話讓頭]/gu;
-const SIMPLIFIED = /[这个们来时会为国说学对开关从东动发经过还进样点实么现间长书车门见话让头]/gu;
-const chineseOf = (text) => ((text.match(TRADITIONAL) || []).length > (text.match(SIMPLIFIED) || []).length ? "zh-Hant" : "zh-Hans");
+
+// The signs of an old encoding of two bytes: the first byte runs from `row` to
+// 0xf9, the second one from `column` to 0xfe. A Node.js without the tables of
+// such encodings gives none.
+function signsOf(encoding, row, column) {
+  const bytes = [];
+  for (let first = row; first <= 0xf9; first++) for (let second = column; second <= 0xfe; second++) bytes.push(first, second);
+  try {
+    return new Set(new TextDecoder(encoding).decode(Uint8Array.from(bytes)));
+  } catch {
+    return new Set();
+  }
+}
+
+// Whether Chinese words are in Traditional signs or in Simplified ones: more of
+// them are only in Big5, the encoding of Taiwan, than only in GB 2312, the first
+// one of the mainland. They are counted, as a sign of the one stands in names of
+// the other too, 昇 in 昇腾. After easybrandkit's lib/stand.js.
+let encodings = null;
+function chineseOf(text) {
+  encodings ||= { big5: signsOf("big5", 0xa4, 0x40), gb2312: signsOf("gb18030", 0xb0, 0xa1) };
+  const only = (one, other) => [...text].filter((sign) => HAN.test(sign) && one.has(sign) && !other.has(sign)).length;
+  return only(encodings.big5, encodings.gb2312) > only(encodings.gb2312, encodings.big5) ? "zh-Hant" : "zh-Hans";
+}
 
 // The languages of the three that words are in, by their letters.
 function cjkIn(text) {
@@ -110,18 +144,24 @@ function pageLang(lang, words, stand) {
 // ─── the lists ─────────────────────────────────────────────────────────────
 const quoted = (families) => families.map((family) => `"${family}"`);
 
-// `whole` is the family with every accent to put first, "" for none.
-function familiesFor(kind, { text = "", cjk = [], whole = "" } = {}) {
-  const { first, last, whole: complete } = KINDS[kind];
+// The face for a sign with a stroke that a font of this computer would draw in
+// two pieces (letters.js), where a kind of type needs one.
+const faceOf = (kind, sign) => `"launch-film ${sign.codePointAt(0).toString(16)} in ${kind}"`;
+
+// `whole` is the family with every accent to put first, "" for none, and `signs`
+// are those whose faces stand before it.
+function familiesFor(kind, { text = "", cjk = [], whole = "", signs = [] } = {}) {
+  const { first, last } = KINDS[kind];
   const scripts = Object.keys(OF_SCRIPT).filter((script) => LETTER_OF[script].test(text)).flatMap((script) => OF_SCRIPT[script]);
   const others = [...new Set([...scripts, ...cjk.flatMap((language) => CJK[language])])];
-  return [...quoted(whole ? [...new Set([whole, ...complete])] : []), first, ...quoted(others), last].filter(Boolean).join(",");
+  const complete = whole ? [...new Set([whole, ...wholeFor(kind, text)[0]])] : [];
+  return [...signs.map((sign) => faceOf(kind, sign)), ...quoted(complete), first, ...quoted(others), last].filter(Boolean).join(",");
 }
 const kindsOf = (valueOf) => Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, valueOf(kind)]));
 
 // The lists of a page whose words nobody asked about: the computer's first
 // font alone, from left to right.
-const PLAIN = { ...kindsOf((kind) => familiesFor(kind)), lang: "", rtl: false, missing: [], beside: [], help: "" };
+const PLAIN = { ...kindsOf((kind) => familiesFor(kind)), faces: "", lang: "", rtl: false, missing: [], beside: [], apart: [], help: "" };
 
 // ─── a film's words ────────────────────────────────────────────────────────
 const strings = (value) => (typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : []);
@@ -137,16 +177,18 @@ const capitals = (text, lang) => text.split(/(\s+)/).map((word) => (RAW.test(wor
 // The words of a scene by the kind of type types.js sets them in, as they are
 // drawn. Labels are in capitals and in a type of their own: the kicker, the
 // stamp, the source, and one field of the items in some scenes. A chat's names
-// and the lines of code are in that type too and keep their case.
+// and the lines of code are in that type too and keep their case. On a page
+// whose letters join (`joined`, direction.js) only code keeps that type.
 const LABEL_OF_ITEMS = { timeline: "date", compare: "label", line: "label", notify: "time", pricing: "name", chat: "from" };
-function wordsByKind({ type, lang, kicker, stamp, source, title, text, value, pros, cons, code, items = [] }) {
+function wordsByKind({ type, lang, kicker, stamp, source, title, text, value, pros, cons, code, items = [] }, { joined = false } = {}) {
   const field = LABEL_OF_ITEMS[type];
   const ofItems = items.map((item) => item[field]);
   const others = items.map((item) => (typeof item === "string" ? item : { ...item, [field]: "" }));
-  const labels = strings([kicker, stamp, source, type === "chat" ? [] : ofItems]);
+  const inCapitals = strings([kicker, stamp, source, type === "chat" ? [] : ofItems]).map((label) => capitals(label, lang || "en"));
+  const labels = [...inCapitals, ...strings(type === "chat" ? ofItems : [])];
   return {
-    sans: strings([title, text, value, pros, cons, others]),
-    mono: [...labels.map((label) => capitals(label, lang || "en")), ...strings([code, type === "chat" ? ofItems : []])],
+    sans: [...strings([title, text, value, pros, cons, others]), ...(joined ? labels : [])],
+    mono: [...(joined ? [] : labels), ...strings(code)],
   };
 }
 
@@ -185,18 +227,20 @@ function shownHost(host) {
 }
 
 // All words of a film ({ film, brand, clips }, film.js loadFilm), and of its
-// stills, whose first picture can say the brand's own: { said, scenes, brand,
-// langs, onFilm, onStills }, `scenes` those of its scenes but for code, which
-// is in no language, and the last two by the kind of type the words come in.
+// stills, whose first picture can say the brand's own: { said, rtl, brand,
+// langs, onFilm, onStills }, `rtl` whether the film runs from right to left
+// (direction.js), by its scenes but for code, which is in no language, and the
+// last two by the kind of type the words come in.
 function filmWords({ film, brand, clips }) {
   const scenes = clips.filter((clip) => clip.parsed).map((clip) => clip.parsed);
   const sites = clips.map((clip) => clip.site).filter((site) => typeof site === "string");
-  const byKind = scenes.map(wordsByKind);
+  const rtl = isRtl(film.lang, scenes.flatMap((scene) => sceneWords({ ...scene, code: [] })).join("\n"));
+  const byKind = scenes.map((scene) => wordsByKind(scene, { joined: joins(sceneWords(scene), rtl) }));
   const at = addressKind(film.look);
   const wordsOf = (own, addresses) => kindsOf((kind) => [...byKind.flatMap((words) => words[kind] || []), ...(kind === "sans" ? own : []), ...(kind === at ? addresses : [])].join("\n"));
   return {
     said: [...scenes.flatMap(sceneWords), ...sites].join("\n"),
-    scenes: scenes.flatMap((scene) => sceneWords({ ...scene, code: [] })).join("\n"),
+    rtl,
     brand: brand ? strings([brand.name, brand.description, shownHost(brand.host)]).join("\n") : "",
     langs: [film.lang, ...scenes.map((scene) => scene.lang)],
     onFilm: wordsOf([], sites),
@@ -204,27 +248,32 @@ function filmWords({ film, brand, clips }) {
   };
 }
 
-// The lists for a film's pages: { sans, mono, serif, lang, rtl, missing,
-// beside, help }. `fonts` are its typefaces (scene.js resolveFonts). Chrome is
-// asked only where the words hold letters of an alphabet that a font can lack.
-// `lang` is the language of Japanese, Chinese or Korean words, `rtl` whether
-// the film runs from right to left (direction.js), `missing` are the
-// letters no font of this computer has, `beside` those whose accent none sets
-// over them, and `help` is a font that would mend them, or "". The lists are
+// The lists for a film's pages: { sans, mono, serif, faces, lang, rtl, missing,
+// beside, apart, help }. `fonts` are its typefaces (scene.js resolveFonts).
+// Chrome is asked only where the words hold letters of an alphabet that a font
+// can lack, or a sign with a stroke. `faces` are the rules of the faces for such
+// signs that the lists name, `lang` is the language of Japanese, Chinese or
+// Korean words, `rtl` whether the film runs from right to left, `missing` are
+// the letters and such signs no font of this computer has, `beside` the letters
+// whose accent none sets over them, `apart` the signs whose stroke none sets
+// through them, and `help` is a font that would mend them, or "". The lists are
 // the same for a film and its stills; the letters are those of what is drawn,
 // the stills or the film.
 async function standFor(loaded, fonts, { stills = false } = {}) {
   const words = filmWords(loaded);
   const text = `${words.said}\n${words.brand}`;
   const cjk = cjkFor(words);
-  const listOf = (kind, whole = "") => familiesFor(kind, { text, cjk, whole });
-  const plain = { ...PLAIN, ...kindsOf((kind) => listOf(kind)), lang: cjk[0] || "", rtl: isRtl(loaded.film.lang, words.scenes) };
-  const letters = kindsOf((kind) => onlyLetters(words.onStills[kind]));
+  const listOf = (kind, whole = "", signs = []) => familiesFor(kind, { text, cjk, whole, signs });
+  const plain = { ...PLAIN, ...kindsOf((kind) => listOf(kind)), lang: cjk[0] || "", rtl: words.rtl };
+  const lettersIn = (some) => [...onlyLetters(some), ...onlyStruck(some)];
+  const letters = kindsOf((kind) => lettersIn(words.onStills[kind]));
   if (Object.values(letters).flat().every(isWestern)) return plain;
-  const told = await judge({ letters, fonts, families: kindsOf((kind) => KINDS[kind].whole), listOf });
-  const shown = new Set(onlyLetters(Object.values(stills ? words.onStills : words.onFilm).join("\n")));
-  const [missing, beside] = [told.missing, told.beside].map((some) => some.filter((letter) => shown.has(letter)));
-  return { ...plain, ...kindsOf((kind) => listOf(kind, told.first[kind])), missing, beside, help: told.help };
+  const told = await judge({ letters, fonts, families: kindsOf((kind) => wholeFor(kind, text).flat()), listOf, nameOf: faceOf });
+  const shown = new Set(lettersIn(Object.values(stills ? words.onStills : words.onFilm).join("\n")));
+  const [missing, beside, apart] = [told.missing, told.beside, told.apart].map((some) => some.filter((letter) => shown.has(letter)));
+  const lists = kindsOf((kind) => listOf(kind, told.first[kind], Object.keys(told.faces[kind] || {})));
+  const faces = Object.values(told.faces).flatMap((some) => Object.values(some)).join("\n");
+  return { ...plain, ...lists, faces, missing, beside, apart, help: told.help };
 }
 
 module.exports = { PLAIN, standFor, familiesFor, cjkFor, pageLang, sceneWords, wordsByKind, addressKind, shownHost };

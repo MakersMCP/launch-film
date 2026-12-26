@@ -12,6 +12,7 @@ const path = require("path");
 const zlib = require("zlib");
 const { LOOKS } = require("./motion");
 const { loadFont } = require("./fonts");
+const { asOne } = require("./letters");
 // A name film.json gives, on one line and cut when long (confine.js).
 const { said } = require("./confine");
 
@@ -99,7 +100,7 @@ function parseScene(spec, { look = "launch", portrait = false, brand = {}, lang 
       problems.push(`${where} must be text`);
       return "";
     }
-    const s = String(value).replace(/\s+/g, " ").trim();
+    const s = asOne(String(value).replace(/\s+/g, " ").trim());
     if ([...s.replace(/\*/g, "")].length > max) problems.push(`${where} is longer than ${max} characters`);
     return s;
   };
@@ -167,7 +168,7 @@ function parseScene(spec, { look = "launch", portrait = false, brand = {}, lang 
     }
   }
   if (need.code) {
-    const code = typeof spec.code === "string" ? spec.code.replace(/\t/g, "  ").replace(/\s+$/g, "") : "";
+    const code = typeof spec.code === "string" ? asOne(spec.code.replace(/\t/g, "  ").replace(/\s+$/g, "")) : "";
     const lines = code.split("\n");
     if (!code) problems.push('"code" is missing');
     else if (lines.length > 14 || lines.some((l) => [...l].length > 70)) problems.push('"code" takes up to 14 lines of up to 70 characters');

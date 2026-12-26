@@ -12,6 +12,7 @@ const path = require("path");
 const motion = require("./motion");
 const { parseScene, resolveFonts, iconSvg } = require("./scene");
 const { standFor } = require("./stand");
+const { asOne } = require("./letters");
 const { renderPage, PAGE_FILE_MAX } = require("./chrome");
 const { pictureInput, picture, whole, writePicture, run, mustRun, pictureSize, readPixels, readSound, loudnessOf, loudnormPass, levelOf } = require("./ffmpeg");
 const { tell, tellPicture, pictureList, listed, SOUNDS } = require("./media");
@@ -164,7 +165,7 @@ function loadFilm(file) {
     } else if (c.kind === "logo") {
       if (c.icon) clip.iconFile = fileOf(c.icon, "icon");
       else clip.logoFile = fileOf(c.logo, "logo");
-      clip.site = c.site;
+      clip.site = typeof c.site === "string" ? asOne(c.site) : c.site;
     } else {
       clip.image = c.image;
       clip.imageFile = fileOf(c.image, "image");
@@ -437,10 +438,13 @@ function brandColours(brand) {
 
 // What is told of the letters neither the film's typefaces nor a font of this
 // computer draws well (stand.js, standFor).
-function lettersNote({ missing, beside, help }) {
+function lettersNote({ missing, beside, apart, help }) {
   const some = (letters) => letters.slice(0, 12).join(" ") + (letters.length > 12 ? ` and ${letters.length - 12} more` : "");
-  const faults = [...(missing.length ? [`have no shape for ${some(missing)}`] : []), ...(beside.length ? [`set the accent of ${some(beside)} beside the letter`] : [])];
-  return `The fonts of this computer ${faults.join(" and ")}, and the film's typefaces do not have ${missing.length + beside.length > 1 ? "these letters" : "it"}` +
+  const faults = [[missing, (all) => `have no shape for ${all}`], [beside, (all) => `set the accent of ${all} beside the letter`], [apart, (all) => `set the stroke of ${all} beside the sign`]]
+    .filter(([letters]) => letters.length).map(([letters, said]) => said(some(letters)));
+  const all = [...missing, ...beside, ...apart];
+  const what = all.length === 1 ? "it" : all.every((letter) => /\p{L}/u.test(letter)) ? "these letters" : "these signs";
+  return `The fonts of this computer ${faults.join(" and ")}, and the film's typefaces do not have ${what}` +
     `${help ? `: install a font that has, such as ${help}, and render again` : ""}.`;
 }
 
@@ -454,7 +458,7 @@ async function fontsFor(loaded, { offline = false, stills = false, notes }) {
   const fonts = await resolveFonts({ style: loaded.film.look, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" }, { offline });
   if (fonts.missing.length) notes.push(`Could not be had from Google Fonts, so the look's own typeface stood in: ${[...new Set(fonts.missing)].join(", ")}.`);
   const stand = await standFor(loaded, fonts, { stills });
-  if (stand.missing.length || stand.beside.length) notes.push(lettersNote(stand));
+  if ([stand.missing, stand.beside, stand.apart].some((letters) => letters.length)) notes.push(lettersNote(stand));
   return { ...fonts, stand };
 }
 

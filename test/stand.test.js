@@ -34,6 +34,7 @@ const { renderFilm, loadFilm, fontsFor } = require("../src/film");
 const { makeStills } = require("../src/stills");
 const { available, readPixels } = require("../src/ffmpeg");
 const { PLAIN, familiesFor, cjkFor, pageLang, wordsByKind, addressKind, shownHost } = require("../src/stand");
+const { onlyStruck, mirrorOf } = require("../src/letters");
 const { TYPES, parseScene, iconSvg } = require("../src/scene");
 const { LOOKS, sceneHtml, logoHtml, stillHtml } = require("../src/motion");
 
@@ -48,11 +49,13 @@ const fontFile = (family, weight) => {
 };
 // A computer that has only the fonts of these families, the first one before
 // all others: the path of its fontconfig file, or null where one is not here.
+// Of one with a regular face alone nothing more is asked.
+const ONE_WEIGHT = ["Noto Sans Math"];
 function computerWith(...families) {
   const at = path.join(FILES, families.join(" "));
   fs.mkdirSync(path.join(at, "fonts"), { recursive: true });
   for (const family of families) {
-    for (const weight of ["regular", "bold"]) {
+    for (const weight of ONE_WEIGHT.includes(family) ? ["regular"] : ["regular", "bold"]) {
       const file = fontFile(family, weight);
       if (!file) return null;
       const link = path.join(at, "fonts", path.basename(file));
@@ -68,6 +71,13 @@ function computerWith(...families) {
 `);
   return conf;
 }
+// The same computer with more rules of fontconfig's, under a name of its own.
+function withRules(conf, name, rules) {
+  const file = path.join(FILES, `${name}.conf`);
+  fs.writeFileSync(file, fs.readFileSync(conf, "utf8").replace("</fontconfig>", `${rules}\n</fontconfig>`).replace(/<cachedir>.*<\/cachedir>/, `<cachedir>${FILES}/${name}</cachedir>`));
+  return file;
+}
+const goesBefore = (name, family) => `<match target="pattern"><test name="family"><string>${name}</string></test><edit name="family" mode="prepend" binding="strong"><string>${family}</string></edit></match>`;
 async function withEnv(name, value, work) {
   const was = process.env[name];
   process.env[name] = value;
@@ -100,7 +110,7 @@ function film({ clips, brand = null, ...more }) {
   const file = path.join(dir, "film.json");
   fs.writeFileSync(file, JSON.stringify({ version: 1, look: "launch", music: false, sfx: false, ...(brand ? { brand: "brand/brand.json" } : {}), ...more,
     clips: clips.map((scene) => (scene.site ? { kind: "logo", seconds: 2, logo: "logo.svg", site: scene.site } : { kind: "scene", seconds: 2, scene })) }));
-  fs.writeFileSync(path.join(dir, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='100'><rect width='400' height='100'/></svg>");
+  fs.writeFileSync(path.join(dir, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='100'><circle cx='50' cy='50' r='50' fill='#c33'/><rect x='120' y='20' width='280' height='60'/></svg>");
   return file;
 }
 // What is decided for a film on a computer: its lists, and what is noted.
@@ -164,7 +174,7 @@ for (const [name, clips, lang] of [["Turkish", TURKISH, "tr"], ["Polish", POLISH
 }
 
 // ─── bold words ────────────────────────────────────────────────────────────
-async function titleFonts(page) {
+async function glyphsOf(page, selector) {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "index.html"), page.html);
   const browser = await launch({ W: page.W, H: page.H });
@@ -173,12 +183,15 @@ async function titleFonts(page) {
     await open.call("DOM.enable");
     await open.call("CSS.enable");
     const { root } = await open.call("DOM.getDocument", { depth: 0 });
-    const { nodeId } = await open.call("DOM.querySelector", { nodeId: root.nodeId, selector: ".head" });
-    return (await open.call("CSS.getPlatformFontsForNode", { nodeId })).fonts.map((font) => font.postScriptName);
+    const { nodeId } = await open.call("DOM.querySelector", { nodeId: root.nodeId, selector });
+    return (await open.call("CSS.getPlatformFontsForNode", { nodeId })).fonts;
   } finally {
     browser.close();
   }
 }
+const titleFonts = async (page) => (await glyphsOf(page, ".head")).map((font) => font.postScriptName);
+// How many glyphs of each font a title, or another place of the page, holds.
+const countsIn = async (page, selector = ".head") => Object.fromEntries((await glyphsOf(page, selector)).map((font) => [font.postScriptName, font.glyphCount]));
 for (const [script, family, title] of [["Arabic", "Noto Sans Arabic", "\u062f\u0641\u062a\u0631 \u0627\u0644\u0635\u0646\u0648\u0628\u0631"], ["Devanagari", "Noto Sans Devanagari", "\u0916\u094b\u091c"],
   ["Thai", "Noto Sans Thai", "\u0e04\u0e49\u0e19\u0e2b\u0e32"], ["Hebrew", "Noto Sans Hebrew", "\u05d7\u05d9\u05e4\u05d5\u05e9"],
   ["Armenian", "Noto Sans Armenian", "\u0546\u0578\u0580"], ["Georgian", "Noto Sans Georgian", "\u10d0\u10ee\u10d0\u10da\u10d8"], ["Ethiopic", "Noto Sans Ethiopic", "\u12a0\u12f2\u1235"]]) {
@@ -315,6 +328,271 @@ test("a font that is there already is not named as one to install", on("Noto San
   for (const note of notes) assert.equal(note, "The fonts of this computer have no shape for \u1c89, and the film's typefaces do not have it.");
 });
 
+// ─── signs with a stroke, and emoji ────────────────────────────────────────
+// Noto Sans has the stroke of a ≯ and no place for it, so the sign came as > and
+// / where that is the computer's first font, and Liberation Sans from its
+// version 2 on.
+for (const [first, name] of [["Noto Sans", "NotoSans-Bold"], ["Liberation Sans", "LiberationSans-Bold"]]) {
+  test(`a sign with a stroke through it comes in one piece out of a font that has it so, and the words keep theirs: ${first}`, on(first, "DejaVu Sans"), async () => {
+    face = "";
+    const conf = computerWith(first, "DejaVu Sans");
+    const given = saying("3 \u226f 5 and 5 \u226f 7", { kicker: "a \u226f b" });
+    const { stand, notes } = await standOn(conf, given);
+    assert.deepEqual(notes, []);
+    // Without the stroke the font leaves the sign to another by itself.
+    if (!hasLetter(first, "\u0338")) return assert.deepEqual(stand, PLAIN);
+    for (const kind of ["sans", "mono"]) assert.equal(stand[kind], `"launch-film 226f in ${kind}",${PLAIN[kind]}`);
+    assert.equal(stand.serif, PLAIN.serif);
+    await onComputer(conf, async () => {
+      const [page] = await filmPages(film(given));
+      assert.deepEqual(await countsIn(page), { "DejaVuSans-Bold": 2, [name]: "3 5 and 5 7".length + 2 });
+    });
+  });
+}
+
+test("a stroke by itself or over a letter is no sign of its own: no letter comes out of another font for it, and no note names it", on("Noto Sans", "DejaVu Sans"), async () => {
+  face = "";
+  const { stand, notes } = await standOn(computerWith("Noto Sans", "DejaVu Sans"), saying("a\u0338bc \u0338"));
+  assert.equal(stand.faces, "");
+  assert.deepEqual(notes, []);
+});
+
+test("a sign with a stroke stays as it is where the computer's first font has it in one piece, and Chrome is asked about no other sign", on("DejaVu Sans", "DejaVu Serif"), async () => {
+  face = "";
+  // The \u2224 of the second reaches further out than its bar, as one glyph.
+  for (const [family, title] of [["DejaVu Sans", "Busy \u2260 done"], ["DejaVu Serif", "a \u2224 b"]]) {
+    assert.deepEqual(await standOn(computerWith(family), saying(title)), { stand: PLAIN, notes: [] }, title);
+  }
+  await withoutChrome(async () => {
+    assert.deepEqual((await standOn(computerWith("DejaVu Sans"), saying("3 \u2265 2, a \u00b1 b, 4 / 5 = 80%"))).stand, PLAIN);
+  });
+});
+
+test("where no font of the computer has a sign with a stroke in one piece, or at all, one note names it and what to install", on("Noto Sans", "Liberation Sans"), async () => {
+  face = "";
+  for (const [families, title, what] of [
+    [["Noto Sans"], "3 \u226f 5", "set the stroke of \u226f beside the sign, and the film's typefaces do not have it"],
+    [["Liberation Sans"], "A \u22ac B", "have no shape for \u22ac, and the film's typefaces do not have it"],
+    [["Noto Sans", "Liberation Sans"], "A \u22ac B, 3 \u226f 5", "have no shape for \u22ac and set the stroke of \u226f beside the sign, and the film's typefaces do not have these signs"],
+  ]) {
+    const { stand, notes } = await standOn(computerWith(...families), saying(title));
+    assert.deepEqual([stand.sans, stand.faces], [PLAIN.sans, ""], title);
+    assert.deepEqual(notes, [`The fonts of this computer ${what}: install a font that has, such as DejaVu Sans, and render again.`]);
+  }
+});
+
+test("a sign that needs another font in one weight alone keeps its own in the other", on("Noto Sans", "DejaVu Sans"), async () => {
+  face = "";
+  // Noto Sans with the bold letters of DejaVu Sans.
+  const odd = withRules(computerWith("Noto Sans", "DejaVu Sans"), "bold-of-another", `<match target="scan"><test name="family"><string>Noto Sans</string></test><test name="weight" compare="more"><const>medium</const></test><edit name="family" mode="assign"><string>Another</string></edit></match>
+<match target="scan"><test name="family"><string>DejaVu Sans</string></test><test name="weight" compare="more"><const>medium</const></test><edit name="family" mode="assign"><string>Noto Sans</string></edit></match>`);
+  const given = saying("3 \u226f 5");
+  const { stand } = await standOn(odd, given);
+  assert.match(stand.faces, /local\("DejaVuSans"\);font-weight:1 599;/);
+  assert.match(stand.faces, /local\("DejaVuSans-Bold"\);font-weight:600 1000;/);
+  await onComputer(odd, async () => {
+    const [page] = await filmPages(film(given));
+    assert.deepEqual(await titleFonts(page), ["DejaVuSans-Bold"]);
+  });
+});
+
+// Noto Sans Math has every such sign, in a regular face alone, and comes with
+// Noto's other fonts. Chrome makes a bold sign of a face that is said to be
+// regular, and draws one said to be bold as it is, thin among bold words.
+test("a sign with a stroke comes out of Noto Sans Math where no better family has it, as a face for the regular weight alone", on("Noto Sans", "Noto Sans Math"), async () => {
+  face = "";
+  const conf = computerWith("Noto Sans", "Noto Sans Math");
+  const { stand, notes } = await standOn(conf, saying("3 \u226f 5"));
+  assert.deepEqual(notes, []);
+  assert.deepEqual(stand.faces.match(/local\([^)]*\);font-weight:[^;]*/g), ['local("NotoSansMath-Regular");font-weight:1 599']);
+  await onComputer(conf, async () => {
+    const [page] = await filmPages(film(saying("3 \u226f 5")));
+    assert.deepEqual(await countsIn(page), { "NotoSans-Bold": 4, "NotoSansMath-Regular": 1 });
+  });
+});
+
+// Chrome chooses the weight for a family as a whole. With both signs in one
+// family, whose bold rule is that of the \u2260 alone, a bold \u226f came apart.
+test("signs with a stroke that come out of different fonts are whole in both weights", on("Noto Sans", "Liberation Sans", "Noto Sans Math"), async () => {
+  face = "";
+  const conf = computerWith("Noto Sans", "Liberation Sans", "Noto Sans Math");
+  const [title, kicker] = ["1 \u2260 2, 3 \u226f 5", "a \u2260 b \u226f c"];
+  assert.deepEqual((await standOn(conf, saying(title, { kicker }))).notes, []);
+  await onComputer(conf, async () => {
+    const [page] = await filmPages(film(saying(title, { kicker })));
+    assert.deepEqual(await countsIn(page), { "NotoSans-Bold": title.length - 2, "LiberationSans-Bold": 1, "NotoSansMath-Regular": 1 });
+    const label = await countsIn(page, ".label");
+    assert.equal(label["NotoSans-Regular"], kicker.length - 2, JSON.stringify(label));
+  });
+});
+
+test("a sign written as two characters comes in one piece too, and no other letter with the stroke does", on("Noto Sans", "DejaVu Sans"), async () => {
+  face = "";
+  const conf = computerWith("Noto Sans", "DejaVu Sans");
+  const given = saying("3 >\u0338 5, a > b, a\u0338");
+  assert.deepEqual((await standOn(conf, given)).notes, []);
+  await onComputer(conf, async () => {
+    const [page] = await filmPages(film(given));
+    assert.equal((await countsIn(page))["DejaVuSans-Bold"], 1);
+  });
+});
+
+// Between words from right to left Chrome drew the two characters as a sign that
+// pointed the other way, and a font that has the one need not have the stroke.
+test("a sign written as two characters makes the pages the one character makes, in every place of a film and of its stills", { skip: noChrome, timeout: 240_000 }, async () => {
+  face = "";
+  const pagesWith = async (sign) => {
+    const file = film({ lang: "he", brand: { name: `Pine ${sign} Desk`, description: `Notes ${sign} mail`, fonts: {} }, clips: [
+      { type: "headline", title: `\u05d0\u05d1 ${sign} \u05d2\u05d3`, text: `3 ${sign} 5`, kicker: `a ${sign} b` },
+      { type: "checklist", title: `*3 ${sign} 5*`, items: [`\u05d0\u05d1 ${sign} 5`, `a${sign}b.example`] },
+      { type: "code", title: "Pine Desk", code: `if (a ${sign} b) {` }, { site: `a${sign}b.example` }] });
+    return [...(await filmPages(file)), ...(await stillPages(file))].map((page) => page.html);
+  };
+  const [one, two] = [await pagesWith("\u226f"), await pagesWith(">\u0338")];
+  assert.ok(one.length >= 6, `${one.length} pages`);
+  one.forEach((html, i) => assert.equal(two[i], html, `page ${i}`));
+});
+
+// Whether two signs of a font look alike, for each of some pairs of [sign, dir],
+// where `dir` is the way the words round it run.
+async function lookAlike(conf, { css = "", family }, pairs) {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "index.html"), `<!doctype html><meta charset="utf-8"><style>${css}</style><canvas width="300" height="260"></canvas>`);
+  const browser = await onComputer(conf, () => launch({ W: 400, H: 300 }));
+  try {
+    const { page } = await openPage(browser, dir, { W: 400, H: 300 });
+    return await chrome.evaluate(page, `(async () => {
+      const [pen, font, pairs] = [document.querySelector("canvas").getContext("2d", { willReadFrequently: true }), ${JSON.stringify(`700 160px ${family}`)}, ${JSON.stringify(pairs)}];
+      await document.fonts.load(font, pairs.flat(2).join(""));
+      const drawn = ([sign, dir]) => {
+        pen.clearRect(0, 0, 300, 260);
+        Object.assign(pen, { font, textAlign: "center", direction: dir }).fillText(sign, 150, 190);
+        return pen.getImageData(0, 0, 300, 260).data.join();
+      };
+      return pairs.map(([one, other]) => drawn(one) === drawn(other));
+    })()`);
+  } finally {
+    browser.close();
+  }
+}
+test("between words from right to left a sign with a stroke is drawn as its mirror image, as Chrome does with any font", on("Noto Sans", "DejaVu Sans"), async () => {
+  face = "";
+  const conf = computerWith("Noto Sans", "DejaVu Sans");
+  const { stand } = await standOn(conf, saying("3 \u226f 5"));
+  const drawn = { css: stand.faces, family: '"launch-film 226f in sans","Noto Sans"' };
+  assert.deepEqual(await lookAlike(conf, drawn, [[["\u226f", "rtl"], ["\u226e", "ltr"]], [["\u226f", "ltr"], ["\u226e", "ltr"]]]), [true, false]);
+});
+
+test("each sign with a stroke is known with the mirror image Chrome draws for it", on("DejaVu Sans"), async () => {
+  const signs = onlyStruck(String.fromCodePoint(...Array.from({ length: 0x970 }, (none, i) => 0x2190 + i)));
+  assert.equal(signs.length, 44);
+  // DejaVu Sans has no mirror image of \u2224. Noto Sans Math has it, and turns
+  // the stroke of the signs that have none round too.
+  for (const [family, some] of [["DejaVu Sans", signs.filter((sign) => sign !== "\u2224")], ["Noto Sans Math", signs.filter((sign) => sign === "\u2224" || mirrorOf(sign))]]) {
+    const conf = computerWith(family);
+    if (!conf) continue;
+    const alike = await lookAlike(conf, { family: `"${family}"` }, some.map((sign) => [[sign, "rtl"], [mirrorOf(sign) || sign, "ltr"]]));
+    assert.deepEqual(some.filter((sign, i) => !alike[i]), [], family);
+  }
+});
+
+test("a sign with a stroke is taken from a family that has it itself, as one glyph", on("Liberation Sans", "Noto Sans", "Noto Serif", "DejaVu Sans"), async () => {
+  face = "";
+  // Noto Sans has no \u2270, nor has the font a page's words come in without one,
+  // so Chrome takes one of its own for it, the regular DejaVu Sans for bold words.
+  if (hasLetter("Liberation Sans", "\u0338")) {
+    const conf = withRules(computerWith("Liberation Sans", "Noto Sans", "Noto Serif", "DejaVu Sans"), "with-a-serif", goesBefore("Times New Roman", "Noto Serif"));
+    const { stand } = await standOn(conf, saying("3 \u2270 5"));
+    assert.deepEqual(stand.faces.match(/local\([^)]*\);font-weight:[^;]*/g).slice(0, 2), ['local("DejaVuSans");font-weight:1 599', 'local("DejaVuSans-Bold");font-weight:600 1000']);
+  }
+});
+
+// The plain sign of a \u2270 comes out of the wide font, which has no \u2270 itself,
+// and the stroke reaches no further than that one's ink.
+test("a sign with a stroke is seen to come apart where its plain sign is of another font, as wide as a sign of Japanese", on(JAPANESE, "Liberation Sans", "Noto Sans Math"), async () => {
+  face = "";
+  if (!hasLetter("Liberation Sans", "\u0338")) return;
+  const given = { lang: "ja", ...saying("\u901f\u5ea6 \u2270 \u57fa\u6e96") };
+  // Arial is in the lists, and Liberation Sans stands for it on most computers.
+  const [without, conf] = [[], ["Noto Sans Math"]].map((more, i) => withRules(computerWith(JAPANESE, "Liberation Sans", ...more), `arial-${i}`, goesBefore("Arial", "Liberation Sans")));
+  assert.deepEqual((await standOn(without, given)).notes, ["The fonts of this computer set the stroke of \u2270 beside the sign, and the film's typefaces do not have it: install a font that has, such as DejaVu Sans, and render again."]);
+  assert.deepEqual((await standOn(conf, given)).notes, []);
+  await onComputer(conf, async () => {
+    const [page] = await filmPages(film(given));
+    assert.equal((await countsIn(page))["NotoSansMath-Regular"], 1);
+  });
+});
+
+test("a sign that a font puts together well out of two glyphs is not taken from it, as a face for the sign alone would have none", on("Noto Sans", "DejaVu Serif", "DejaVu Sans"), async () => {
+  face = "";
+  const { stand, notes } = await standOn(computerWith("Noto Sans", "DejaVu Serif", "DejaVu Sans"), { look: "journal", clips: [{ type: "headline", title: "Pine Desk" }, { site: "a\u226fb.example" }] });
+  assert.deepEqual(notes, []);
+  assert.match(stand.serif, /^"launch-film 226f in serif",/);
+  assert.deepEqual(stand.faces.match(/local\([^)]*\)/g), ['local("DejaVuSans")', 'local("DejaVuSans-Bold")']);
+});
+
+test("a sign that no font has in one kind of type and that comes apart in another is named once", on("Liberation Sans", JAPANESE), async () => {
+  face = "";
+  if (!hasLetter("Liberation Sans", "\u0338")) return;
+  const conf = withRules(computerWith("Liberation Sans", JAPANESE), "japanese-mono", goesBefore("monospace", JAPANESE));
+  const { notes } = await standOn(conf, saying("3 \u2270 5", { kicker: "a \u2270 b" }));
+  assert.deepEqual(notes, ["The fonts of this computer have no shape for \u2270, and the film's typefaces do not have it: install a font that has, such as DejaVu Sans, and render again."]);
+});
+
+test("a font whose name holds signs that mean something in CSS gives no face", on("Noto Sans", "DejaVu Sans"), async () => {
+  face = "";
+  const conf = computerWith("Noto Sans");
+  const [was, odd] = ["DejaVuSans", 'Deja");}*{'];
+  const font = fs.readFileSync(fontFile("DejaVu Sans", "regular"));
+  for (const as of [(name) => Buffer.from(name, "latin1"), (name) => Buffer.from(name, "utf16le").swap16()]) {
+    for (let at = font.indexOf(as(was)); at >= 0; at = font.indexOf(as(was), at)) as(odd).copy(font, at);
+  }
+  const fonts = path.join(FILES, "odd");
+  fs.mkdirSync(fonts, { recursive: true });
+  fs.writeFileSync(path.join(fonts, "odd.ttf"), font);
+  const { stand, notes } = await standOn(withRules(conf, "odd-name", `<dir>${fonts}</dir>`), saying("3 \u226f 5"));
+  assert.equal(stand.faces, "");
+  assert.deepEqual(notes, ["The fonts of this computer set the stroke of \u226f beside the sign, and the film's typefaces do not have it."]);
+});
+
+// Letters that join have no type of one width, so labels beside them come in
+// that of the other words.
+test("the labels of a page whose letters join are judged in the type of its words", on("Noto Sans", "Noto Sans Arabic", "DejaVu Sans"), async () => {
+  face = "";
+  const conf = computerWith("Noto Sans", "Noto Sans Arabic", "DejaVu Sans");
+  const given = { lang: "ar", ...saying("\u062f\u0641\u062a\u0631", { kicker: "a \u226f b" }) };
+  const { stand, notes } = await standOn(conf, given);
+  assert.deepEqual(notes, []);
+  assert.match(stand.sans, /^"launch-film 226f in sans",/);
+  assert.match(stand.mono, /^monospace,/);
+  await onComputer(conf, async () => {
+    const [page] = await filmPages(film(given));
+    assert.deepEqual(await countsIn(page, ".label"), { DejaVuSans: 1, "NotoSans-Regular": 4 });
+  });
+});
+
+test("an emoji that DejaVu Sans has without color leaves the letters to another whole font where the computer's first one fails", on(JAPANESE, "DejaVu Sans", "Liberation Sans"), async () => {
+  face = "";
+  const { stand } = await standOn(computerWith(JAPANESE, "DejaVu Sans", "Liberation Sans"), saying("\u0130\u011fde \u015eerbeti \u26a1"));
+  assert.match(stand.sans, /^"Liberation Sans","Noto Sans","Arial",system-ui,/);
+});
+
+test("a family whose emoji have no color stands in no list of a film that shows one of them, and goes first only where it draws the letters best", on(...VIETNAMESE), async () => {
+  face = "";
+  // One of each range those families have.
+  for (const emoji of ["\u25fd", "\u2614", "\u264c", "\u267f", "\u2693", "\u26a1", "\u26aa", "\u{1f0cf}", "\u{1f313}", "\u{1f42d}", "\u{1f431}", "\u{1f435}", "\u{1f63b}", "\u{1f643}"]) {
+    for (const kind of ["sans", "mono"]) {
+      assert.doesNotMatch(familiesFor(kind, { whole: "Liberation Mono", text: `Ph\u1ed1 ${emoji}` }), /DejaVu/, `${kind} ${emoji}`);
+    }
+    assert.match(familiesFor("mono", { whole: "DejaVu Sans Mono", text: emoji }), /^"DejaVu Sans Mono","Noto Sans Mono","Liberation Mono","Courier New","Noto Sans","Liberation Sans","Arial",monospace$/, emoji);
+  }
+  // A star or a tick has no color of its own.
+  assert.match(familiesFor("sans", { whole: "Noto Sans", text: "\u2605 \u2713" }), /DejaVu/);
+  const { stand } = await standOn(computerWith(...VIETNAMESE), saying("Pine Desk", { kicker: "Ph\u1ed1 Hu\u1ebf \u{1f63b}" }));
+  assert.doesNotMatch(stand.mono, /DejaVu/);
+  if (hasLetter("Liberation Mono", "\u1ebf")) assert.match(stand.mono, /^"Liberation Mono",/);
+});
+
 // Each field of each scene says a word of its own, in small letters, and the
 // page is asked in which type it draws it, and in what case.
 test("the words of every scene are judged in the type and the case the scene draws them in", { skip: noChrome, timeout: 240_000 }, async () => {
@@ -350,11 +628,15 @@ test("the words of every scene are judged in the type and the case the scene dra
       })()`);
     };
     for (const [type, def] of Object.entries(TYPES)) {
-      for (const [look, portrait] of [["launch", false], ["gridline", true], ["journal", false]]) {
+      for (const [look, portrait, joined] of [["launch", false], ["gridline", true], ["journal", false], ["launch", false, true]]) {
         const { scene, problems } = parseScene(sceneOf(type, def), { look, portrait });
         assert.deepEqual(problems, [], type);
-        const words = wordsByKind(scene);
-        for (const [family, drawn] of await texts(sceneHtml(scene, { fonts, seconds: 4, icon: iconSvg }).html)) {
+        // A word in Arabic letters beside its own.
+        if (joined) scene[scene.kicker ? "kicker" : "title"] += " \u062f\u0641\u062a\u0631";
+        const words = wordsByKind(scene, { joined });
+        const html = sceneHtml(scene, { fonts: joined ? { ...fonts, stand: { ...stand, rtl: true } } : fonts, seconds: 4, icon: iconSvg }).html;
+        assert.equal(/<body class="[^"]* joined"/.test(html), Boolean(joined), type);
+        for (const [family, drawn] of await texts(html)) {
           const kind = Object.keys(lists).find((one) => family.includes(lists[one]));
           assert.ok((words[kind] || []).some((text) => text.includes(drawn)), `${type} in ${look}: ${drawn} in ${family}`);
         }
@@ -411,6 +693,12 @@ test("the language a film gives says whose signs come first, and its words where
   // A Chinese film of a firm whose own words are Japanese.
   assert.deepEqual(first("\u8fd9\u4e2a", [], "\u677e\u306e\u673a"), ["zh-Hans", "ja"]);
   assert.deepEqual(first("Pine Desk", ["ja"]), []);
+  // Names of shops: signs only one of the two writings has tell it, the greater
+  // number of them, as 昇 stands in names of both.
+  // \u7740 is in Simplified ones and in those of Hong Kong.
+  for (const name of ["\u8c93\u982d\u9df9\u66f8\u5c4b", "\u6771\u9580\u66f8\u5e97", "\u9eb5\u5305\u574a", "\u862d\u5dde\u62c9\u9eb5", "\u8ddf\u7740\u8c93\u982d\u9df9"]) assert.deepEqual(first(name), ["zh-Hant"], name);
+  for (const name of ["\u732b\u5934\u9e70\u4e66\u5c4b", "\u4e1c\u95e8\u4e66\u5e97", "\u9762\u5305\u574a", "\u6607\u817e\u79d1\u6280"]) assert.deepEqual(first(name), ["zh-Hans"], name);
+  assert.deepEqual(first("\u6771\u9580", ["zh"]), ["zh-Hant"]);
   // A tag is any text of film.json's.
   assert.deepEqual(first("\u677e\u6728", [{ a: 1 }, 7, null]), ["zh-Hans"]);
 });

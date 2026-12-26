@@ -17,7 +17,7 @@ const fs = require("fs");
 const path = require("path");
 const { PLAIN, pageLang, sceneWords } = require("./stand");
 const { UNSHOWN } = require("./unseen");
-const { RAW, JOINED, runsOf, written, isolated, mirrored, mirroredHtml, loosened, pointsAside } = require("./direction");
+const { RAW, joins, written, isolated, mirrored, mirroredHtml, loosened, pointsAside } = require("./direction");
 
 // What runs in the pages: the timeline, and the fitting of words to their
 // room. Each is read once, as the first page is made: never as this file
@@ -204,8 +204,9 @@ const SAFE = { land: { x: 120, top: 96, bottom: 120 }, port: { x: 84, top: 220, 
 // size: [W, H] for a page of another shape (a still), else the frame's.
 // --sans, --mono and --serif are what stands behind a typeface of the film's,
 // or in for it: the film's lists (stand.js, standFor), the same on every page,
-// so no rule of a page names a family of the computer's by itself.
-const BASE_CSS = (t, port, fonts, size = null) => `
+// so no rule of a page names a family of the computer's by itself. The faces
+// some lists name for a few signs stand before them.
+const BASE_CSS = (t, port, fonts, size = null) => `${(fonts.stand || PLAIN).faces}
 :root{--fg:${t.fg};--muted:${t.muted};--faint:${t.faint};--line:${t.line};--accent:${t.accent};--accent2:${t.accent2};--accent3:${t.accent3 || t.accent2};
 --surface:${t.surface};--surface2:${t.surface2};--ground:${t.ground};--on:${t.on};--glow:${rgba(t.accent, 0.55)};--glow2:${rgba(t.accent2, 0.45)};
 --head:"${fonts.head}";--body:"${fonts.body}";--label:"${fonts.label}";--hw:${fonts.weight.head || 700};--bw:${fonts.weight.body || 500};
@@ -245,12 +246,6 @@ const JOINED_CSS = `.joined .stage *{letter-spacing:0!important}
 .joined .label{font-family:var(--label),var(--sans)}
 .joined .kick{line-height:1.2;margin-top:-.08em}
 `;
-// Whether the words of a page are in letters that join, but for those in a run
-// of the other direction, which have it written on them.
-const joins = (words, rtl) => {
-  const text = words.join("\n");
-  return JOINED.test(text) && (rtl || !runsOf(text, false).length);
-};
 const extraCss = (rtl, joined) => `${rtl ? RTL_CSS : ""}${joined ? JOINED_CSS : ""}`;
 const rtlOf = (fonts) => Boolean(fonts && fonts.stand && fonts.stand.rtl);
 

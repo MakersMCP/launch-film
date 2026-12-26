@@ -21,6 +21,7 @@ const { within, reason, save, still, through, newPath } = require("./out");
 const { said, saidPath, md } = require("./confine");
 const { cut } = require("./params");
 const { shownHost } = require("./stand");
+const { asOne } = require("./letters");
 
 // What each target makes. kind: hero (mark, promise and screen), tile (the
 // mark alone) or frames (the film's scenes, for the rest of a gallery).
@@ -128,8 +129,7 @@ function realScreens(clips) {
 
 const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scene` : { screen: "the site's screen", shots: "the store screenshots", phone: "the phone", scroll: "the page scrolling", logo: "the logo close" }[clip.kind]);
 
-// The address on the stills: the close's, as film.json has it, else the
-// brand's own.
+// The address on the stills: the close's, else the brand's own.
 const siteOn = (close, brand) => (close && close.site) || shownHost(brand && brand.host);
 
 // The first picture's words: { name, lead, title }. The opener's title is
@@ -138,7 +138,7 @@ const siteOn = (close, brand) => (close && close.site) || shownHost(brand && bra
 // own description. An opener that says something else is shown whole, its
 // title (lead) over its text, as the picture stands for the opener.
 function heroWords({ opener, headline, brand, site, mark }) {
-  const one = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const one = (text) => asOne(String(text || "").replace(/\s+/g, " ").trim());
   const bare = (text) => one(text).replace(/\*/g, "");
   const said = opener ? one(opener.scene.title) : "";
   const own = bare(brand && brand.name);

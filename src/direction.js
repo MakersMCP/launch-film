@@ -37,6 +37,12 @@ function isRtl(lang, words) {
 
 // Scripts whose letters join: space between them pulls a word apart.
 const JOINED = new RegExp(`[\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Mongolian}${STROKE}]`, "u");
+// Whether the words of a page are in such letters, but for those in a run of
+// the other direction, which have it written on them.
+function joins(words, rtl) {
+  const text = words.join("\n");
+  return JOINED.test(text) && (rtl || !runsOf(text, false).length);
+}
 
 // Handles, addresses and e-mails, which are read from left to right and keep
 // their case under a label's capitals.
@@ -221,4 +227,4 @@ const loosened = (css) => css.replace(/line-height:(?:0?\.9\d*|1\.0\d*)(?![\d.])
 const POINTS_ASIDE = /^(?:arrow|caret)-.*(?:left|right)|^(?:arrow-square|sign)-(?:in|out)$|^trend-(?:up|down)$|^flow-arrow$/;
 const pointsAside = (icon) => POINTS_ASIDE.test(icon);
 
-module.exports = { RAW, JOINED, isRtl, runsOf, written, isolated, mirrored, mirroredHtml, loosened, pointsAside };
+module.exports = { RAW, joins, isRtl, runsOf, written, isolated, mirrored, mirroredHtml, loosened, pointsAside };
