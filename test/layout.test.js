@@ -291,21 +291,6 @@ test("a point's number is whole, beside its words and in its disc, with one digi
   });
 });
 
-// A number made smaller hung as far below the cut as a full one, so its round
-// digits ended in a flat line.
-test("a point's number made smaller hangs below its cut foot by its own size, as a full one does", { skip: noChrome, timeout: 120_000 }, async () => {
-  const cases = ["gridline", "journal"].flatMap((look) => ["8", "88"].map((value) => sceneOf({ type: "point", value, title: "open source *kits*", icon: "package" }, look)));
-  const seen = await measured(cases, `() => {
-    const n = document.querySelector(".numeral"), size = parseFloat(getComputedStyle(n).fontSize);
-    return { size, hangs: (n.getBoundingClientRect().bottom - document.querySelector(".numwrap").getBoundingClientRect().bottom) / size };
-  }`);
-  for (const [one, two] of [seen.slice(0, 2), seen.slice(2)]) {
-    const label = JSON.stringify([one, two]);
-    assert.ok(two.size < one.size * 0.95 && one.hangs > 0, label);
-    assert.ok(Math.abs(two.hangs - one.hangs) < 0.001, label);
-  }
-});
-
 // The mask a word rises out of stayed round it: it cut a slanted letter at its
 // side, and ended the light round a marked word in a box. A card wiped in lost
 // its ring and its shadow the same way.
@@ -337,19 +322,58 @@ async function inBoth(pages) {
   }
   return out;
 }
+// The pixels of two pictures that differ by more than `by` in a color.
+function differing([seen, wanted], by) {
+  const at = [];
+  for (let k = 0; k < seen.length; k += 4) if ([0, 1, 2].some((c) => Math.abs(seen[k + c] - wanted[k + c]) > by)) at.push(k / 4);
+  return at;
+}
 test("nothing is cut from a scene's words and cards once they are in place, and nothing shows before they come", { skip: noChrome || (!available() && "ffmpeg not found"), timeout: 300_000 }, async () => {
   // At 0 ms every word waits, and the light round a marked one with it.
   const cases = LOOKS.flatMap((look) => [...[false, true].flatMap((port) => REVEALED.map((spec) => ({ look, port, spec, at: 3900, style: BARE }))), { look, port: false, spec: REVEALED[1], at: 0, style: GONE }]);
   const pairs = await inBoth(cases.map(({ look, port, spec, at, style }) => ({ ...sceneOf(spec, look, port), at, style })));
-  pairs.forEach(([seen, wanted], i) => {
+  pairs.forEach((pair, i) => {
     const { look, port, spec, at } = cases[i];
-    const far = (k) => Math.abs(seen[k] - wanted[k]) > 8;
-    let other = 0;
-    for (let k = 0; k < seen.length; k += 4) if (far(k) || far(k + 1) || far(k + 2)) other++;
-    // The edges of letters are smoothed another way once the mask is gone: up
-    // to 71 pixels here and 165 on Ubuntu 22.04. A bigword cut at 0.15 em gave
-    // 1,248, and a card wiped in without room for its shadow at least 2,203.
-    assert.ok(other < 400, `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
+    // The edges of letters are smoothed another way once the mask is gone, by
+    // 553 pixels of a bigword on Ubuntu 22.04, in lines one or two wide: of its
+    // pixels those count that differ with all round them. That gave 0, and 448
+    // where it was cut at 0.15 em. Cards have no such edge: 0 pixels, and at
+    // least 2,203 of one wiped in without room for its ring and its shadow.
+    const all = new Set(differing(pair, 8));
+    const wide = port ? 1080 : 1920;
+    const inside = (k) => [-1, 0, 1].every((y) => [-1, 0, 1].every((x) => all.has(k + y * wide + x)));
+    const other = spec.type === "bigword" ? [...all].filter(inside).length : all.size;
+    assert.ok(other < (spec.type === "bigword" ? 40 : 400), `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
+  });
+});
+
+// Figures hang lower in some typefaces than in the looks' own: their feet were
+// cut off flat, and those far below the line went past the foot of a wide page
+// or stood on the title of an upright one. Here any typeface hangs so low.
+const LOW = `<style>@font-face{font-family:"Low";src:${["Noto Sans Bold", "DejaVu Sans Bold", "Liberation Sans Bold", "Arial Bold"].map((name) => `local("${name}")`)};ascent-override:125%;descent-override:5%}.numeral{font-family:"Low"!important}</style>`;
+test("a point's number stands whole on its foot, in a typeface with low figures too", { skip: noChrome || (!available() && "ffmpeg not found"), timeout: 300_000 }, async () => {
+  const cases = ["gridline", "journal", "launch"].flatMap((look) => [false, true].flatMap((port) => ["8", "88"].map((value) => ({ look, port, value }))));
+  const pages = cases.map(({ look, port, value }) => {
+    const page = sceneOf({ type: "point", value, title: "open source *kits*", icon: "package" }, look, port);
+    return { ...page, html: page.html.replace("</head>", `${LOW}</head>`), style: ".numwrap{clip-path:none!important}" };
+  });
+  const pairs = await inBoth(pages);
+  const feet = await measured(pages, `() => {
+    const el = document.querySelector(".numeral"), pen = document.createElement("canvas").getContext("2d"), range = document.createRange();
+    const { fontWeight, fontSize, fontFamily } = getComputedStyle(el);
+    pen.font = [fontWeight, fontSize, fontFamily].join(" ");
+    range.selectNodeContents(el);
+    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down, actualBoundingBoxDescent: ink } = pen.measureText(el.textContent);
+    const { top, height } = range.getBoundingClientRect();
+    return { foot: top + (height * (up + ink)) / (up + down), rule: [...document.querySelectorAll(".rule")].at(-1).getBoundingClientRect().top };
+  }`);
+  cases.forEach(({ look, port, value }, i) => {
+    // Its edge is smoothed another way without the wrap, up to 5,417 pixels of
+    // it, none by half of what lies between its color and the ground's.
+    const cut = differing(pairs[i], 150).length;
+    const label = `${value}, ${look}, ${port ? "9:16" : "16:9"}: ${cut} pixels cut, ${JSON.stringify(feet[i])}`;
+    assert.ok(cut < 40, label);
+    assert.ok(feet[i].foot <= (port ? feet[i].rule - 8 : 1060), label);
   });
 });
 

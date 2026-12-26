@@ -269,11 +269,11 @@ function point(scene, k) {
     const nx = k.sz(L === "gridline" ? 40 : 110, a.x - 20);
     // The number's room ends before its words: digits wider than it, in a
     // wide typeface or two of them, are made smaller. The wrap hides it below
-    // its foot alone, where it comes up from, and it hangs below that by its
-    // own size, so a smaller one's round digits are not cut either.
+    // its foot alone, where it comes up from, and figures that would hang
+    // lower are lifted onto it.
     const numW = k.sz(tx - nx - 60, a.w);
     const ny = k.sz(L === "gridline" ? 80 : 120, 180);
-    html += `<div class="numwrap" style="${box(nx, ny, numW, numH)}"><div class="numeral" data-fit="200" style="left:0;width:${numW}px;white-space:nowrap;bottom:-${(R(numH * 0.02) / R(numH * 1.12)).toFixed(6)}em;font-size:${R(numH * 1.12)}px"${A("up", 0.1, 1.1)} data-y="${numH}">${k.esc(n)}</div></div>`;
+    html += `<div class="numwrap" style="${box(nx, ny, numW, numH)}"><div class="numeral" data-fit="200" data-above="${ny + numH + (L === "launch" ? 24 : -2)}" style="left:0;width:${numW}px;white-space:nowrap;bottom:-${(R(numH * 0.02) / R(numH * 1.12)).toFixed(6)}em;font-size:${R(numH * 1.12)}px"${A("up", 0.1, 1.1)} data-y="${numH}">${k.esc(n)}</div></div>`;
     if (L === "gridline") {
       html += `<div class="rule" style="${box(a.x, 96, a.w, 3)}"${A("grow-x", 0.05, 1)}></div>`;
       html += `<div class="disc abs" style="${box(k.W - k.sz(260, 240), k.sz(-170, -140), k.sz(440, 400), k.sz(440, 400))}border-radius:50%;background:var(--accent)"${A("zoom", 0.35, 1.2, 0, ' data-from="0"')}></div>`;

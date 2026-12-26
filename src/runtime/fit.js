@@ -24,6 +24,7 @@
 //   data-past=".gg-v"  a needle, which begins where these words end
 //   data-below="88"    the height its letters stay under, and the rule before it
 //                      stays under them
+//   data-above="900"   the height its letters end over
 (() => {
   "use strict";
   // The size that still reads on a phone, for words that found no room at the
@@ -326,6 +327,7 @@
     }
     all("[data-past]").forEach(beginPast);
     all("[data-below]").forEach(keepBelow);
+    all("[data-above]").forEach(keepAbove);
   };
 
   // A needle turns on the middle of the words it points for, and ran through
@@ -360,6 +362,13 @@
     const rule = el.previousElementSibling;
     const foot = Math.max(...wordsOf(el).map((word) => word.bottom)) + lower + GAP / 2;
     if (rule.offsetTop < foot) rule.style.top = `${foot}px`;
+  }
+
+  // Figures hang lower in one typeface than in another, and old-style ones far
+  // below their line: they are lifted onto their foot.
+  function keepAbove(el) {
+    const by = Math.max(...wordsOf(el).map((word) => word.bottom)) - Number(el.dataset.above);
+    if (by > 0) el.style.bottom = `${parseFloat(getComputedStyle(el).bottom) + by}px`;
   }
 
   // The round shapes of the ground, once the words are in their last place:

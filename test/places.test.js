@@ -4,13 +4,14 @@
 // inside its own card, on no other word, and nothing is drawn over or under
 // it. German for words that hold no place to break, Turkish capitals for
 // letters that reach above and below their line, Arabic and Hebrew for pages
-// from right to left. Drawn in the fonts of the
-// machine, in one Chrome whose pages hold the scenes in a frame.
+// from right to left. Drawn in the fonts of the machine, in one Chrome whose
+// pages hold the scenes in a frame.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { findChrome, launch, openPage, evaluate } = require("../src/chrome");
 const { TYPES, parseScene, iconSvg } = require("../src/scene");
 const motion = require("../src/motion");
@@ -249,7 +250,13 @@ test("the longest words of every scene type stand in the margins, in their cards
   assert.deepEqual(await wrongWords(["de", "tr"]), []);
 });
 
-test("so do the longest Arabic and Hebrew words, on pages from right to left", { skip: noChrome, timeout: 240_000 }, async () => {
+// Where no font has their letters, boxes as wide as a Japanese font's stand in
+// their place, and a film says so.
+const noFontFor = (letter) => {
+  const { status, stdout } = spawnSync("fc-list", [`:charset=${letter.codePointAt(0).toString(16)}`, "family"], { encoding: "utf8" });
+  return status === 0 && !stdout.trim() && `no font here has ${letter}`;
+};
+test("so do the longest Arabic and Hebrew words, on pages from right to left", { skip: noChrome || noFontFor("ب") || noFontFor("א"), timeout: 240_000 }, async () => {
   assert.deepEqual(await wrongWords(["ar", "he"]), []);
 });
 
