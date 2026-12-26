@@ -338,16 +338,15 @@ async function inBoth(pages) {
   return out;
 }
 test("nothing is cut from a scene's words and cards once they are in place, and nothing shows before they come", { skip: noChrome || (!available() && "ffmpeg not found"), timeout: 300_000 }, async () => {
-  // At the start the light round a marked word reaches a few hundred pixels
-  // over the foot it waits behind.
-  const cases = LOOKS.flatMap((look) => [...[false, true].flatMap((port) => REVEALED.map((spec) => ({ look, port, spec, at: 3900, style: BARE, most: 120 }))), { look, port: false, spec: REVEALED[1], at: 0, style: GONE, most: 500 }]);
+  // At 0 ms every word waits, and the light round a marked one with it.
+  const cases = LOOKS.flatMap((look) => [...[false, true].flatMap((port) => REVEALED.map((spec) => ({ look, port, spec, at: 3900, style: BARE }))), { look, port: false, spec: REVEALED[1], at: 0, style: GONE }]);
   const pairs = await inBoth(cases.map(({ look, port, spec, at, style }) => ({ ...sceneOf(spec, look, port), at, style })));
   pairs.forEach(([seen, wanted], i) => {
-    const { look, port, spec, at, most } = cases[i];
+    const { look, port, spec, at } = cases[i];
     const far = (k) => Math.abs(seen[k] - wanted[k]) > 8;
     let other = 0;
     for (let k = 0; k < seen.length; k += 4) if (far(k) || far(k + 1) || far(k + 2)) other++;
-    assert.ok(other < most, `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
+    assert.ok(other < 120, `${spec.type}, ${look}, ${port ? "9:16" : "16:9"}, at ${at} ms: ${other} pixels are not as they should be`);
   });
 });
 

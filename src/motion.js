@@ -313,6 +313,9 @@ function build() {
         const type = a === "rise-chars" ? "chars" : a === "rise-lines" ? "lines" : "words";
         const split = new SplitText(el, { type: type === "chars" ? "words,chars" : type, mask: type });
         master.from(split[type], { yPercent: 118, rotate: type === "chars" ? 4 : 0, duration: d, ease: E.out, stagger: s }, t);
+        // A word waits unseen: the light round a marked one reaches over the
+        // foot it waits behind.
+        master.from(split[type], { opacity: 0, duration: 0.01, stagger: s }, t);
         // The masks open once their words are as good as in place: a line's
         // words move as one, and their masks with them.
         const masks = split[type].map((part) => [part].flat().map((el) => el.parentElement));
