@@ -540,7 +540,7 @@ async function buildClip(clip, ctx) {
   const markFile = path.join(work, `mark-${clip.index}.png`);
   const mark = await markFor({ logoFile: clip.logoFile, iconFile: clip.iconFile, brand: ctx.brand, out: markFile, portrait: port, notes: ctx.notes, homes: ctx.homes, what: "The logo close" });
   if (!mark.file) throw new Error(`clip ${clip.index + 1}: no logo could close the film: ${mark.refused.join("; ")}`);
-  const page = motion.logoHtml({ style: look, portrait: port, brand: colours, mark: { file: "mark.png", w: mark.w, h: mark.h, icon: Boolean(mark.icon) },
+  const page = motion.logoHtml({ style: look, portrait: port, brand: colours, mark: { file: "mark.png", w: mark.w, h: mark.h, icon: Boolean(mark.icon), light: mark.light },
     ground: mark.ground, site: clip.site || "", lang: ctx.lang }, { fonts, seconds, icon: iconSvg });
   return { html: page.html, files: { "mark.png": fs.readFileSync(markFile) }, cues: page.cues, W: page.W, H: page.H };
 }
@@ -548,7 +548,7 @@ async function buildClip(clip, ctx) {
 // The mark a close or a still shows: the capture asked for, else the brand's
 // other logo captures, else its app icon. A capture that cannot close (cut
 // off, too small, not a logo) is passed over with a note. Returns the
-// prepared mark ({ file, w, h, ground, icon }), or { refused } when none
+// prepared mark ({ file, w, h, ground, icon, light }), or { refused } when none
 // would do. A failure that is not the capture's (a full disk where the mark
 // is written, an ffmpeg the system stopped) fails the run instead: it says
 // nothing about the capture, and passed over for it, the film closed on

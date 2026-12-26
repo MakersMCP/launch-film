@@ -2,7 +2,7 @@
 // Where things stand in the pages, measured in Chrome or read from the page's
 // own places: pictures that hide one another, a shadow drawn in squares, a
 // glow through a window, a window taller than its picture, a number cut at
-// its side, a name on the wrong side.
+// its side, a name on the wrong side, an address no one can read.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -11,6 +11,7 @@ const { findChrome, launch, openPage, evaluate, snapshots } = require("../src/ch
 const { available, readPixels, writePng } = require("../src/ffmpeg");
 const { parseScene, iconSvg } = require("../src/scene");
 const motion = require("../src/motion");
+const { buildClip } = require("../src/film");
 const { tmp, noChromeHere } = require("./tmp");
 
 const noChrome = !findChrome() ? "Chrome not found" : noChromeHere;
@@ -381,4 +382,117 @@ test("a chat's name stands over its own bubble, on its side, as it is written", 
     assert.equal(names.length, 2);
     for (const name of names) assert.ok(name.off >= 0 && name.off < 60 && name.over && name.letters === "none", `${cases[i]}: ${JSON.stringify(name)}`);
   });
+});
+
+// ─── the logo close ──────────────────────────────────────────────────────
+// A close of a plain mark, on its own ground, with an address under it.
+const closeOf = (look, { port = false, accent = "#3366FF", background = null, ground = "#FFFFFF", light = false, site = "acme-notes.example" } = {}) =>
+  motion.logoHtml({ style: look, portrait: port, brand: { accent, background }, mark: { file: "mark.png", w: 700, h: 200, icon: false, light }, ground, site, lang: "en" }, { fonts, seconds: 4, icon: iconSvg });
+
+// The light bleached dark letters on a pale ground, "like the letters being
+// rubbed out", and its sound went with it.
+test("a light crosses the closing logo only where the mark takes it, and its sparkle is heard only then", () => {
+  for (const look of LOOKS) {
+    for (const port of [false, true]) {
+      const [lit, plainClose] = [closeOf(look, { port, light: true }), closeOf(look, { port, light: false })];
+      const sounds = ({ cues }) => cues.map((cue) => cue.sfx);
+      const label = `${look}, ${port ? "9:16" : "16:9"}`;
+      assert.match(lit.html, /<div class="lg-sheen"/, label);
+      assert.doesNotMatch(plainClose.html, /<div class="lg-sheen"/, label);
+      assert.equal(sounds(plainClose).includes("sparkle"), false, label);
+      assert.deepEqual(sounds(plainClose), sounds(lit).filter((sfx) => sfx !== "sparkle"), label);
+    }
+  }
+  assert.ok(closeOf("launch", { light: true }).cues.some((cue) => cue.sfx === "sparkle"));
+});
+
+test("a film's close has the light for a logo on a dark ground and none for dark letters on a light one", { skip: !available() && "ffmpeg not found" }, async () => {
+  for (const [ground, letter, light] of [[[255, 255, 255], [27, 29, 36], false], [[20, 22, 31], [233, 181, 88], true]]) {
+    const data = Buffer.alloc(800 * 300 * 4);
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 800; x++) data.set([...(y >= 100 && y < 200 && x >= 100 && x < 700 && (x - 100) % 75 < 50 ? letter : ground), 255], 4 * (y * 800 + x));
+    const work = tmp();
+    await writePng(path.join(work, "logo.png"), { data, width: 800, height: 300 });
+    const clip = { kind: "logo", index: 0, render: 4, logoFile: path.join(work, "logo.png"), site: "acme-notes.example" };
+    const page = await buildClip(clip, { look: "launch", port: false, fonts, colours: {}, work, lang: "en", brand: null, notes: [], homes: null });
+    assert.equal(/<div class="lg-sheen"/.test(page.html), light);
+    assert.equal(page.cues.some((cue) => cue.sfx === "sparkle"), light);
+  }
+});
+
+// Near black letters stood on a near black pill in pop, for a brand whose
+// accent is light. The close as it is drawn at its end, with its address and
+// without it: every pixel the address inks, against what lies behind it.
+const linear = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const brightness = (data, i) => 0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]);
+function contrastOfInk(shown, hidden) {
+  const inked = [];
+  for (let i = 0; i < shown.data.length; i += 4) {
+    const change = [0, 1, 2].reduce((sum, c) => sum + Math.abs(shown.data[i + c] - hidden.data[i + c]), 0);
+    if (change > 6) inked.push([change, Math.max(brightness(shown.data, i), brightness(hidden.data, i)) + 0.05, Math.min(brightness(shown.data, i), brightness(hidden.data, i)) + 0.05]);
+  }
+  // The soft edges of the letters are part ink, part ground: the middle of
+  // the fifth that changes most is ink.
+  inked.sort((a, b) => b[0] - a[0]);
+  const ink = inked[Math.floor(inked.length / 10)];
+  return ink ? ink[1] / ink[2] : 1;
+}
+test("the address under the closing logo stands out from what it stands on, in every look and with any accent", { skip: noChrome || (!available() && "ffmpeg not found"), timeout: 240_000 }, async () => {
+  const ACCENTS = ["#E9B558", "#FFE600", "#0A0A0A", "#FFFFFF", "#7A7A7A", "#1F4FD8"];
+  const mark = await plain(70, 20, [233, 181, 88]);
+  const browser = await launch({ W: 1920, H: 1080 });
+  try {
+    for (const look of LOOKS) {
+      for (const [i, accent] of ACCENTS.entries()) {
+        for (const port of [i % 2 === 0, i % 2 === 1].slice(0, accent === "#FFFFFF" ? 2 : 1)) {
+          const close = closeOf(look, { port, accent, background: "#14161F", ground: "#14161F" });
+          const dir = tmp();
+          fs.writeFileSync(path.join(dir, "index.html"), close.html);
+          fs.writeFileSync(path.join(dir, "mark.png"), mark);
+          const { page } = await openPage(browser, dir, { W: close.W, H: close.H });
+          const box = await evaluate(page, `(() => { __lfAdvance(3600); const b = document.querySelector(".lg-site>span:last-child").getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }; })()`);
+          const shot = async () => pixelsOf(Buffer.from((await page.call("Page.captureScreenshot", { format: "png", clip: box })).data, "base64"));
+          const shown = await shot();
+          await evaluate(page, `document.querySelector(".lg-site>span:last-child").style.visibility = "hidden"; true`);
+          const found = contrastOfInk(shown, await shot());
+          assert.ok(found >= 4.5, `${look}, ${accent}, ${port ? "9:16" : "16:9"}: ${found.toFixed(2)} to 1`);
+          await browser.send("Target.closeTarget", { targetId: page.targetId });
+        }
+      }
+    }
+  } finally {
+    browser.close();
+  }
+});
+
+// In pop the marked word of a headline stands on a sticker of the accent, which
+// is near black on a field yellow does not stand out from: the word was near
+// black too, and a headline ended in an empty box.
+test("a headline's marked word stands out from what it stands on, in every look and with any accent", { skip: noChrome, timeout: 120_000 }, async () => {
+  const cases = [];
+  for (const look of LOOKS) {
+    // Two titles whose scenes stand on the two grounds pop changes between.
+    for (const accent of ["#FFE600", "#E9B558", "#FFFFFF", "#0A0A0A", "#7A7A7A", "#1F4FD8"]) for (const title of ["Book a quiet room by the *hour*", "Notes that find *you*"]) cases.push({ look, accent, title });
+  }
+  const pages = cases.map(({ look, accent, title }) => {
+    const { scene, problems } = parseScene({ type: "headline", title }, { look, brand: { accent } });
+    assert.deepEqual(problems, []);
+    return { ...motion.sceneHtml(scene, { fonts, seconds: 4, icon: iconSvg }), at: 3900 };
+  });
+  const seen = await measured(pages, `() => {
+    const word = document.querySelector(".mk");
+    let ground = word;
+    while (ground && /rgba\\(0, 0, 0, 0\\)|transparent/.test(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
+    return [getComputedStyle(word).color, ground ? getComputedStyle(ground).backgroundColor : ""];
+  }`);
+  const hex = (colour) => `#${colour.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+  const grounds = new Set();
+  cases.forEach(({ look, accent, title }, i) => {
+    const [ink, ground] = seen[i];
+    const label = `${look}, ${accent}, ${title}: ${ink} on ${ground}`;
+    assert.ok(ground, label);
+    if (look === "pop") grounds.add(ground);
+    const found = motion.helpers.contrast(hex(ink), hex(ground));
+    assert.ok(found >= 3, `${label}, ${found.toFixed(2)} to 1`);
+  });
+  assert.ok(grounds.size > 2, "pop's sticker took more than one colour");
 });

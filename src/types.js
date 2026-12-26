@@ -285,10 +285,11 @@ function headline(scene, k) {
     k.deco(`<div class="rule" style="${box(a.x, k.sz(118, 250), a.w, 3)}"${A("grow-x", 0.05, 1)}></div>`);
     k.deco(kicker(k, scene.kicker, a.x, k.sz(70, 190)));
   }
-  // The marked words sit on a sticker. As an inline block it takes room in
-  // its line: as an inline box its dark ring rose past a tight line height
-  // and ran through the descenders of the line above.
-  if (L === "pop") css += `.fam-pop.t-headline .mk{display:inline-block;line-height:1.04;color:#15131A;background:var(--accent);padding:.03em .14em .07em;margin:.06em .02em;border-radius:.18em;box-shadow:0 0 0 4px #15131A}`;
+  // The marked words sit on a sticker, in the ink that reads on it. As an
+  // inline block it takes room in its line: as an inline box its dark ring
+  // rose past a tight line height and ran through the descenders of the line
+  // above.
+  if (L === "pop") css += `.fam-pop.t-headline .mk{display:inline-block;line-height:1.04;color:var(--on);background:var(--accent);padding:.03em .14em .07em;margin:.06em .02em;border-radius:.18em;box-shadow:0 0 0 4px #15131A}`;
   const html = stack(a.x, k.sz(260, 560), k.sz(centre ? a.w : 1560, a.w), [
     L === "gridline" ? "" : kick,
     flowTitle(k, k.marked(scene.title), L === "gridline" ? size * 1.08 : size, { a: "rise", t: 0.15, s: 0.06, lh: L === "gridline" ? 0.94 : 0.98 }),

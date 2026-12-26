@@ -1775,7 +1775,7 @@ test("a word that starts with a dash and an argument past the ones a command rea
   // A first word that is neither a command nor an address is told of as that.
   assert.equal(cli("rendr", film).stderr, 'launch-film: "rendr" is not a command or an address. Run launch-film --help.\n');
   // -h and -v are options of every command, and a value can start with a dash.
-  assert.match(cli("-h").stdout, /^launch-film: a 20-40 second/);
+  assert.match(cli("-h").stdout, /^launch-film: a 15-40 second/);
   assert.equal(cli("-v").stdout, `${require("../package.json").version}\n`);
   assert.doesNotMatch(cli("check", path.join(dir, "no-such.mp4"), "--lufs", "-14").stderr, /needs a value|is not an option/);
 });

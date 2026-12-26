@@ -126,6 +126,15 @@ test("the README and SKILL.md name musicfit at the release src/pins.js holds whe
   }
 });
 
+// The texts said "20 to 40" for a while after --seconds took 15.
+test("every text that tells a film's length tells the lengths --seconds takes", () => {
+  const [, least, most] = read("bin/launch-film.js").match(/give a length from (\d+) to (\d+) seconds/);
+  for (const file of ["README.md", "skills/launch-film/SKILL.md", ".claude-plugin/marketplace.json", ".codex-plugin/plugin.json", "bin/launch-film.js"]) {
+    const told = [...read(file).matchAll(/(\d+)(?: to |-)(\d+) second launch film/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(told, [[least, most]], file);
+  }
+});
+
 test("the plugin manifests and the lockfile carry the same version", () => {
   // Claude Code's own manifest, whose version wins over the marketplace
   // entry's, and the Gemini CLI's extension manifest among them.

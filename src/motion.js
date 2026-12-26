@@ -46,6 +46,9 @@ function readable(colour, bg, min = 3) {
   }
   return toward;
 }
+// The ink for small words on `ground`: white or near black, whichever reads
+// better.
+const inkOn = (ground) => (contrast("#FFFFFF", ground) >= contrast("#15131A", ground) ? "#FFFFFF" : "#15131A");
 // A hue turned by `deg` degrees, same lightness and saturation.
 function turn(hex, deg) {
   const [r, g, b] = rgb(hex).map((v) => v / 255);
@@ -691,37 +694,45 @@ ${timelineTag()}
 // ─── the close ─────────────────────────────────────────────────────────────
 // The logo close in a look: the brand's mark, its own
 // pixels cut and keyed, arrives on the look's stage in the look's manner, a
-// band of light crosses it once, and the site's address follows under it.
+// band of light crosses it once (not every mark takes it: mark.light), and the
+// site's address follows under it.
 // The keyed mark keeps its holes (a letter's counter, a white sign inside a
 // blue square), so it stands on the stage itself only when its own ground
 // (the header it was captured from) is close to the stage's; otherwise, and
 // always in pop (a sticker), it sits on a plate of that ground: a logo is
 // never recoloured. close: { style, portrait, brand: { accent }, mark: { file,
-// w, h } (served next to the page, page pixels), ground (its own ground's
-// hex), site (the address, or "") }. Built on the scenes' runtime: its
+// w, h, icon, light } (served next to the page, page pixels), ground (its own
+// ground's hex), site (the address, or "") }. Built on the scenes' runtime: its
 // entrances, camera, drift and grain. Returns { html, end, cues, W, H }.
 // The plate a logo stands on and the site's address under it, in each
-// family's manner: the close's, and the stills'.
+// family's manner: the close's, and the stills'. The address reads on what it
+// stands on whatever the brand's colours are, at 4.5 to 1 or more: aurora's
+// glass is darkened by the stage's own ground, as a white or a yellow accent
+// shines through it, journal's accent is taken as dark as that needs, and
+// pop's ink is the one that reads on its pill, which is yellow, or near black
+// on a field yellow does not stand out from.
 function closeStyles(fam, style, t, { barW, siteSize }) {
   return {
     launch: `.lg-plate{border-radius:28px;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 40px 100px rgba(0,0,0,.55),0 0 120px ${rgba(t.accent, 0.3)}}
 .lg-site{padding:14px 28px 14px 22px;border-radius:999px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);font-family:var(--label),monospace;color:var(--fg)}
 .lg-site .ic{color:var(--accent)}`,
     aurora: `.lg-plate{border-radius:40px;box-shadow:0 0 0 1.5px rgba(255,255,255,.4),0 50px 120px rgba(6,4,30,.5)}
-.lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 1px rgba(255,255,255,.18);font-weight:600;color:#fff}`,
+.lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.12)),${rgba(t.ground, 0.4)};box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 1px rgba(255,255,255,.18);font-weight:600;color:#fff}`,
     gridline: style === "journal"
       ? `.lg-plate{border-radius:2px;box-shadow:0 0 0 1px rgba(26,25,22,.22),0 16px 34px rgba(26,25,22,.08)}
 .lg-bar{height:1px;width:${barW}px;background:var(--fg);box-shadow:0 5px 0 var(--fg)}
-.lg-site{font-family:var(--head),serif;font-style:italic;font-weight:600;font-size:${Math.round(siteSize * 1.25)}px;color:var(--accent)}`
+.lg-site{font-family:var(--head),serif;font-style:italic;font-weight:600;font-size:${Math.round(siteSize * 1.25)}px;color:${readable(t.accent, t.ground, 4.8)}}`
       : `.lg-plate{border-radius:0;box-shadow:0 0 0 1px rgba(17,18,24,.14),14px 14px 0 var(--accent)}
 .lg-bar{height:8px;width:120px;background:var(--accent)}
 .lg-site{font-family:var(--label),monospace;font-weight:500;color:var(--fg);letter-spacing:.02em}
 .lg-site .ic{color:var(--accent)}`,
     pop: `.lg-plate{border-radius:32px;box-shadow:0 0 0 5px #15131A,12px 14px 0 #15131A;transform:rotate(-2deg)}
-.lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:${t.accent};color:#15131A;box-shadow:0 0 0 4px #15131A,6px 7px 0 #15131A;font-family:var(--label),monospace;font-weight:700;transform:rotate(2deg)}`,
+.lg-site{padding:14px 30px 14px 24px;border-radius:999px;background:${t.accent};color:${inkOn(t.accent)};box-shadow:0 0 0 4px #15131A,6px 7px 0 #15131A;font-family:var(--label),monospace;font-weight:700;transform:rotate(2deg)}`,
   }[fam];
 }
 
+// The sounds of the close. The sparkle is the light's: it plays only where a
+// light crosses the mark.
 const CLOSE_SFX = {
   launch: [["whoosh-cinematic", 0, 0.3], ["impact-bass-1", 0.62, 0.5], ["sparkle", 1.05, 0.22], ["click-soft", 1.3, 0.28]],
   aurora: [["whoosh-cinematic", 0, 0.3], ["chime", 0.62, 0.3], ["sparkle", 1.05, 0.26], ["pop", 1.3, 0.22]],
@@ -764,10 +775,13 @@ function logoHtml(close, { fonts, seconds = 5, icon }) {
     pop: A("pop", 0.2, 0.8) + ` data-from="0.3"`,
   }[fam];
   // The mark sharpens out of a blur, and a band of light crosses it inside
-  // its own outline (a white mark takes no visible light).
+  // its own outline, where that lifts it off its ground (logo.js, takesLight):
+  // dark letters on a light ground were rubbed out by it, and on white ones it
+  // is not seen.
   const blur = fam === "launch" || fam === "aurora" ? 16 : close.style === "journal" ? 8 : 0;
+  const light = close.mark.light ? `<div class="lg-sheen"${A("to", fam === "pop" ? 0.55 : 0.98, 0.9)} data-e="power2.inOut" data-to='{"backgroundPosition":"0% 0%"}'></div>` : "";
   const markHtml = `<div class="lg-mark${close.mark.icon ? " icon" : ""}" style="width:${mw}px;height:${mh}px;${blur ? `filter:blur(${blur}px)` : ""}"${blur ? A("to", 0.16, 0.95) + ` data-to='{"filter":"blur(0px)"}'` : ""}>` +
-    `<img src="${esc(close.mark.file)}" alt=""><div class="lg-sheen"${A("to", fam === "pop" ? 0.55 : 0.98, 0.9)} data-e="power2.inOut" data-to='{"backgroundPosition":"0% 0%"}'></div></div>`;
+    `<img src="${esc(close.mark.file)}" alt="">${light}</div>`;
   const pad = `${padY}px ${padX}px`;
   const hold = `<div class="lg-hold"${enter}>${plated ? `<div class="lg-plate" style="background:${close.ground};padding:${pad}">${markHtml}</div>` : markHtml}</div>`;
   const bar = fam === "gridline" ? `<i class="lg-bar"${A("grow-x", 0.92, 0.7)} data-o="50% 50%"></i>` : "";
@@ -796,7 +810,7 @@ background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,${fam === "la
 .lg-bar{display:block;margin:${close.style === "journal" ? "0" : `-${Math.round(gap * 0.4)}px 0`}}
 ${markCss}`;
   const end = Math.min(seconds, 1.95 * tempo + 0.35);
-  const cues = CLOSE_SFX[fam].filter(([sfx, at]) => sfx && (site || at < 1.2)).map(([sfx, at, volume]) => ({ sfx, at: +(at * tempo).toFixed(3), volume }));
+  const cues = CLOSE_SFX[fam].filter(([sfx, at]) => (sfx !== "sparkle" || light) && (site || at < 1.2)).map(([sfx, at, volume]) => ({ sfx, at: +(at * tempo).toFixed(3), volume }));
   const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: 1, compose: true };
   const html = `<!doctype html><html lang="${esc(close.lang || "en")}"><head><meta charset="utf-8">
 ${timelineTag()}

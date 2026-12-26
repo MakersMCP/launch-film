@@ -26,7 +26,7 @@ const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
 
-const HELP = `launch-film: a 20-40 second launch film made from a product's own site.
+const HELP = `launch-film: a 15-40 second launch film made from a product's own site.
 
 Usage:
   launch-film <url> [options]          Read the brand, plan the film, render it.
