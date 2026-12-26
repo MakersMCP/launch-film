@@ -140,6 +140,12 @@ function differing(one, other) {
   return count;
 }
 
+// A caret blinks for as long as its scene lasts, so it stands on a layer of its
+// own, whose edges Chrome draws by where the page stood when it was drawn first:
+// a pixel further out once in some hundred runs, on a busy machine. The letters
+// come alike each time, and they are what is compared.
+const withoutCaret = (page) => ({ ...page, html: page.html.replace("</head>", '<style>[class$="-caret"]{visibility:hidden}</style></head>') });
+
 // A typeface with the letters of western Europe alone, as a brand's can be, or
 // up to another letter.
 const latinFace = (last = "00FF") => `@font-face{font-family:"Acme Latin";font-weight:100 900;src:url(data:font/ttf;base64,${fs.readFileSync(fontFile(WITH_ALL, "bold")).toString("base64")});unicode-range:U+0000-${last}}`;
@@ -150,7 +156,7 @@ for (const [name, clips, lang] of [["Turkish", TURKISH, "tr"], ["Polish", POLISH
       face = own ? latinFace() : "";
       const file = film({ clips: clips.map((scene) => ({ ...scene, lang })), lang, brand: { name: "Pine Desk", fonts: own ? { heading: "Acme Latin", body: "Acme Latin" } : {} } });
       const shots = [];
-      for (const conf of [both, computerWith(WITH_ALL)]) shots.push(await onComputer(conf, async () => snapshots(await filmPages(file))));
+      for (const conf of [both, computerWith(WITH_ALL)]) shots.push(await onComputer(conf, async () => snapshots((await filmPages(file)).map(withoutCaret))));
       assert.equal(shots[0].length, clips.length);
       shots[0].forEach((shot, i) => assert.equal(differing(shot.png, shots[1][i].png), 0, clips[i].type));
     });
@@ -246,12 +252,21 @@ test("a host is shown as a browser shows it, and a label that can be read as ano
   assert.deepEqual(["xn--a.example", "", null].map(shownHost), ["xn--a.example", "", ""]);
 });
 
+const noteOf = (what) => `The fonts of this computer ${what}, and the film's typefaces do not have these letters: install a font that has, such as Noto Sans, and render again.`;
 const VIETNAMESE = ["DejaVu Sans Mono", "Liberation Mono", "Liberation Sans"];
+// Liberation has the letters of Vietnamese from its version 2 on: Ubuntu 22.04
+// has version 1, where nothing can be put first and the note says so.
+const hasLetter = (family, letter) => String(spawnSync("fc-list", [`${family}:charset=${letter.codePointAt(0).toString(16)}`, "file"], { encoding: "utf8" }).stdout || "").trim() !== "";
 test("the family that draws the letters best goes first: a Vietnamese label on a computer whose monospace has no place for a second accent", on(...VIETNAMESE), async () => {
   face = "";
   const { stand, notes } = await standOn(computerWith(...VIETNAMESE), saying("Pine Desk", { kicker: "\u0110\u01b0\u1eddng ph\u1ed1 Hu\u1ebf" }));
-  assert.match(stand.mono, /^"Liberation Mono",/);
   assert.equal(stand.sans, PLAIN.sans);
+  if (!hasLetter("Liberation Mono", "\u1ebf")) {
+    assert.equal(stand.mono, PLAIN.mono);
+    assert.deepEqual(notes, [noteOf("set the accent of \u1ed0 \u1ebe beside the letter")]);
+    return;
+  }
+  assert.match(stand.mono, /^"Liberation Mono",/);
   assert.deepEqual(notes, []);
   // This one comes apart in the bold face alone.
   assert.notEqual((await standOn(computerWith(...VIETNAMESE), saying("k\u1ec9"))).stand.sans, PLAIN.sans);
@@ -265,7 +280,6 @@ test("no family goes before the computer's first font where it would mend nothin
   assert.equal((await standOn(computerWith(JAPANESE), saying("K\u0131sa \u015fark\u0131"))).stand.sans, PLAIN.sans);
 });
 
-const noteOf = (what) => `The fonts of this computer ${what}, and the film's typefaces do not have these letters: install a font that has, such as Noto Sans, and render again.`;
 test("where no font of the computer has a letter, or sets its accent over it, one note names the letters the film shows and what to install", inChrome, async () => {
   face = "";
   const alone = computerWith(JAPANESE);
