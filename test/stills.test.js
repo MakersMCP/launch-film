@@ -24,11 +24,12 @@ const fixture = path.join(__dirname, "fixtures", "acme");
 const fonts = { css: "", head: "Inter", body: "Inter", label: "JetBrains Mono", weight: { head: 700, body: 500 } };
 
 test("targets: their names and sizes, and one that is not a target", () => {
-  assert.deepEqual(parseTargets(), ["ph", "og", "x", "play", "chrome"]);
+  assert.deepEqual(parseTargets(), ["ph", "og", "x", "play", "chrome", "appstore"]);
   assert.deepEqual(parseTargets("og, x,og"), ["og", "x"]);
-  assert.throws(() => parseTargets("tiktok"), /choose from ph, og, x, play, chrome/);
+  assert.throws(() => parseTargets("tiktok"), /choose from ph, og, x, play, chrome, appstore/);
   const sizes = Object.values(TARGETS).flat().filter((t) => t.kind !== "frames").map((t) => `${t.name} ${t.W}x${t.H}`);
-  assert.deepEqual(sizes, ["ph-1 1270x760", "ph-thumbnail 240x240", "og 1200x630", "x 1600x900", "play-feature 1024x500", "chrome-small 440x280", "chrome-marquee 1400x560"]);
+  assert.deepEqual(sizes, ["ph-1 1270x760", "ph-thumbnail 240x240", "og 1200x630", "x 1600x900", "play-feature 1024x500", "chrome-small 440x280", "chrome-marquee 1400x560",
+    "appstore-header 3840x1646", "appstore-search 3840x2560"]);
 });
 
 test("the gallery takes the film's scenes but the opener and the screen the first picture shows", () => {
@@ -94,6 +95,98 @@ test("every look lays out a hero, a hero with no words and a tile", () => {
   }
 });
 
+// The App Store cuts its header and its search picture another way on each
+// device, so the words stand in the part Apple says all of them show.
+const SAFE = Object.fromEntries(TARGETS.appstore.map((t) => [t.name, t]));
+const appstore = (name, look, more) => {
+  const t = SAFE[name];
+  const k = t.W / 1920;
+  return motion.stillHtml({ kind: t.kind, look, W: 1920, H: Math.round(t.H / k), safe: Object.fromEntries(Object.entries(t.safe).map(([key, px]) => [key, px / k])), screens: t.screens,
+    brand: { accent: "#5B4FE9" }, fonts, mark: { file: "mark.png", w: 560, h: 240, ground: "#FFFFFF" }, name: "Acme Notes", title: "Notes that *think* with you", site: "",
+    screen: { file: "screen.png", w: 2880, h: 1800 }, shots: [], ...more });
+};
+// The boxes of a kind in a page: { x, y, w, h } in the page's own pixels.
+const boxesIn = (html, kind) => [...html.matchAll(new RegExp(`class="${kind}" style="left:(-?[\\d.]+)px;top:(-?[\\d.]+)px;width:([\\d.]+)px;height:([\\d.]+)px`, "g"))].map((m) => m.slice(1).map(Number));
+
+test("the App Store's pictures: the numbers Apple gives, and the part every device shows in their middle", () => {
+  assert.deepEqual(SAFE["appstore-header"].safe, { x: 1097, y: 493, w: 1646, h: 661 });
+  assert.deepEqual(SAFE["appstore-search"].safe, { x: 836, y: 765, w: 2168, h: 1030 });
+  for (const { name, W, H, safe } of TARGETS.appstore) {
+    assert.ok(Math.abs(safe.x * 2 + safe.w - W) <= 1 && Math.abs(safe.y * 2 + safe.h - H) <= 1, name);
+  }
+});
+
+test("every look: the App Store's header has the logo and the words in the middle and phones outside of it, its search picture the screens under the words, and neither an address", () => {
+  const phone = (n) => ({ file: `shot-${n}.png`, w: 1206, h: 2622 });
+  const tablet = (n) => ({ file: `shot-${n}.png`, w: 2064, h: 2752 });
+  for (const look of Object.keys(motion.LOOKS)) {
+    const wide = appstore("appstore-header", look, { shots: [phone(0), phone(1), phone(2)] });
+    assert.deepEqual([wide.W, wide.H], [1920, 823], look);
+    const beside = boxesIn(wide.html, "st-shot");
+    assert.equal(beside.length, 2, look);
+    const { w } = Object.fromEntries(Object.entries(SAFE["appstore-header"].safe).map(([key, px]) => [key, px / 2]));
+    // A turned card reaches out over its box by less than a twentieth.
+    assert.ok(beside[0][0] + beside[0][2] * 1.05 < 0 && beside[1][0] - beside[1][2] * 0.05 > w, `${look}: ${beside}`);
+    assert.match(wide.html, /<div class="st-mark/, look);
+    assert.match(wide.html, /<span class="mk">think<\/span>/, look);
+    // A tablet's or a lone screen would reach into the words.
+    for (const shots of [[phone(0)], [tablet(0), tablet(1)], []]) assert.deepEqual(boxesIn(appstore("appstore-header", look, { shots }).html, "st-(?:shot|win)"), [], look);
+
+    const { y, h, w: middle } = Object.fromEntries(Object.entries(SAFE["appstore-search"].safe).map(([key, px]) => [key, px / 2]));
+    for (const [what, shots, kind, count] of [["three phones", [phone(0), phone(1), phone(2)], "st-shot", 3], ["one phone", [phone(0)], "st-shot", 1], ["tablets", [tablet(0), tablet(1)], "st-shot", 2], ["the site's screen", [], "st-win", 1],
+      ["a phone beside a wide one", [phone(0), { file: "shot-1.png", w: 2622, h: 1206 }], "st-shot", 1]]) {
+      const page = appstore("appstore-search", look, { shots });
+      assert.deepEqual([page.W, page.H], [1920, 1280], look);
+      const cards = boxesIn(page.html, kind);
+      assert.equal(cards.length, count, `${look}, ${what}`);
+      const from = Math.min(...cards.map((c) => c[0]));
+      const to = Math.max(...cards.map((c) => c[0] + c[2]));
+      assert.ok(Math.abs(from + to - middle) <= 2, `${look}, ${what}: they stand in the middle`);
+      assert.ok(from >= -418 && to <= 1920 - 418, `${look}, ${what}: none is cut at a side`);
+      for (const card of cards) {
+        assert.ok(card[1] >= h * 0.43 && card[1] < h * 0.7, `${look}, ${what}: it begins under the words, in the part every device shows`);
+        assert.ok(y + card[1] + card[3] > 1280, `${look}, ${what}: it goes out at the bottom`);
+      }
+      assert.ok(!/<div class="(?:st-mark|lg-plate|head st-name)/.test(page.html), `${look}: the store shows the app's name and icon by it`);
+      assert.ok(!/undefined|NaN/.test(page.html), look);
+    }
+    // With no words there is the mark, as a picture says something.
+    assert.match(appstore("appstore-search", look, { title: "" }).html, /<div class="st-mark/, look);
+    assert.ok(!/lg-site/.test(wide.html.replace(/<style>[\s\S]*?<\/style>/g, "")), `${look}: no address`);
+  }
+});
+
+test("a film's words stay in the part of the App Store's pictures every device shows, long ones too", { skip, timeout: 240_000 }, async () => {
+  const dir = tmp();
+  fs.cpSync(fixture, path.join(dir, "brand"), { recursive: true });
+  const opener = (scene) => ({ kind: "scene", bars: 2, scene: { type: "opener", ...scene } });
+  const film = (scene) => ({ version: 1, url: "https://acme-notes.example/", brand: "brand/brand.json", look: "gridline", aspect: "16:9", lang: "en", clips: [opener(scene)] });
+  const said = [{ title: "Acme Notes", text: "Notes that *think* with you" },
+    { title: "Everything your team wrote this year", text: "in one place that answers questions about *every meeting, plan and decision* before anybody has to ask the person next to them again" }];
+  for (const [i, scene] of said.entries()) {
+    const file = path.join(dir, `film-${i}.json`);
+    fs.writeFileSync(file, JSON.stringify(film(scene)));
+    const r = await makeStills(file, { targets: "appstore", out: path.join(dir, `stills-${i}`) });
+    assert.deepEqual(r.files.map((f) => `${f.name} ${f.W}x${f.H}`), ["appstore-header.png 3840x1646", "appstore-search.png 3840x2560"]);
+    for (const f of r.files) {
+      const { safe } = SAFE[path.basename(f.name, ".png")];
+      const px = readPixels(f.file, 960);
+      // The words are near black or in the accent, on paper with faint lines.
+      const inked = (at) => Math.min(px.data[at], px.data[at + 1], px.data[at + 2]) < 120;
+      let inside = 0;
+      const out = [];
+      for (let y = 0; y < px.height; y++) for (let x = 0; x < px.width; x++) {
+        if (!inked((y * px.width + x) * 4)) continue;
+        const [X, Y] = [(x + 0.5) * 4, (y + 0.5) * 4];
+        if (X >= safe.x && X <= safe.x + safe.w && Y >= safe.y && Y <= safe.y + safe.h) inside += 1;
+        else out.push(`${X},${Y}`);
+      }
+      assert.ok(inside > 1500, `${f.name}: ${inside} dots of its words`);
+      assert.deepEqual(out.slice(0, 5), [], `${f.name}, ${scene.title}`);
+    }
+  }
+});
+
 test("stills come out at their exact sizes from a film's plan", { skip }, async () => {
   const dir = tmp();
   fs.cpSync(fixture, path.join(dir, "brand"), { recursive: true });
@@ -102,7 +195,7 @@ test("stills come out at their exact sizes from a film's plan", { skip }, async 
   fs.writeFileSync(path.join(dir, "film.json"), JSON.stringify(planFilm(brand, words, { filmDir: dir })));
   const r = await makeStills(path.join(dir, "film.json"));
   const names = r.files.map((f) => f.name);
-  assert.deepEqual(names.filter((n) => !/^ph-[2-9]/.test(n)), ["ph-1.png", "ph-thumbnail.png", "og.png", "x.png", "play-feature.png", "chrome-small.png", "chrome-marquee.png"]);
+  assert.deepEqual(names.filter((n) => !/^ph-[2-9]/.test(n)), ["ph-1.png", "ph-thumbnail.png", "og.png", "x.png", "play-feature.png", "chrome-small.png", "chrome-marquee.png", "appstore-header.png", "appstore-search.png"]);
   const gallery = names.filter((n) => /^ph-\d/.test(n)).length;
   assert.ok(gallery >= 3 && gallery <= 6, `${gallery} gallery pictures`);
   for (const f of r.files) {

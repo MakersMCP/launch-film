@@ -37,8 +37,9 @@ Usage:
                                        rate, length, black, still and silent
                                        stretches, loudness, peaks, cuts on the beat.
   launch-film stills <url|film.json>   Launch pictures at the sizes Product Hunt,
-                                       link previews, X, Google Play and the
-                                       Chrome Web Store ask for.
+                                       link previews, X, Google Play, the
+                                       Chrome Web Store and the App Store ask
+                                       for.
   launch-film looks                    List the looks.
   launch-film types                    List the scene types and their fields.
   launch-film icons <word>             Find icon names for a scene.
@@ -108,7 +109,8 @@ default check/ next to the film; it exits with 1 when the film fails):
                        seconds, like 27-30,0-0.5.
 
 Stills options (the pictures and STILLS.md go to stills/ next to film.json):
-  --for <targets>      Any of ph, og, x, play, chrome (default: all of them).
+  --for <targets>      Any of ph, og, x, play, chrome, appstore (default: all
+                       of them).
 
 -- ends the options: a film, a film.json or a word after it that starts with
 a dash is read as one, not as an option.

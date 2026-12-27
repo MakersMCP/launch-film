@@ -422,7 +422,7 @@ test("the parameters refuse with exit 1 and on one line what no command line giv
     [{ command: "check", film: "f.mp4", cuts: [1, -2] }, "--cuts [1,-2] is not a list of seconds"],
     [{ command: "check", film: "f.mp4", allow: ["27-30", 5] }, '--allow takes a text or a list of texts, not ["27-30",5]'],
     [{ command: "check", film: "f.mp4", allow: ["27-30,0-1"] }, '--allow "27-30,0-1" should be a stretch in seconds, like 27-30'],
-    [{ command: "stills", source: "f.json", for: ["ph,og"] }, '--for "ph,og": choose from ph, og, x, play, chrome'],
+    [{ command: "stills", source: "f.json", for: ["ph,og"] }, '--for "ph,og": choose from ph, og, x, play, chrome, appstore'],
     [{ command: "stills", source: "f.json", for: [] }, "--for needs a value"],
     [{ url: "acme.com", keep: "yes" }, '--keep takes true or false, not "yes"'],
     [{ url: 5 }, "url takes the site's address as a text, not 5"],

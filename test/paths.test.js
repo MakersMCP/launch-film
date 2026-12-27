@@ -73,8 +73,8 @@ test("the room of each folder launch-film writes to holds the longest path the c
   const kit = `/.easybrandkit-part-9999999999-12345678/.replaced/${"n".repeat(NAME_MOST)}`;
   assert.deepEqual([PATH_MOST, NAME_MOST, SCAN, STILLS, FILM, RENDER], [4095, 255, 4036, 4016, 3744, 4029]);
   for (const inside of ["/.scan-video-9999999.txt", "/.scan-audio-9999999.txt", "/.cut-9999999-999999.jpg", "/.old/clip-999-a.jpg", "/.old/check.json"]) assert.ok(bytes(`${part}${inside}`) <= SCAN_ROOM, inside);
-  for (const inside of ["/.work/.launch-film-read-9999999-999999.jpeg", "/.work/chrome-marquee.raw.png", "/.old/chrome-marquee.png"]) assert.ok(bytes(`${part}${inside}`) <= STILLS_ROOM, inside);
-  for (const inside of [`/brand${kit}`, `/.old/brand${kit}`, `${part}/.work/.launch-film-read-9999999-999999.jpeg`, `${part}/.launch-film-sound-999999.mp4`, `${part}/.scan-video-9999999.txt`, "/.old/stills/chrome-marquee.png"]) assert.ok(bytes(`${part}${inside}`) <= FILM_ROOM, inside);
+  for (const inside of ["/.work/.launch-film-read-9999999-999999.jpeg", "/.work/appstore-header.raw.png", "/.old/appstore-header.png"]) assert.ok(bytes(`${part}${inside}`) <= STILLS_ROOM, inside);
+  for (const inside of [`/brand${kit}`, `/.old/brand${kit}`, `${part}/.work/.launch-film-read-9999999-999999.jpeg`, `${part}/.launch-film-sound-999999.mp4`, `${part}/.scan-video-9999999.txt`, "/.old/stills/appstore-header.png"]) assert.ok(bytes(`${part}${inside}`) <= FILM_ROOM, inside);
   // The brand/ in the part folder at its longest leaves easybrandkit the
   // room 0.5.1 holds it to, 305 bytes, so it is within its bound, 3790, or
   // the one the script the tests are given says (test/canary.test.js).

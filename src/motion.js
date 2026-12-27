@@ -1311,6 +1311,56 @@ ${timelineTag()}
   return { html, cues, W, H, drawnH: Math.max(...cards.map((c) => c.h)) * 1.024 * 1.05 };
 }
 
+// A still's browser window with the site's screen in it.
+const WINDOW_BAR = 44;
+function windowHtml({ fam, t, screen, x, y, w, h, tilt }) {
+  const frame = {
+    launch: `box-shadow:0 0 0 1px rgba(255,255,255,.14),0 60px 120px rgba(0,0,0,.6),0 0 140px ${rgba(t.accent, 0.25)}`,
+    aurora: `box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 50px 110px rgba(6,4,30,.5)`,
+    gridline: `box-shadow:0 0 0 1px rgba(17,18,24,.14),0 24px 50px rgba(17,18,24,.12)`,
+    pop: `box-shadow:0 0 0 5px #15131A,14px 16px 0 #15131A`,
+  }[fam];
+  return `<div class="st-win" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;transform:${tilt};${frame};border-radius:${fam === "gridline" ? 6 : 18}px">` +
+    `<div class="bar" style="height:${WINDOW_BAR}px"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>` +
+    `<img src="${esc(screen.file)}" alt="" style="top:${WINDOW_BAR}px;height:${h - WINDOW_BAR}px"></div>`;
+}
+
+// The screens of a picture with a safe part, whose corner is the page's 0, 0
+// here. Below the words they are as large as reaches out at the picture's
+// bottom: the store screenshots of one shape, as many as find room, or the
+// site's screen in a window. At both sides of the words, outside of the safe
+// part, stand two phone screens, which a narrow device cuts away.
+function storeScreens({ spec, safe, page, fam, t, below, top }) {
+  const shots = (spec.shots || []).filter((s, i, all) => Math.abs(Math.log((s.w * all[0].h) / (s.h * all[0].w))) < Math.log(1.1)).slice(0, 3);
+  const phones = shots.length > 0 && shots[0].w / shots[0].h <= PHONE_WIDEST;
+  const card = (s, { x, y, w, h, turn, z }) => `<div class="st-shot" style="left:${Math.round(x)}px;top:${Math.round(y)}px;width:${Math.round(w)}px;height:${Math.round(h)}px;transform:${turn};z-index:${z};border-radius:${Math.round(w * (phones ? 0.09 : 0.03))}px"><img src="${esc(s.file)}" alt=""></div>`;
+  const turned = (off, angle, far) => (!off || fam === "gridline" ? "none" : fam === "pop" ? `rotate(${off * 4}deg)` : `perspective(${far}px) rotateY(${-off * angle}deg)`);
+  if (!below) {
+    if (shots.length < 2 || !phones) return "";
+    const h = page[1] * 0.84;
+    return shots.slice(0, 2).map((s, i) => {
+      const w = (h * s.w) / s.h;
+      return card(s, { x: safe.x * (i ? -0.47 : 0.47) - w / 2 + (i ? page[0] : 0) - safe.x, y: (page[1] - h) / 2 - safe.y, w, h, turn: turned(i ? 1 : -1, 14, 2600), z: 1 });
+    }).join("");
+  }
+  const seen = page[1] - safe.y - top;
+  if (!shots.length) {
+    if (!spec.screen) return "";
+    const ratio = Math.max(1.25, Math.min(1.9, spec.screen.w / spec.screen.h));
+    const w = Math.round(Math.max(safe.w, (seen * 1.06 - WINDOW_BAR) * ratio));
+    return windowHtml({ fam, t, screen: spec.screen, x: Math.round((safe.w - w) / 2), y: top, w, h: Math.round(w / ratio) + WINDOW_BAR, tilt: "none" });
+  }
+  // Fewer phones are larger.
+  const h = seen * (phones ? [1.6, 1.4, 1.25][shots.length - 1] : 1.06);
+  const w = (h * shots[0].w) / shots[0].h;
+  const gap = 36;
+  const n = Math.max(1, Math.min(shots.length, Math.floor((page[0] - 120 + gap) / (w + gap))));
+  return shots.slice(0, n).map((s, i) => {
+    const off = i - (n - 1) / 2;
+    return card(s, { x: safe.w / 2 + off * (w + gap) - w / 2, y: top + Math.abs(off) * 28, w, h, turn: turned(off, 10, 2600), z: 10 - Math.round(Math.abs(off) * 2) });
+  }).join("");
+}
+
 // ─── stills ────────────────────────────────────────────────────────────────
 // A launch still at a store's or a site's own size, standing still: the
 // look's ground and type with the brand's mark, its promise and its real
@@ -1321,11 +1371,20 @@ ${timelineTag()}
 // words), lead (words of a line of their own over it, or none), site, words
 // (false leaves them and the site out), screen
 // ({ file, w, h }, a capture of the site, or null), shots ([{ file, w, h }],
-// store screenshots) }. Returns { html, W, H }.
+// store screenshots), safe ({ x, y, w, h }, the part of the still every
+// device shows, or none) and screens ("beside" or "below" the words there) }.
+// Returns { html, W, H }.
 function stillHtml(spec) {
   const look = LOOKS[spec.look];
   const fam = look.family || spec.look;
-  const { W, H } = spec;
+  // A store that cuts a picture another way on each device names the part all
+  // of them show (safe). The words are laid out for that part's shape and set
+  // into it, the ground goes on over the whole picture, and the screens stand
+  // beside the words, outside of it, or below them and out at the bottom.
+  const { safe } = spec;
+  const below = Boolean(safe) && spec.screens === "below";
+  const page = [spec.W, spec.H];
+  const [W, H] = safe ? [safe.w, safe.h] : page;
   // An even seed: pop stands on the brand's own field, never on cream.
   const seed = 2;
   const b = spec.brand || {};
@@ -1336,9 +1395,10 @@ function stillHtml(spec) {
   const words = spec.words !== false;
   const m = Math.round(W * 0.0625);
   const mv = Math.max(44, Math.round(H * 0.11));
-  const pic = spec.kind === "hero" ? (spec.screen ? "screen" : spec.shots && spec.shots.length ? "shots" : null) : null;
-  const textW = pic ? Math.round(W * (W / H > 2.2 ? 0.34 : 0.38)) : Math.round(W * 0.7);
-  const mark = spec.mark;
+  const pic = spec.kind === "hero" && !safe ? (spec.screen ? "screen" : spec.shots && spec.shots.length ? "shots" : null) : null;
+  const textW = Math.round(W * (safe ? 0.96 : pic ? (W / H > 2.2 ? 0.34 : 0.38) : 0.7));
+  // The store shows the app's icon and name by a picture with its screens.
+  const mark = below && words && spec.title ? null : spec.mark;
   const plated = Boolean(mark) && !mark.icon && (fam === "pop" || contrast(mark.ground || t.ground, t.ground) >= 1.4);
   const tile = spec.kind === "tile";
   const shadow = t.dark ? "rgba(0,0,0,.55)" : "rgba(17,18,24,.18)";
@@ -1346,20 +1406,22 @@ function stillHtml(spec) {
   // The mark's size: the whole tile's middle, or the head of the words.
   let markHtml = "";
   if (mark) {
-    const side = Math.round(tile ? Math.min(W, H) * 0.56 : Math.min(H * 0.17, 190));
+    const side = Math.round(tile ? Math.min(W, H) * 0.56 : Math.min(H * (safe ? 0.26 : 0.17), 190));
     // With no words beside it, the mark takes their room.
     const boxW = tile ? W * (plated ? 0.5 : 0.62) : (pic ? textW : W * 0.5) * (words ? 0.72 : 0.92);
-    const boxH = tile ? H * (plated ? 0.36 : 0.46) : H * (pic ? (words ? 0.1 : 0.2) : 0.13) * (plated ? 0.8 : 1);
+    const boxH = tile ? H * (plated ? 0.36 : 0.46) : H * (safe ? 0.16 : pic ? (words ? 0.1 : 0.2) : 0.13) * (plated ? 0.8 : 1);
     const k = mark.icon ? side / Math.max(mark.w, mark.h) : Math.min(boxW / mark.w, boxH / mark.h);
     const mw = Math.round(mark.w * k);
     const mh = Math.round(mark.h * k);
     const img = `<div class="st-mark${mark.icon ? " icon" : ""}" style="width:${mw}px;height:${mh}px"><img src="${esc(mark.file)}" alt=""></div>`;
     markHtml = plated ? `<div class="lg-plate" style="background:${mark.ground};padding:${Math.max(16, Math.round(0.3 * mh))}px ${Math.max(28, Math.round(0.12 * mw + 20))}px">${img}</div>` : img;
   }
-  const name = !mark && spec.name ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : 0.07))}px">${said.words(spec.name)}</div>` : "";
-  const titleSize = Math.max(40, Math.round(H * (pic ? 0.08 : 0.1)));
+  const name = !mark && spec.name && !(below && words && spec.title) ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : 0.07))}px">${said.words(spec.name)}</div>` : "";
+  const titleSize = Math.max(40, Math.round(H * (safe ? 0.2 : pic ? 0.08 : 0.1)));
+  const wordsH = Math.round(H * (below ? 0.43 : 1));
+  const titleH = safe ? Math.round(below ? wordsH : H * 0.66) : Math.round(titleSize * (spec.lead ? 4.2 : 3.15));
   const title = words && spec.title && !tile
-    ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${Math.round(titleSize * (spec.lead ? 4.2 : 3.15))}px;font-size:${titleSize}px">${spec.lead ? `${said.marked(spec.lead)}<br>` : ""}${said.marked(spec.title)}</div>` : "";
+    ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${titleH}px;font-size:${titleSize}px">${safe ? [spec.lead, spec.title].filter(Boolean).map((text) => `<span class="st-line">${said.marked(text)}</span>`).join("") : `${spec.lead ? `${said.marked(spec.lead)}<br>` : ""}${said.marked(spec.title)}`}</div>` : "";
   const siteSize = Math.max(22, Math.min(36, Math.round(H * 0.032)));
   const site = words && spec.site && !tile ? `<div class="lg-site st-site"><span data-fit data-min="20"${rtl ? ' dir="ltr"' : ""}>${esc(spec.site)}</span></div>` : "";
   const block = `<div class="st-words${pic ? "" : " middle"}" style="${pic ? `left:${m}px;width:${textW}px` : `left:${Math.round((W - textW) / 2)}px;width:${textW}px`}">${markHtml}${name}${title}${site}</div>`;
@@ -1372,24 +1434,16 @@ function stillHtml(spec) {
     const x1 = W - Math.round(m * 0.6);
     const aw = x1 - x0;
     const ah = H - 2 * mv;
-    const bar = 44;
+    const bar = WINDOW_BAR;
     const ratio = Math.max(1.25, Math.min(1.9, spec.screen.w / spec.screen.h));
     const ww = Math.round(Math.min(aw, (ah - bar) * ratio));
     const wh = Math.round(ww / ratio) + bar;
     const wx = Math.round(x0 + (aw - ww) / 2);
     const wy = Math.round((H - wh) / 2);
     const tilt = fam === "launch" ? "perspective(2400px) rotateY(-12deg) rotateX(5deg)" : fam === "aurora" ? "perspective(2400px) rotateY(-9deg) rotateX(4deg)" : fam === "pop" ? "rotate(2deg)" : "none";
-    const frame = {
-      launch: `box-shadow:0 0 0 1px rgba(255,255,255,.14),0 60px 120px rgba(0,0,0,.6),0 0 140px ${rgba(t.accent, 0.25)}`,
-      aurora: `box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 50px 110px rgba(6,4,30,.5)`,
-      gridline: `box-shadow:0 0 0 1px rgba(17,18,24,.14),0 24px 50px rgba(17,18,24,.12)`,
-      pop: `box-shadow:0 0 0 5px #15131A,14px 16px 0 #15131A`,
-    }[fam];
     if (fam === "launch" || fam === "aurora") behind = `<div class="abs" style="left:${Math.round(wx + ww / 2 - ww * 0.75)}px;top:${Math.round(wy + wh / 2 - ww * 0.75)}px;width:${Math.round(ww * 1.5)}px;height:${Math.round(ww * 1.5)}px;border-radius:50%;background:radial-gradient(circle,${rgba(t.accent, 0.3)} 0%,${rgba(t.accent, 0.08)} 36%,${rgba(t.accent, 0)} 66%)"></div>`;
     else if (spec.look === "gridline") behind = `<div class="abs" style="left:${wx + 36}px;top:${wy + 36}px;width:${ww}px;height:${wh}px;background:${t.accent}"></div>`;
-    product = `<div class="st-win" style="left:${wx}px;top:${wy}px;width:${ww}px;height:${wh}px;transform:${tilt};${frame};border-radius:${fam === "gridline" ? 6 : 18}px">` +
-      `<div class="bar" style="height:${bar}px"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>` +
-      `<img src="${esc(spec.screen.file)}" alt="" style="top:${bar}px;height:${wh - bar}px"></div>`;
+    product = windowHtml({ fam, t, screen: spec.screen, x: wx, y: wy, w: ww, h: wh, tilt });
   } else if (pic === "shots") {
     const x0 = m + textW + Math.round(W * 0.04);
     const x1 = W - Math.round(m * 0.5);
@@ -1405,6 +1459,7 @@ function stillHtml(spec) {
     });
     product = cards.join("");
   }
+  if (safe) product = storeScreens({ spec, safe, page, fam, t, below, top: Math.round(H * 0.49) });
   const shotStyle = {
     launch: ".st-shot{box-shadow:0 0 0 1px rgba(255,255,255,.14),0 50px 110px rgba(0,0,0,.6)}",
     aurora: ".st-shot{box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 40px 100px rgba(6,4,30,.5)}",
@@ -1416,15 +1471,17 @@ function stillHtml(spec) {
   // it the glow behind a window cut into it, and the first store screenshot's
   // edge stood out before the middle one.
   const flat = fam === "launch" || fam === "aurora" ? ".world{transform-style:flat;perspective:2100px;perspective-origin:50% 44%}\n" : "";
+  const set = safe ? `.world{inset:auto;left:${safe.x}px;top:${safe.y}px;width:${W}px;height:${H}px}\n` : "";
   const css = `${closeStyles(fam, spec.look, t, { barW: 0, siteSize })}
-${flat}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:${Math.round(H * 0.045)}px}
-.st-words.middle{align-items:center;text-align:center}
+${flat}${set}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:${Math.round(H * 0.045)}px}
+.st-words.middle{align-items:center;text-align:center${below ? `;height:${wordsH}px` : ""}}
 .st-words>*{flex:none}
 .st-mark{position:relative}
 .st-mark img{position:absolute;inset:0;width:100%;height:100%;display:block}
 .st-mark.icon{border-radius:22.4%;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 30px 70px ${shadow}}
 .lg-plate{display:inline-block}
 .st-title{line-height:1.02}
+.st-line{display:block;text-wrap:balance}
 .st-name{line-height:1}
 .lg-site{display:inline-flex;align-items:center;font-size:${siteSize}px;line-height:1.2;white-space:nowrap;padding-top:${Math.round(siteSize * 0.35)}px;padding-bottom:${Math.round(siteSize * 0.35)}px}
 .st-site{max-width:100%}.st-site span{min-width:0;overflow-wrap:anywhere}
@@ -1468,13 +1525,13 @@ ${shotStyle}
 };
 document.fonts.ready.then(() => window.__fit());`;
   const html = `<!doctype html><html lang="${esc(lang)}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
-<style>${fonts.css}${BASE_CSS(t, false, fonts, [W, H])}
+<style>${fonts.css}${BASE_CSS(t, false, fonts, page)}
 ${ownCss}${look.css ? look.css(t) : ""}${extraCss(rtl, joined, lang)}</style></head>
 <body class="lk-${spec.look} fam-${fam} t-still${joined ? " joined" : ""}">
-<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, [W, H]) : groundHtml(fam, t, seed, false, [W, H])}</div><div class="world">${ownBody}</div>
+<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, page) : groundHtml(fam, t, seed, false, page)}</div><div class="world">${ownBody}</div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
 ${fitTag()}<script>${fit}</script></body></html>`;
-  return { html, W, H };
+  return { html, W: page[0], H: page[1] };
 }
 
 const supports = (style, type) => Boolean(LOOKS[style]) && Boolean(require("./types")[type]);

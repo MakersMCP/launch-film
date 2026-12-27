@@ -1832,7 +1832,7 @@ test("a look or a place named as one of JavaScript's own properties is refused",
   }
   assert.deepEqual(fs.readdirSync(dir), []);
   const { parseTargets } = require("../src/stills");
-  assert.throws(() => parseTargets("constructor"), /--for "constructor": choose from ph, og, x, play, chrome/);
+  assert.throws(() => parseTargets("constructor"), /--for "constructor": choose from ph, og, x, play, chrome, appstore/);
   const { loadFilm } = require("../src/film");
   const { parseScene } = require("../src/scene");
   const file = path.join(dir, "film.json");

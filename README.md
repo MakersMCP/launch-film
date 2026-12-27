@@ -169,7 +169,7 @@ A run makes its files in a folder whose name starts with `.launch-film-part-`, w
 ## Launch stills
 
 ```json
-{"command": "stills", "source": "linear.app", "for": "ph,og,x,play,chrome"}
+{"command": "stills", "source": "linear.app", "for": "ph,og,x,play,chrome,appstore"}
 ```
 
 ```bash
@@ -188,8 +188,12 @@ npx launch-film@latest --params-once job.json
 | `play-feature.png` | 1024x500 | the Google Play feature graphic |
 | `chrome-small.png` | 440x280 | the Chrome Web Store small promo tile: the logo alone |
 | `chrome-marquee.png` | 1400x560 | the Chrome Web Store marquee tile: the logo and the screen, no text |
+| `appstore-header.png` | 3840x1646 | the header of the App Store's product page: the logo and the promise, with two of the store's phone screenshots at the sides |
+| `appstore-search.png` | 3840x2560 | the App Store's search results: the promise over the store screenshots, or over the site's screen where the film has none |
 
-Every picture is an opaque PNG, since Google Play refuses transparency. `stills/STILLS.md` lists them with what each one is for. Leave out `--for` to get all of them.
+The App Store cuts its two another way on each device, so their words stand in the part Apple says every device shows, and the rest is the look's ground and the screens. They carry no address, as Apple asks for none there.
+
+Every picture is an opaque PNG, since Google Play and the App Store refuse transparency. `stills/STILLS.md` lists them with what each one is for. Leave out `--for` to get all of them.
 
 ## Check a render
 

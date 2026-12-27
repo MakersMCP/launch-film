@@ -134,10 +134,10 @@ Fix what you find in film.json and render again. If the loudness or the peaks fa
 ## 6. Launch pictures, when the user wants them
 
 ```json
-{"command": "stills", "source": "film/<name>/film.json", "for": "ph,og,x,play,chrome"}
+{"command": "stills", "source": "film/<name>/film.json", "for": "ph,og,x,play,chrome,appstore"}
 ```
 
-This makes the pictures a launch needs from the same plan, at the exact size each place asks for, in `film/<name>/stills/`: the Product Hunt gallery (`ph-1.png` up to `ph-6.png`, 1270x760: the first picture, which says the opener's text, and its title too where that is not the brand's name, then one for each scene of the film after it) and thumbnail (240x240), `og.png` (1200x630) for link previews, `x.png` (1600x900) for a post on X, `play-feature.png` (1024x500) for Google Play, and the Chrome Web Store tiles (`chrome-small.png` 440x280 and `chrome-marquee.png` 1400x560). Ask for only the ones the user needs with `for`; a site's address as `source` in place of film.json plans the film first.
+This makes the pictures a launch needs from the same plan, at the exact size each place asks for, in `film/<name>/stills/`: the Product Hunt gallery (`ph-1.png` up to `ph-6.png`, 1270x760: the first picture, which says the opener's text, and its title too where that is not the brand's name, then one for each scene of the film after it) and thumbnail (240x240), `og.png` (1200x630) for link previews, `x.png` (1600x900) for a post on X, `play-feature.png` (1024x500) for Google Play, the Chrome Web Store tiles (`chrome-small.png` 440x280 and `chrome-marquee.png` 1400x560), and the App Store's product page header and search picture (`appstore-header.png` 3840x1646 and `appstore-search.png` 3840x2560, for an iPhone or iPad app). Ask for only the ones the user needs with `for`; a site's address as `source` in place of film.json plans the film first.
 
 Read `stills/STILLS.md` and look at every picture with the same list as the frames. The words come from film.json, so fix them there and run `stills` again. Then give the user the folder and say what each file is for.
 

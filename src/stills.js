@@ -38,6 +38,13 @@ const TARGETS = {
     { name: "chrome-small", W: 440, H: 280, kind: "tile", use: "Chrome Web Store small promo tile" },
     { name: "chrome-marquee", W: 1400, H: 560, kind: "hero", words: false, use: "Chrome Web Store marquee promo tile" },
   ],
+  // The App Store cuts both another way on each device and shows what lies in
+  // `safe` on all of them. Apple wants no website's address on them. The header
+  // is the brand and its promise, the search picture the app itself.
+  appstore: [
+    { name: "appstore-header", W: 3840, H: 1646, safe: { x: 1097, y: 493, w: 1646, h: 661 }, kind: "hero", screens: "beside", use: "App Store product page header" },
+    { name: "appstore-search", W: 3840, H: 2560, safe: { x: 836, y: 765, w: 2168, h: 1030 }, kind: "hero", screens: "below", use: "App Store search results" },
+  ],
 };
 
 // "ph,og" as a list of targets; all of them when none is given.
@@ -262,10 +269,13 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
         continue;
       }
       const H = Math.round((1920 * target.H) / target.W);
+      // A larger picture is drawn with more pixels for each of the page's.
+      const scale = Math.max(1, target.W / 1920);
+      const safe = target.safe && { x: target.safe.x / scale, y: target.safe.y / scale, w: target.safe.w / scale, h: target.safe.h / scale };
       const own = target.name === "ph-thumbnail" && square ? { ...square, file: "square.png" } : mark.file ? { ...mark, file: "mark.png" } : null;
-      const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, brand: colours, fonts, mark: own, name, lead, title, site,
+      const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, safe, screens: target.screens, brand: colours, fonts, mark: own, name, lead, title, site: target.safe ? "" : site,
         words: target.words !== false, screen, shots, lang: film.lang });
-      jobs.push({ name: target.name, W: target.W, H: target.H, use: target.use, page: { html: page.html, files, W: 1920, H, at: 0 } });
+      jobs.push({ name: target.name, W: target.W, H: target.H, use: target.use, page: { html: page.html, files, W: 1920, H, scale, at: 0 } });
     }
   }
   log(`Drawing ${jobs.length} ${jobs.length === 1 ? "still" : "stills"} in the ${look} look...\n`);
