@@ -151,9 +151,10 @@ function loadFilm(file) {
     // LAUNCH_FILM_CONFINE's (kit lessons 3.41).
     const clip = { index: i, kind: c.kind, seconds };
     if (c.kind === "scene") {
-      const { scene, problems: p } = parseScene(c.scene, { look: film.look, portrait: film.aspect === "9:16", brand: brandColours(brand), lang: film.lang });
+      const { scene, problems: p, undrawn } = parseScene(c.scene, { look: film.look, portrait: film.aspect === "9:16", brand: brandColours(brand), lang: film.lang });
       p.forEach((msg) => problems.push(`${at}.scene: ${msg}`));
       clip.parsed = scene;
+      clip.undrawn = undrawn;
       // Its words as film.json has them, which the stills say (stills.js).
       const { type, title, text } = c.scene || {};
       clip.scene = { type, title, text };
@@ -515,6 +516,7 @@ async function buildClip(clip, ctx) {
   const seconds = clip.render;
   const brandAccent = colours.accent || null;
   for (const file of clip.imageFiles || (clip.imageFile ? [clip.imageFile] : [])) noteFrom(ctx.notes, ctx.homes, file);
+  if (clip.undrawn) ctx.notes.push(`clip ${clip.index + 1}, ${clip.undrawn}`);
   if (clip.kind === "scene") {
     const scene = { ...clip.parsed, font: colours.headingFont || "", bodyFont: colours.bodyFont || "" };
     const sceneFonts = scene.type === "code" ? { ...(await resolveFonts({ style: look, font: scene.font, bodyFont: scene.bodyFont, type: "code" })), stand: fonts.stand } : fonts;

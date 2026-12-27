@@ -261,6 +261,11 @@ test("a host is shown as a browser shows it, and a label that can be read as ano
   assert.equal(shown("\u0430\u0440\u0440\u04cf\u0435.com"), "xn--80ak6aa92e.com");
   assert.equal(shown("\u0441\u0443\u0445\u043e.ru"), "\u0441\u0443\u0445\u043e.ru");
   assert.equal(shown("acme.com\u2044login.example"), new URL("https://acme.com\u2044login.example").hostname);
+  // One script of the ones in everyday use alone, or Chinese signs with those of
+  // Japanese or of Korean, with the letters a to z or without; Chrome decodes
+  // no other mix, nor a script that few write.
+  for (const name of ["\u5f97\u97f3\u8336", "\u4eba\u3005\u306e\u30d1\u30f3", "acme\u30d1\u30f3\u5c71", "acme\ud55c\uae00", "\u5927\u5c71\ud55c\uae00", "\u0445\u043b\u0435\u0431", "\u0e17\u0e2d\u0e0712", "\u092a\u093e\u0928\u0940"]) assert.equal(shown(`${name}.example`), `${name}.example`);
+  for (const name of ["\u03b1\u0431", "\u91d1\u0431", "acme\u0e17\u0e2d\u0e07", "\u30ab\u30d5\u30a7\ud55c\uae00", "caf\u00e9\u91d1\u8272", "\u015feker\u30d1\u30f3", "\u3105\u3106", "\u13e3\u13b3\u13a9"]) assert.match(shown(`${name}.example`), /^xn--/, name);
   // Coded forms that stand for no name stay.
   assert.deepEqual(["xn--a.example", "", null].map(shownHost), ["xn--a.example", "", ""]);
 });
@@ -410,6 +415,90 @@ test("a sign with a stroke comes out of Noto Sans Math where no better family ha
     assert.deepEqual(await countsIn(page), { "NotoSans-Bold": 4, "NotoSansMath-Regular": 1 });
   });
 });
+
+// macOS and Windows have the signs in families of their own. Fonts of this
+// computer stand under the names of those: DejaVu Sans Mono, which Menlo was
+// made from and which has as few of the signs, and Noto Sans Math with all of
+// them in a regular face, called Apple Symbols without its Latin letters, as a
+// font for signs can come. What the systems' own fonts draw is seen there alone.
+
+// The font `font` with the table `tag` written anew behind all else: `write` is
+// given the old one.
+function withTable(font, tag, write) {
+  const entry = [...Array(font.readUInt16BE(4)).keys()].map((i) => 12 + 16 * i).find((at) => font.toString("latin1", at, at + 4) === tag);
+  const table = write(font.subarray(font.readUInt32BE(entry + 8)));
+  const fresh = Buffer.concat([font, table]);
+  fresh.writeUInt32BE(font.length, entry + 8);
+  fresh.writeUInt32BE(table.length, entry + 12);
+  return fresh;
+}
+// The font as one of the family `name`: each of its names keeps its number but
+// the family's own, 1.
+const renamed = (font, name) => withTable(font, "name", (table) => {
+  const names = [...Array(table.readUInt16BE(2)).keys()].map((i) => 6 + 12 * i)
+    .filter((at) => table.readUInt16BE(at) === 3 && table.readUInt16BE(at + 4) === 0x409 && table.readUInt16BE(at + 6) <= 6)
+    .map((at) => {
+      const [id, size, from] = [6, 8, 10].map((more) => table.readUInt16BE(at + more));
+      const text = table.subarray(table.readUInt16BE(4) + from).subarray(0, size);
+      return { id, text: id === 1 ? Buffer.from(name, "utf16le").swap16() : text };
+    });
+  const head = Buffer.alloc(6 + 12 * names.length);
+  [0, names.length, head.length].forEach((value, i) => head.writeUInt16BE(value, 2 * i));
+  let from = 0;
+  names.forEach(({ id, text }, i) => {
+    [3, 1, 0x409, id, text.length, from].forEach((value, k) => head.writeUInt16BE(value, 6 + 12 * i + 2 * k));
+    from += text.length;
+  });
+  return Buffer.concat([head, ...names.map(({ text }) => text)]);
+});
+// The font without the letters up to U+007F, by its list of characters for all of
+// Unicode (platform 3, encoding 10, format 12).
+const withoutLatin = (font) => withTable(font, "cmap", (table) => {
+  const entry = [...Array(table.readUInt16BE(2)).keys()].map((i) => 4 + 8 * i).find((at) => table.readUInt32BE(at) === 0x3000a);
+  const list = table.subarray(table.readUInt32BE(entry + 4));
+  const groups = [...Array(list.readUInt32BE(12)).keys()].map((i) => [0, 4, 8].map((more) => list.readUInt32BE(16 + 12 * i + more)))
+    .filter(([, last]) => last > 0x7f)
+    .map(([start, last, glyph]) => (start > 0x7f ? [start, last, glyph] : [0x80, last, glyph + 0x80 - start]));
+  const fresh = Buffer.alloc(28 + 12 * groups.length);
+  [0, 1, 3, 10, 0, 12, 12].forEach((value, i) => fresh.writeUInt16BE(value, 2 * i));
+  [16 + 12 * groups.length, 0, groups.length, ...groups.flat()].forEach((value, i) => fresh.writeUInt32BE(value, 16 + 4 * i));
+  return fresh;
+});
+const calledAnew = (font, name) => renamed(name === "Apple Symbols" ? withoutLatin(font) : font, name);
+// The computer with these families, some of them under another name.
+function computerCalling(first, others) {
+  const conf = computerWith(first, ...Object.keys(others));
+  const folder = path.join(FILES, [first, ...Object.values(others)].join(" "));
+  fs.mkdirSync(folder, { recursive: true });
+  for (const family of [first, ...Object.keys(others)]) {
+    for (const file of new Set(["regular", "bold"].map((weight) => fontFile(family, weight)).filter(Boolean))) {
+      fs.writeFileSync(path.join(folder, path.basename(file)), others[family] ? calledAnew(fs.readFileSync(file), others[family]) : fs.readFileSync(file));
+    }
+  }
+  const own = path.join(folder, "fonts.conf");
+  fs.writeFileSync(own, fs.readFileSync(conf, "utf8").replace(/<dir>.*<\/dir><cachedir>.*<\/cachedir>/, `<dir>${folder}</dir><cachedir>${folder}/cache</cachedir>`));
+  return own;
+}
+for (const [where, first, others, sign, faces] of [
+  ["Menlo on macOS", "Noto Sans", { "DejaVu Sans Mono": "Menlo", "Noto Sans Math": "Apple Symbols" }, "\u226f", ["DejaVuSansMono", "DejaVuSansMono-Bold"]],
+  ["Apple Symbols on macOS, where Menlo lacks it", "DejaVu Sans Mono", { "Noto Sans Math": "Apple Symbols" }, "\u22ac", ["NotoSansMath-Regular"]],
+  ["Segoe UI Symbol on Windows", "Noto Sans", { "Noto Sans Math": "Segoe UI Symbol" }, "\u226f", ["NotoSansMath-Regular"]],
+]) {
+  test(`a sign with a stroke comes in one piece out of ${where}`, on(first, ...Object.keys(others)), async () => {
+    face = "";
+    const conf = computerCalling(first, others);
+    const title = `3 ${sign} 5`;
+    const { stand, notes } = await standOn(conf, saying(title));
+    assert.deepEqual(notes, []);
+    assert.deepEqual([...stand.faces.matchAll(/local\("([^"]*)"\)/g)].map(([, name]) => name), faces);
+    await onComputer(conf, async () => {
+      const [page] = await filmPages(film(saying(title)));
+      const counts = await countsIn(page);
+      assert.equal(counts[faces.at(-1)], 1, JSON.stringify(counts));
+      assert.equal(Object.keys(counts).length, 2, JSON.stringify(counts));
+    });
+  });
+}
 
 // Chrome chooses the weight for a family as a whole. With both signs in one
 // family, whose bold rule is that of the \u2260 alone, a bold \u226f came apart.

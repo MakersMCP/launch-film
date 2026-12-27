@@ -246,7 +246,12 @@ const JOINED_CSS = `.joined .stage *{letter-spacing:0!important}
 .joined .label{font-family:var(--label),var(--sans)}
 .joined .kick{line-height:1.2;margin-top:-.08em}
 `;
-const extraCss = (rtl, joined) => `${rtl ? RTL_CSS : ""}${joined ? JOINED_CSS : ""}`;
+// Japanese has no blanks, and its lines end between phrases, not in a word:
+// the words that find room so have the class (breakByPhrase, and stillHtml).
+const PHRASE_CSS = `.stage .phrase{word-break:auto-phrase}
+`;
+const isJapanese = (lang) => /^ja\b/i.test(lang);
+const extraCss = (rtl, joined, lang) => `${rtl ? RTL_CSS : ""}${joined ? JOINED_CSS : ""}${isJapanese(lang) ? PHRASE_CSS : ""}`;
 const rtlOf = (fonts) => Boolean(fonts && fonts.stand && fonts.stand.rtl);
 
 // The scripts whose letters stand alone, as a page's own pattern writes them.
@@ -328,17 +333,18 @@ const NOT_ALONE = /[^\P{L}${STAND_ALONE}]/u;
 // What moves from one side to the other, or turns in depth, goes the other way
 // in a page from right to left.
 const WAY = C.rtl ? -1 : 1;
+// What joins two signs into one is no letter of a line.
+const JOINER = String.fromCodePoint(0x200d);
 // The letters of an element as they stand, one line under the other. A joiner
 // that keeps letters joined between two boxes is none of them.
 function linesOf(el) {
-  const joiner = String.fromCodePoint(0x200d);
   const range = document.createRange();
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let said = "";
   let top = null;
   while (walk.nextNode()) {
     for (const { 0: letter, index } of walk.currentNode.data.matchAll(/\S/gu)) {
-      if (letter === joiner) continue;
+      if (letter === JOINER) continue;
       range.setStart(walk.currentNode, index);
       range.setEnd(walk.currentNode, index + letter.length);
       const box = range.getBoundingClientRect();
@@ -348,6 +354,19 @@ function linesOf(el) {
     }
   }
   return said;
+}
+// Typed words with their lines ended where the whole text ends them: a phrase
+// that is typed in part would stand at the end of a line it does not belong in.
+function lineByLine(el) {
+  const lengths = linesOf(el).split("\n").map((line) => [...line].length);
+  el.style.whiteSpace = "pre-line";
+  let left = lengths.shift();
+  return [...el.dataset.v].map((letter) => {
+    if (/\S/u.test(letter) && letter !== JOINER) left--;
+    if (left || !lengths.length) return letter;
+    left = lengths.shift();
+    return letter + "\n";
+  }).join("");
 }
 // Words that are crossed out have a stroke through each of their lines, one
 // after another: one alone stood under the first line or between two. A word of
@@ -376,6 +395,25 @@ function strikeLines(stroke, words) {
     stroke = own;
   });
 }
+// Japanese words that go on over several lines end them between phrases, all of
+// them or, where that leaves the words of the page less room than they had, each
+// that takes none: such words keep their lines, and all their size. The lines of
+// code are its own.
+function breakByPhrase(undo, place) {
+  const fitted = $$("#world [data-fit]");
+  const sizes = () => fitted.map((el) => parseFloat(getComputedStyle(el).fontSize) * (parseFloat(el.closest(".content")?.dataset.scale) || 1));
+  const long = fitted.filter((el) => !el.matches("pre") && linesOf(el).includes("\n"));
+  const least = sizes().map((size) => 0.995 * size);
+  const holds = (some) => {
+    undo(some);
+    place();
+    return sizes().every((size, i) => size >= least[i]);
+  };
+  if (!long.length || holds(long)) return;
+  const kept = [];
+  for (const el of long) if (holds([...kept, el])) kept.push(el);
+  holds(kept);
+}
 const turnedTo = (el) => {
   const to = JSON.parse(el.dataset.to || "{}");
   if (to.rotationY) to.rotationY *= WAY;
@@ -392,12 +430,23 @@ function build() {
     for (const el of $$('[data-a="type"]')) if (el.querySelector("[dir][style]")) el.style.letterSpacing = "0";
     gsap.registerPlugin(SplitText, DrawSVGPlugin);
     const styled = $$("#world *").map((el) => [el, el.getAttribute("style"), el.getAttribute("class")]);
+    const put = (el, name, value) => (value === null ? el.removeAttribute(name) : el.setAttribute(name, value));
+    // The page as it was before its words found room, but for the words that
+    // end their lines between phrases.
+    const undo = (phrased) => {
+      for (const [el, style, cls] of styled) {
+        put(el, "style", style);
+        put(el, "class", cls);
+      }
+      for (const el of phrased) el.classList.add("phrase");
+    };
     const place = () => {
       fitWords();
       compose();
       clearWords();
     };
     place();
+    if (C.phrases) breakByPhrase(undo, place);
     // Words that come in piece by piece stand in a box each, or in one for each
     // letter, and lines of boxes do not all break where the lines of their text
     // did. Where one does not, room is found once more, for the boxes.
@@ -407,15 +456,11 @@ function build() {
       const { a } = el.dataset;
       const type = a === "rise-lines" ? "lines" : a === "rise-chars" && !NOT_ALONE.test(el.textContent) ? "chars" : "words";
       const lines = linesOf(el);
-      splits.set(el, { type, split: new SplitText(el, { type: type === "chars" ? "words,chars" : type, mask: type }) });
+      splits.set(el, { type, split: new SplitText(el, { type: type === "chars" ? "words,chars" : type, mask: type, lines }) });
       moved ||= linesOf(el) !== lines;
     }
     if (moved) {
-      const put = (el, name, value) => (value === null ? el.removeAttribute(name) : el.setAttribute(name, value));
-      for (const [el, style, cls] of styled) {
-        put(el, "style", style);
-        put(el, "class", cls);
-      }
+      undo($$("#world .phrase"));
       place();
     }
     for (const { split } of splits.values()) split.settle();
@@ -482,7 +527,7 @@ function build() {
           el.textContent = chars.map((c, i) => (i < locked || stays(c) ? c : signs[Math.floor(rnd() * signs.length)])).join("");
         } }, t);
       } else if (a === "type") {
-        const text = el.dataset.v;
+        const text = el.closest(".phrase") ? lineByLine(el) : el.dataset.v;
         const cps = parseFloat(el.dataset.cps || 18) / T;
         const o = { n: 0 };
         el.textContent = "";
@@ -668,15 +713,16 @@ function sceneHtml(scene, { fonts, seconds = 6, icon }) {
   const end = Math.min(seconds, (out.end || 2.4) * tempo + 0.35);
   const safe = port ? SAFE.port : SAFE.land;
   const room = { x: safe.x, y: safe.top, w: W - 2 * safe.x, h: H - safe.top - safe.bottom };
-  const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: out.grow || 1.3, under: out.under || 0, compose: out.compose !== false, ...(rtl ? { rtl } : {}) };
-  // A type is laid out from left to right, and mirrored as a whole.
   const words = sceneWords(scene);
+  const lang = pageLang(scene.lang, words.join(" "), fonts.stand);
+  const config = { seconds, end: Math.round(end * 1000), tempo, seed, camera: camera(fam, seed, port), port, W, H, room, grow: out.grow || 1.3, under: out.under || 0, compose: out.compose !== false, ...(rtl ? { rtl } : {}), ...(isJapanese(lang) ? { phrases: true } : {}) };
+  // A type is laid out from left to right, and mirrored as a whole.
   const joined = joins(words, rtl);
   const laid = (turn) => (text) => (joined ? loosened : String)(rtl ? turn(text) : text);
   const [cssOf, htmlOf] = [laid(mirrored), laid(mirroredHtml)];
-  const html = `<!doctype html><html lang="${esc(pageLang(scene.lang, words.join(" "), fonts.stand))}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${esc(lang)}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
 ${timelineTag()}
-<style>${fonts.css}${joined ? loosened(BASE_CSS(t, port, fonts)) : BASE_CSS(t, port, fonts)}${cssOf(TYPES.KIT_CSS(k))}${cssOf(out.css || "")}${look.css ? look.css(t) : ""}${extraCss(rtl, joined)}</style></head>
+<style>${fonts.css}${joined ? loosened(BASE_CSS(t, port, fonts)) : BASE_CSS(t, port, fonts)}${cssOf(TYPES.KIT_CSS(k))}${cssOf(out.css || "")}${look.css ? look.css(t) : ""}${extraCss(rtl, joined, lang)}</style></head>
 <body class="lk-${scene.style} fam-${fam} t-${scene.type} ${port ? "port" : "land"}${joined ? " joined" : ""}">
 <div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, port) : groundHtml(fam, t, seed, port)}</div><div class="world" id="world">${htmlOf(out.deco || "")}<div class="content">${htmlOf(out.html)}</div></div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
@@ -1395,6 +1441,11 @@ ${shotStyle}
   // right to left. A window keeps its dots where they are, as its picture.
   const joined = joins([spec.name, spec.lead, spec.title].map((text) => text || ""), rtl);
   const [ownCss, ownBody] = rtl ? [`${mirrored(joined ? loosened(css) : css)}.st-win .bar{direction:ltr;padding:0 20px}`, mirroredHtml(body)] : [css, body];
+  const lang = pageLang(spec.lang, [spec.name, spec.lead, spec.title, spec.site].join(" "), fonts.stand);
+  // Japanese lines end between phrases where their box holds them so.
+  const phrases = isJapanese(lang) ? `
+    el.classList.add("phrase");
+    if (over()) el.classList.remove("phrase");` : "";
   // Type that does not fit its box is made smaller, once, then the box hugs
   // it. Descenders reach past a tight line box; that is not overflow.
   const fit = String.raw`window.__fit = () => {
@@ -1407,7 +1458,7 @@ ${shotStyle}
     for (let i = 0; i < 80 && size > min && over(); i++) {
       size *= 0.96;
       el.style.fontSize = size + "px";
-    }
+    }${phrases}
     openLines([el]);
     // An address longer than its room even so goes on in a second line.
     if (over()) el.style.whiteSpace = "normal";
@@ -1416,9 +1467,9 @@ ${shotStyle}
   }
 };
 document.fonts.ready.then(() => window.__fit());`;
-  const html = `<!doctype html><html lang="${esc(pageLang(spec.lang, [spec.name, spec.lead, spec.title, spec.site].join(" "), fonts.stand))}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${esc(lang)}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
 <style>${fonts.css}${BASE_CSS(t, false, fonts, [W, H])}
-${ownCss}${look.css ? look.css(t) : ""}${extraCss(rtl, joined)}</style></head>
+${ownCss}${look.css ? look.css(t) : ""}${extraCss(rtl, joined, lang)}</style></head>
 <body class="lk-${spec.look} fam-${fam} t-still${joined ? " joined" : ""}">
 <div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, [W, H]) : groundHtml(fam, t, seed, false, [W, H])}</div><div class="world">${ownBody}</div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>

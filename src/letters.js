@@ -52,9 +52,11 @@ const mirrorOf = (sign) => (MIRRORED.includes(sign) ? MIRRORED[MIRRORED.indexOf(
 // Families with every letter of these alphabets, the first the best. The first
 // has no sign with a stroke in one piece.
 const HAVE_ALL = ["Noto Sans", "DejaVu Sans"];
-// One with all of those signs in a regular face, which comes with Noto's other
-// fonts.
-const FOR_SIGNS = ["Noto Sans Math"];
+// Families for signs, the first the best. macOS comes with the first two: Menlo
+// has a bold face and most of those signs, Apple Symbols all of them in a regular
+// face, as Segoe UI Symbol has them on Windows and Noto Sans Math, which comes
+// with Noto's other fonts, on Linux.
+const FOR_SIGNS = ["Menlo", "Apple Symbols", "Segoe UI Symbol", "Noto Sans Math"];
 
 // The kinds of type the lists are for, each with the typefaces of a page that
 // such a list stands behind.
@@ -237,8 +239,8 @@ async function facesFor(page, nameOf, signs, own, families) {
   return { faces, missing: left("missing"), apart: left("apart") };
 }
 
-// Where Chrome finds each of some families: "here" on this computer, "film"
-// among the typefaces of the film, or "" nowhere.
+// Where Chrome finds the "a" of each of some families: "here" on this computer,
+// "film" among the typefaces of the film, or "" nowhere.
 async function placesOf(page, families) {
   const styles = families.map((family) => `font:60px "${family}"`);
   await evaluate(page, `document.getElementById("drawn").replaceChildren(...${JSON.stringify(styles)}.map((style) => Object.assign(document.createElement("p"), { textContent: "a", style })));
@@ -275,6 +277,9 @@ async function judge({ letters, fonts, families, listOf, nameOf }) {
     const [first, faces, missing, beside, apart] = [{}, {}, new Set(), new Set(), new Set()];
     const places = await placesOf(page, [...new Set([...HAVE_ALL, ...FOR_SIGNS, ...Object.values(families).flat()])]);
     const hereOf = (some) => some.filter((family) => places.get(family) === "here");
+    // A family made for signs can come without an "a", so whether it is here is
+    // told by the signs alone (facesFor).
+    const forSigns = FOR_SIGNS.filter((family) => places.get(family) !== "film");
     for (const [kind, all] of Object.entries(left)) {
       const [some, signs] = [all.filter((letter) => !isStruck(letter)), all.filter(isStruck)];
       const here = hereOf(families[kind]);
@@ -285,7 +290,7 @@ async function judge({ letters, fonts, families, listOf, nameOf }) {
         for (const letter of best.beside) beside.add(letter);
       }
       if (signs.length) {
-        const told = await facesFor(page, (sign) => nameOf(kind, sign), signs, listOf(kind, first[kind]), [...here, ...hereOf(FOR_SIGNS)]);
+        const told = await facesFor(page, (sign) => nameOf(kind, sign), signs, listOf(kind, first[kind]), [...here, ...forSigns]);
         faces[kind] = told.faces;
         for (const sign of told.missing) missing.add(sign);
         for (const sign of told.apart) apart.add(sign);

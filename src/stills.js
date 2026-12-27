@@ -156,6 +156,24 @@ function heroWords({ opener, headline, brand, site, mark }) {
   return { name, lead, title };
 }
 
+// A frame of the film as a picture of the gallery, which is a little higher for
+// its width: the ground fills the picture and the scene stands in the middle of
+// it as the film has it. The frame was cut to the picture's shape before, which
+// took half of the film's margin from either side. The scene is moved once it
+// is drawn, as the page finds room for its words by where they stand in the
+// film; what a device or a store screenshot casts on the ground goes with it.
+function galleryPage({ html, files, W, H }, { W: wide, H: high }) {
+  const tall = Math.round((W * high) / wide);
+  const css = `.cursor,.ripple,.tap,.touch{display:none!important}
+html,body{height:${tall}px}
+.world{height:${H}px;bottom:auto}
+.stage{perspective-origin:50% calc(${0.44 * H}px + var(--down,0px))}
+.world,#slab,#floor{translate:0 var(--down,0px)}`;
+  const fit = `window.__fit = () => document.documentElement.style.setProperty("--down", "${Math.round((tall - H) / 2)}px");`;
+  // A still has no cursor crossing it.
+  return { html: html.replace("</head>", `<style>${css}</style><script>${fit}</script></head>`), files, W, H: tall };
+}
+
 // Makes the stills of a film.json. Returns { dir, files, notes }. They take
 // the place of the earlier pictures of the same names once all are made
 // (out.js).
@@ -225,9 +243,9 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
     ...(await stillPictures({ screen, shots, work })),
   };
 
-  // A page for each picture: the hero and the tiles laid out 1920 px wide
-  // in the picture's shape, the film's frames at 1920x1080 even when the
-  // film is 9:16, since a gallery picture is wide.
+  // A page for each picture, 1920 px wide in the picture's shape: the hero
+  // and the tiles laid out in it, the film's frames as 16:9 even when the film
+  // is 9:16, since a gallery picture is wide.
   const jobs = [];
   const ctx = { look, port: false, fonts, colours, work, lang: film.lang || "", brand, notes, homes };
   for (const key of chosen) {
@@ -237,11 +255,9 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
         for (const clip of galleryClips(clips, { heroScreen: Boolean(screen) })) {
           clip.render = clip.seconds;
           if (clip.parsed) clip.parsed = { ...clip.parsed, portrait: false };
-          const page = await buildClip(clip, ctx);
-          // A still has no cursor crossing it.
-          const html = page.html.replace("</head>", "<style>.cursor,.ripple,.tap,.touch{display:none!important}</style></head>");
+          const page = galleryPage(await buildClip(clip, ctx), target);
           jobs.push({ name: `${target.name}-${n++}`, W: target.W, H: target.H, use: `${target.use}: ${describe(clip)}`,
-            page: { html, files: page.files, W: page.W, H: page.H, at: "end", until: Math.round(clip.seconds * 1000) - 60 } });
+            page: { ...page, at: "end", until: Math.round(clip.seconds * 1000) - 60 } });
         }
         continue;
       }
@@ -284,4 +300,4 @@ function stillsReport({ outDir, filmFile, look, made, notes }) {
   return lines.join("\n");
 }
 
-module.exports = { makeStills, siteOn, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, TARGETS };
+module.exports = { makeStills, siteOn, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, galleryPage, TARGETS };

@@ -35,6 +35,7 @@ const net = require("net");
 const dns = require("dns");
 const os = require("os");
 const util = require("util");
+const { spawnSync } = require("child_process");
 const { domainToASCII, domainToUnicode } = require("url");
 
 // The ranges that are not on the public internet, as MakersMCP's worker
@@ -804,6 +805,25 @@ function nextLookups() {
   }
 }
 
+// For a stop that ends the process by an exit code (see out.js CORE):
+// process.exit() waits for a name the system still looks up, 10 s and more
+// where its DNS gives no answer. So the process gives its place to a shell
+// that ends with the code, which waits for no thread. That call ends Node.js
+// by a signal where it fails, so the same shell is tried once before; where it
+// cannot be started, as before Node.js 22.15 or under Node.js's permission
+// model, this does nothing and the process waits. As easybrandkit has it.
+const SHELL = "/bin/sh";
+function endPastLookups(code) {
+  if (!looking || process.platform === "win32" || typeof process.execve !== "function") return;
+  try {
+    if (spawnSync(SHELL, ["-c", "exit 7"], { env: {}, stdio: "ignore", timeout: 2_000 }).status !== 7) return;
+    for (const { _handle: handle } of [process.stdout, process.stderr]) if (handle && handle.setBlocking) handle.setBlocking(true);
+    process.execve(SHELL, ["sh", "-c", `exit ${code}`], {});
+  } catch {
+    // No program may be started: the process waits for the system.
+  }
+}
+
 // A name's addresses, { list }, by the system's lookup in its turn: [] for
 // a name not found or that gave no answer in its time.
 const lookUp = (host) => new Promise((resolve) => {
@@ -861,11 +881,12 @@ function guardFor(givenRaw, { refused = refusedAddresses("") } = {}) {
   // On the scheme, host and port of the address given: its own pages; and
   // https on the host and port of an http address given, the same program,
   // which the browser asks over https by itself for a name that takes only
-  // https (HSTS), as every .dev and .app name, keeping the port. A move
-  // from https down to http there is not the address given, nor https on
-  // port 443 of a host given on port 80, which is another program. The host
-  // given is its own name, and of this machine's own names only those that
-  // reach an address of it on its port (see sameHost).
+  // https (HSTS), keeping the port. Chrome knows every .dev, .app and .page
+  // name as one by a list it is built with, and goes by that list for about
+  // ten weeks after it was built. A move from https down to http there is not
+  // the address given, nor https on port 443 of a host given on port 80, which
+  // is another program. The host given is its own name, and of this machine's
+  // own names only those that reach an address of it on its port (see sameHost).
   const givenHost = given ? bare(given) : "";
   const own = (url) => Boolean(given) && sameHost(url, given) && (url.protocol === given.protocol || (given.protocol === "http:" && url.protocol === "https:"));
   // The rule for one address. resolve: whether the addresses of one the run
@@ -917,4 +938,4 @@ function guardFor(givenRaw, { refused = refusedAddresses("") } = {}) {
   return { given: given ? given.href : "", refused, judge, route, found, inside, addressesFor };
 }
 
-module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, readUrl, withoutUser, withUser, atRefused, awayWhy, mixedAnswers, UNRESOLVED };
+module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, endPastLookups, readUrl, withoutUser, withUser, atRefused, awayWhy, mixedAnswers, UNRESOLVED };

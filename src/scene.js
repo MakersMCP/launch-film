@@ -42,49 +42,83 @@ function iconSvg(name, weight = "fill", cls = "ic") {
 }
 
 // ─── types ─────────────────────────────────────────────────────────────────
-// Each type: what it shows, the top-level fields it needs, and its items.
-// Item fields: [max length, required] for text; "pct" 0-100; "bool"; "icon";
-// "list:n:max" a list of up to n texts.
+// Each type: what it shows, the top-level fields it draws beside its items,
+// those of them it needs, and its items. Item fields: [max length, required] for
+// text; "pct" 0-100; "bool"; "icon"; "list:n:max" a list of up to n texts.
+// `skips` names, by the look's family, the fields that family has no place for.
+// test/scene.test.js holds what is drawn here to what types.js puts in a page.
 const TYPES = {
-  opener: { about: "the film's title card: title is the product or its promise, text a second line set in the accent colour, icon optional", need: { title: 60 } },
-  point: { about: "a numbered point: value is its number (1-99), title its label (1-3 words), icon its symbol", need: { value: 2, title: 32, icon: true } },
-  headline: { about: "a statement, *marked* words in the accent", need: { title: 90 } },
-  bigword: { about: "one huge word or short phrase filling the frame", need: { title: 24 } },
-  wordstack: { about: "2-5 short lines stacked in different weights, the last one marked", items: [2, 5], item: [28, true] },
-  typewriter: { about: "a sentence typed out with a caret", need: { text: 140 } },
-  strike: { about: "phrases struck out, then the title as the answer", items: [1, 3], item: [32, true] },
-  quote: { about: "a quote; source is who said it", need: { text: 200 } },
-  term: { about: "a glossary card; stamp is the card's label", items: [1, 1], item: { term: [24, true], full: [60], text: [160, true] } },
-  spotlight: { about: "one big icon with a title and text", need: { icon: true } },
-  number: { about: "one big number that counts up, text under it", need: { value: 16 } },
-  numbers: { about: "2-4 number tiles", items: [2, 4], item: { value: [16, true], label: [40, true], icon: "icon" } },
-  change: { about: "a number before and after", items: [2, 2], item: { value: [16, true], label: [40, true] } },
-  bars: { about: "horizontal bars", items: [2, 5], item: { label: [40, true], value: [12, true], bar: "pct", highlight: "bool" } },
-  columns: { about: "vertical columns", items: [2, 5], item: { label: [24, true], value: [12, true], bar: "pct", highlight: "bool" } },
-  ranking: { about: "a ranked list with bars", items: [3, 6], item: { label: [30, true], value: [12, true], bar: "pct" } },
-  split: { about: "one bar split into shares that add up to 100", items: [2, 4], item: { label: [24, true], value: [10, true], share: "pct" } },
-  donut: { about: "a ring; percent fills it, value is shown in it", need: { value: 16, percent: true } },
-  gauge: { about: "a half-circle gauge; percent sets the needle", need: { value: 10, percent: true } },
-  progress: { about: "n of m blocks lit; value \"n/m\" (m up to 100)", need: { value: 9 } },
-  rating: { about: "a score with stars; score 0-5, value as shown (\"4.8\")", need: { value: 8, score: true } },
-  line: { about: "a trend line; points 3-12 numbers, items label its two ends", items: [0, 2], item: { label: [24, true] }, need: { points: true } },
-  steps: { about: "numbered chips in a row; active fills one", items: [2, 6], item: [32, true] },
-  tiles: { about: "numbered tiles that light up one by one", items: [2, 6], item: [32, true] },
-  checklist: { about: "a list that ticks one by one, with a counter", items: [2, 6], item: [60, true] },
-  features: { about: "2-6 features, each with an icon", items: [2, 6], item: { icon: "icon", title: [34, true], text: [80] } },
-  timeline: { about: "dates on a line", items: [2, 5], item: { date: [20, true], label: [40, true] } },
-  flow: { about: "boxes joined by arrows", items: [2, 5], item: [32, true] },
-  cycle: { about: "3-6 steps around a circle", items: [3, 6], item: [22, true] },
-  funnel: { about: "3-5 stages narrowing down", items: [3, 5], item: { label: [28, true], value: [12, true] } },
-  compare: { about: "the old way, crossed out, then the new one, ticked", items: [2, 2], item: { label: [24, true], text: [40, true] } },
-  proscons: { about: "pros and cons in two columns (pros, cons: 2-4 texts each)", need: { pros: true, cons: true } },
-  pricing: { about: "2-3 plan cards", items: [2, 3], item: { name: [20, true], price: [12, true], period: [16], features: "list:5:40", highlight: "bool" } },
-  chat: { about: "message bubbles; from \"me\" or a name", items: [2, 5], item: { from: [16, true], text: [120, true] } },
-  notify: { about: "notification cards stacking up", items: [2, 4], item: { title: [36, true], text: [80], time: [12], icon: "icon" } },
-  search: { about: "a query typed into a search box, then results", items: [2, 4], item: { title: [60, true], text: [90] }, need: { value: 60 } },
-  code: { about: "a code card; code keeps its lines (up to 14)", need: { code: true } },
+  opener: { about: "the film's title card: title is the product or its promise, text a second line set in the accent colour, icon optional", draws: ["kicker", "title", "text", "icon"], skips: { launch: ["icon"], gridline: ["icon"], pop: ["kicker"] }, need: { title: 60 } },
+  point: { about: "a numbered point: value is its number (1-99), title its label (1-3 words), icon its symbol", draws: ["value", "title", "icon"], need: { value: 2, title: 32, icon: true } },
+  headline: { about: "a statement, *marked* words in the accent", draws: ["kicker", "title"], need: { title: 90 } },
+  bigword: { about: "one huge word or short phrase filling the frame", draws: ["kicker", "title"], need: { title: 24 } },
+  wordstack: { about: "2-5 short lines stacked in different weights, the last one marked", draws: ["kicker"], items: [2, 5], item: [28, true] },
+  typewriter: { about: "a sentence typed out with a caret", draws: ["kicker", "text"], need: { text: 140 } },
+  strike: { about: "phrases struck out, then the title as the answer", draws: ["title"], items: [1, 3], item: [32, true] },
+  quote: { about: "a quote; source is who said it", draws: ["text", "source"], need: { text: 200 } },
+  term: { about: "a glossary card; stamp is the card's label", draws: ["stamp"], items: [1, 1], item: { term: [24, true], full: [60], text: [160, true] } },
+  spotlight: { about: "one big icon with a title and text", draws: ["icon", "title", "text"], need: { icon: true } },
+  number: { about: "one big number that counts up, text under it", draws: ["kicker", "value", "text"], skips: { pop: ["kicker"] }, need: { value: 16 } },
+  numbers: { about: "2-4 number tiles", draws: ["title"], items: [2, 4], item: { value: [16, true], label: [40, true], icon: "icon" } },
+  change: { about: "a number before and after", draws: ["title"], items: [2, 2], item: { value: [16, true], label: [40, true] } },
+  bars: { about: "horizontal bars", draws: ["title"], items: [2, 5], item: { label: [40, true], value: [12, true], bar: "pct", highlight: "bool" } },
+  columns: { about: "vertical columns", draws: ["title"], items: [2, 5], item: { label: [24, true], value: [12, true], bar: "pct", highlight: "bool" } },
+  ranking: { about: "a ranked list with bars", draws: ["title"], items: [3, 6], item: { label: [30, true], value: [12, true], bar: "pct" } },
+  split: { about: "one bar split into shares that add up to 100", draws: ["title"], items: [2, 4], item: { label: [24, true], value: [10, true], share: "pct" } },
+  donut: { about: "a ring; percent fills it, value is shown in it", draws: ["title", "value", "percent", "text"], need: { value: 16, percent: true } },
+  gauge: { about: "a half-circle gauge; percent sets the needle", draws: ["title", "value", "percent", "text"], need: { value: 10, percent: true } },
+  progress: { about: "n of m blocks lit; value \"n/m\" (m up to 100)", draws: ["title", "value"], need: { value: 9 } },
+  rating: { about: "a score with stars; score 0-5, value as shown (\"4.8\")", draws: ["title", "value", "score", "text"], need: { value: 8, score: true } },
+  line: { about: "a trend line; points 3-12 numbers, items label its two ends", draws: ["title", "points"], items: [0, 2], item: { label: [24, true] }, need: { points: true } },
+  steps: { about: "numbered chips in a row; active fills one", draws: ["title", "active"], items: [2, 6], item: [32, true] },
+  tiles: { about: "numbered tiles that light up one by one", draws: ["title"], items: [2, 6], item: [32, true] },
+  checklist: { about: "a list that ticks one by one, with a counter", draws: ["title"], items: [2, 6], item: [60, true] },
+  features: { about: "2-6 features, each with an icon", draws: ["kicker", "title"], items: [2, 6], item: { icon: "icon", title: [34, true], text: [80] } },
+  timeline: { about: "dates on a line", draws: ["title"], items: [2, 5], item: { date: [20, true], label: [40, true] } },
+  flow: { about: "boxes joined by arrows", draws: ["title"], items: [2, 5], item: [32, true] },
+  cycle: { about: "3-6 steps around a circle", draws: ["title"], items: [3, 6], item: [22, true] },
+  funnel: { about: "3-5 stages narrowing down", draws: ["title"], items: [3, 5], item: { label: [28, true], value: [12, true] } },
+  compare: { about: "the old way, crossed out, then the new one, ticked", draws: ["title"], items: [2, 2], item: { label: [24, true], text: [40, true] } },
+  proscons: { about: "pros and cons in two columns (pros, cons: 2-4 texts each)", draws: ["title", "pros", "cons"], need: { pros: true, cons: true } },
+  pricing: { about: "2-3 plan cards", draws: ["title"], items: [2, 3], item: { name: [20, true], price: [12, true], period: [16], features: "list:5:40", highlight: "bool" } },
+  chat: { about: "message bubbles; from \"me\" or a name", draws: ["title"], items: [2, 5], item: { from: [16, true], text: [120, true] } },
+  notify: { about: "notification cards stacking up", draws: ["title"], items: [2, 4], item: { title: [36, true], text: [80], time: [12], icon: "icon" } },
+  search: { about: "a query typed into a search box, then results", draws: ["value"], items: [2, 4], item: { title: [60, true], text: [90] }, need: { value: 60 } },
+  code: { about: "a code card; code keeps its lines (up to 14)", draws: ["title", "code"], need: { code: true } },
 };
 
+// The top-level fields a type draws in a look.
+function drawnFields(type, style) {
+  const { draws, skips = {} } = TYPES[type];
+  const skipped = skips[LOOKS[style].family || style] || [];
+  return draws.filter((field) => !skipped.includes(field));
+}
+
+// What a scene says of itself, or its clip, and is no field to draw.
+const NOT_DRAWN = new Set(["type", "look", "lang", "kind", "seconds", "bars", "scene"]);
+const holds = (value) => !(value === undefined || value === null || value === false || (typeof value === "string" ? !value.trim() : Array.isArray(value) && !value.length));
+const listed = (names) => names.slice(0, -1).join(", ") + (names.length > 1 ? " and " : "") + names.at(-1);
+// How many fields are named, as film.json can hold any number.
+const FIELDS_NAMED = 6;
+
+// The words on the fields of a scene that its type has no place for, which are
+// otherwise lost without a word, or "" where there is none: what the scene is, the
+// fields, and those its type draws.
+function undrawnWords(spec, type, style) {
+  const { items, item, skips = {} } = TYPES[type];
+  const drawn = drawnFields(type, style);
+  const lost = Object.keys(spec).filter((field) => holds(spec[field]) && field !== "items" && !NOT_DRAWN.has(field) && !drawn.includes(field));
+  const ofItems = items && !Array.isArray(item) && Array.isArray(spec.items) ? spec.items.flatMap((one) => Object.keys(one).filter((field) => holds(one[field]) && !Object.hasOwn(item, field))) : [];
+  const named = [...lost.map((field) => `"${said(field)}"`), ...[...new Set(ofItems)].map((field) => `"${said(field)}" in its items`)];
+  if (!named.length) return "";
+  const more = named.length - FIELDS_NAMED;
+  const places = [...drawn, ...(items ? [Array.isArray(item) ? "items" : `items (${Object.keys(item).join(", ")})`] : [])];
+  const inLook = lost.some((field) => Object.values(skips).flat().includes(field)) ? ` in the ${style} look` : "";
+  return `${/^[aeiou]/.test(type) ? "an" : "a"} ${type} scene${inLook}, has no place for ${listed(more > 0 ? [...named.slice(0, FIELDS_NAMED), `${more} more`] : named)}; it draws ${listed(places)}.`;
+}
+
+// Checks a scene's JSON: { scene, problems, undrawn }, the last the words on the
+// fields it has that its type does not draw (undrawnWords).
 function parseScene(spec, { look = "launch", portrait = false, brand = {}, lang = "" } = {}) {
   const problems = [];
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return { problems: ["a scene must be one JSON object"] };
@@ -210,7 +244,7 @@ function parseScene(spec, { look = "launch", portrait = false, brand = {}, lang 
   // film of none its letters tell.
   if (!scene.lang) scene.lang = (/^[a-z]{2}(?=$|[-_])/i.exec(lang) || [""])[0].toLowerCase();
   if (!scene.lang) scene.lang = /[\u011f\u015f\u0131\u0130]/.test(JSON.stringify(spec)) ? "tr" : "en";
-  return { scene, problems };
+  return { scene, problems, undrawn: problems.length ? "" : undrawnWords(spec, type, scene.style) };
 }
 
 // ─── typefaces ─────────────────────────────────────────────────────────────
@@ -265,4 +299,4 @@ function catalog() {
   }));
 }
 
-module.exports = { TYPES, parseScene, resolveFonts, catalog, icons, iconSearch, iconSvg };
+module.exports = { TYPES, drawnFields, parseScene, resolveFonts, catalog, icons, iconSearch, iconSvg };

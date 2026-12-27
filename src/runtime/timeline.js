@@ -540,6 +540,30 @@
   const EACH = "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]";
   const BREAKS = new RegExp(`(?<=[\\p{L}\\p{N}]\\p{M}*[-\\u2010])(?=\\p{L})|(?<=${EACH})(?![\\p{M}\\uff9e\\uff9f])|(?=${EACH})`, "u");
   const partsOf = (text) => text.split(BREAKS);
+  // Japanese and Chinese go on over a line's end with no space there, and a box
+  // of two lines takes a line's whole width: a marked word after it went down,
+  // and an empty line stood over them. Such text is cut where its lines ended.
+  // lineEnds(`lines`), the letters of an element with "\n" where a line of it
+  // ended, gives the function that cuts its words, asked for in their order:
+  // cut(text) is { parts, down }, `down` whether the text began a line.
+  const joiner = String.fromCodePoint(0x200d);
+  const NO_BLANKS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  function lineEnds(lines) {
+    const letters = NO_BLANKS.test(lines) ? [...lines] : [];
+    let at = 0;
+    return (text) => {
+      const down = letters[at] === "\n";
+      const parts = [""];
+      for (const letter of text) {
+        if (/\S/u.test(letter) && letter !== joiner) {
+          if (letters[at] === "\n" && ++at && parts.at(-1)) parts.push("");
+          at++;
+        }
+        parts[parts.length - 1] += letter;
+      }
+      return { parts, down };
+    };
+  }
   class SplitText {
     static shut = { clipPath: MASK_SHUT };
     static open = { clipPath: MASK_OPEN };
@@ -550,12 +574,13 @@
       this.words = [];
       this.chars = [];
       this.lines = [];
-      // The pairs with no space between them: a run in the other direction
-      // (direction.js) and the sign after it, or a word marked in part.
+      // The pairs with no space between them that stood on one line: a run in
+      // the other direction (direction.js) and the sign after it, or a word
+      // marked in part.
       this.tied = [];
       if (!el) return;
       let spaced = true;
-      const joiner = String.fromCodePoint(0x200d);
+      const cut = lineEnds(vars.lines || "");
       const JOINS = /^(?=\p{L})[\p{Script=Arabic}\p{Script=Syriac}\u0640]/u;
       const doc = el.ownerDocument;
       const box = (cls, display = "inline-block") => {
@@ -585,11 +610,14 @@
                 frag.appendChild(doc.createTextNode(part));
                 spaced = true;
               } else {
-                const w = box("lf-word");
-                w.textContent = part;
-                frag.appendChild(w);
-                if (!spaced) this.tied.push([this.words.at(-1), w]);
-                this.words.push(w);
+                const { parts: ends, down } = cut(part);
+                ends.forEach((text, i) => {
+                  const w = box("lf-word");
+                  w.textContent = text;
+                  frag.appendChild(w);
+                  if (!spaced && !down && !i) this.tied.push([this.words.at(-1), w]);
+                  this.words.push(w);
+                });
                 spaced = false;
               }
             }

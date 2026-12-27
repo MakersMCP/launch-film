@@ -629,12 +629,12 @@ test("a clip launch-film works with holds the members it reads and no other of f
   fs.writeFileSync(file, JSON.stringify({ look: "launch", clips: ofEveryKind() }));
   const plain = loadFilm(file);
   assert.deepEqual(plain.problems, []);
-  assert.deepEqual(members(plain.clips), ["index kind parsed scene seconds", "box image imageFile index kind mode seconds side", "image imageFile index kind seconds", "image imageFile index kind seconds",
+  assert.deepEqual(members(plain.clips), ["index kind parsed scene seconds undrawn", "box image imageFile index kind mode seconds side", "image imageFile index kind seconds", "image imageFile index kind seconds",
     "imageFiles images index kind seconds", "index kind logoFile seconds site", "iconFile index kind seconds site"]);
   assert.deepEqual(plain.clips[0].scene, { type: "opener", title: "Acme Notes", text: "Notes that think with you" });
   // Every name launch-film uses on a clip of its own, and some it does not,
   // on a clip of each kind: what a clip of another kind takes is not taken.
-  const more = { index: 7, parsed: { type: "../../x" }, render: 99, start: 99, images: ["brand/app-icon.png"], constructor: 1, toString: 1, title: "x", length: 3 };
+  const more = { index: 7, parsed: { type: "../../x" }, undrawn: "a note", render: 99, start: 99, images: ["brand/app-icon.png"], constructor: 1, toString: 1, title: "x", length: 3 };
   const taken = { scene: [], screen: [], phone: [], scroll: [], shots: ["images"], logo: [] };
   const text = JSON.stringify({ look: "launch", clips: ofEveryKind().map((clip) => ({ ...Object.fromEntries(Object.entries(more).filter(([key]) => !taken[clip.kind].includes(key))), ...clip })) });
   fs.writeFileSync(file, text.replaceAll('{"index":7', '{"__proto__":{"imageFile":"/etc/passwd"},"index":7'));

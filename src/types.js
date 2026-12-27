@@ -818,17 +818,18 @@ function tiles(scene, k) {
 function compare(scene, k) {
   const a = area(k);
   const [was, now] = scene.items;
+  const red = "#FF7A7A";
   const css = `.cp{position:absolute;border-radius:34px;padding:${k.sz(58, 52)}px}
 .cp-l{font-size:${k.sz(24, 26)}px}
 .cp-t{position:absolute;left:${k.sz(58, 52)}px;right:${k.sz(58, 52)}px;margin:0;font-family:var(--head),var(--sans);font-weight:var(--hw);letter-spacing:-.035em;line-height:1.04}
 .cp-old{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
-.cp-old .cp-l{color:#FF7A7A}.cp-old .cp-t{color:var(--muted)}
+.cp-old .cp-l{color:${red}}.cp-old .cp-t{color:var(--muted)}
 .cp-new{background:linear-gradient(160deg,${k.mix(k.t.accent, k.t.ground, 0.55)},${k.mix(k.t.accent, k.t.ground, 0.78)});box-shadow:inset 0 0 0 1px ${k.rgba(k.t.accent, 0.6)},0 30px 90px ${k.rgba(k.t.accent, 0.35)}}
 .cp-new .cp-l{color:${k.t.dark ? "#FFFFFF" : "var(--on)"};opacity:.8}.cp-new .cp-t{color:${k.t.dark ? "#FFFFFF" : "var(--on)"}}
 .fam-gridline .cp-old{background:#fff;border-radius:4px;box-shadow:0 0 0 1px rgba(17,18,24,.14)}
 .fam-gridline .cp-old .cp-l{color:#8A8C98}
 .fam-gridline .cp-new{background:var(--accent);border-radius:4px;box-shadow:none}
-.fam-pop .cp-old{background:#fff;color:#15131A;box-shadow:0 0 0 5px #15131A}.fam-pop .cp-old .cp-t{color:#7A7584}
+.fam-pop .cp-old{background:#fff;color:#15131A;box-shadow:0 0 0 5px #15131A}.fam-pop .cp-old .cp-t{color:#7A7584}.fam-pop .cp-old .cp-l{color:${k.readable(red, "#FFFFFF", 4.5)}}
 .fam-pop .cp-new{background:var(--accent);box-shadow:0 0 0 5px #15131A,12px 14px 0 #15131A}
 .fam-pop .cp-new .cp-t,.fam-pop .cp-new .cp-l{color:var(--on)}
 .cp-mark{position:absolute;right:${k.sz(44, 40)}px;top:${k.sz(40, 36)}px;width:${k.sz(92, 84)}px;height:${k.sz(92, 84)}px}
@@ -839,7 +840,6 @@ function compare(scene, k) {
   const W = k.sz((a.w - 60) / 2, a.w);
   const H = k.sz(k.H - k.safe.bottom - top - 10, (k.H - k.safe.bottom - top - 60) / 2);
   const p = [{ x: a.x, y: top }, { x: k.sz(a.x + W + 60, a.x), y: k.sz(top, top + H + 60) }];
-  const red = "#FF7A7A";
   // The small line of a card ends before the mark in its corner.
   const label = (text) => `<div class="cp-l label" data-fit="16" data-room="${R(W - k.sz(214, 194))}">${k.keep(text)}</div>`;
   html += `<div class="abs" style="${box(p[0].x, p[0].y, W, H)}transform-style:preserve-3d"${A("to", 1.85, 1.1, 0, ` data-to='{"z":-150,"rotationY":${k.port ? 0 : 9},"opacity":0.62}'`)}><div class="cp cp-old" style="${box(0, 0, W, H)}"${A("wipe", 0.35, 0.9)}>${label(was.label)}` +
@@ -1179,10 +1179,12 @@ function search(scene, k) {
   const a = area(k);
   const n = scene.items.length;
   const q = k.plain(scene.value);
+  // Pop's yellow is not seen on the white of its box: the brand's color is.
+  const onWhite = k.contrast(k.t.accent, "#FFFFFF") >= 3 ? k.t.accent : k.readable(k.t.brand || k.t.accent, "#FFFFFF", 3);
   const css = `.sr-box{display:flex;align-items:center;gap:24px;width:100%;height:${k.sz(120, 120)}px;padding:0 36px;border-radius:999px}
 .fam-launch .sr-box,.fam-aurora .sr-box{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 0 60px ${k.rgba(k.t.accent, 0.25)}}
 .fam-gridline .sr-box{background:#fff;border-radius:4px;box-shadow:0 0 0 2px #111218}
-.fam-pop .sr-box{background:#fff;color:#15131A;box-shadow:0 0 0 5px #15131A}
+.fam-pop .sr-box{background:#fff;color:#15131A;box-shadow:0 0 0 5px #15131A;--accent:${onWhite}}
 .sr-q{font-family:var(--head),var(--sans);font-weight:var(--hw);font-size:${k.sz(52, 46)}px;white-space:nowrap;min-width:0}
 .sr-q.or{white-space:normal;line-height:1.1}
 .sr-caret{display:inline-block;width:4px;height:1em;background:var(--accent);vertical-align:-.12em;animation:srb 1s steps(1) infinite}

@@ -218,9 +218,9 @@ test("the upright line of journal's page stands where its lines end", inChrome, 
 });
 
 // Digits are set close by a space taken from the right of each, so that the
-// last one of a Hebrew page reached over its box, and over the page's end. A
-// gallery picture is less wide than the film and loses a strip at each side.
-test("a giant number ends inside its box, and stands whole in a gallery's picture, in a page of either direction", inChrome, async () => {
+// last one of a Hebrew page reached over its box, and over the page's end. It
+// keeps clear of the strip a gallery picture used to lose at each side.
+test("a giant number ends inside its box, and well inside the page, in a page of either direction", inChrome, async () => {
   const cut = (1920 - (1080 * 1270) / 760) / 2;
   const cases = [["en", "Notes that think"], ["he", "פתקים"], ["ar", "ملاحظات"]].flatMap(([lang, title]) => LOOKS.flatMap((look) => ["3", "88"].map((value) => [look, { type: "point", value, title, icon: "package", lang }])));
   const answers = await asked(cases.map(([look, spec]) => ({ page: sceneOf(spec, { look, rtl: spec.lang !== "en" }), ask: `(() => {

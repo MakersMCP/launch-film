@@ -734,6 +734,7 @@ child.stdout.once("data", () => {
   const run = out.begin(dir);
   fs.writeFileSync(run.out("film.mp4"), "new film");
   process.stdout.write(\`ready \${child.pid}\\n\`);
+  if (how === "asked") child.once("exit", (code, signal) => out.say(\`launch-film: child ended by \${signal}\\n\`));
   if (how === "exit") process.exit(1);
 });
 ${WAITS}
@@ -772,6 +773,60 @@ test("a run stopped by SIGTERM removes what it built, stops its child and ends b
   assert.ok(await gone(pid), "the child is gone");
 });
 
+// Ctrl-\ and the limit on processor time would write a core file if the signal
+// were raised again, so the run ends with their exit code, and its child gets
+// SIGTERM; a supervisor and a timer send the two others.
+test("a run stopped by Ctrl-\\, SIGXCPU, SIGUSR2 or SIGALRM ends as one stopped by Ctrl-C, and the first two write no core file", { skip: noSignals }, async () => {
+  for (const [name, own, asked] of [["SIGQUIT", 131, "SIGTERM"], ["SIGXCPU", 152, "SIGTERM"], ["SIGUSR2", null, "SIGUSR2"], ["SIGALRM", null, "SIGALRM"]]) {
+    const dir = tmp();
+    write(dir, EARLIER);
+    const before = snap(dir);
+    const r = runner(dir, "asked");
+    const pid = await r.ready;
+    r.child.kill(name);
+    const { code, signal, stderr } = await r.ended;
+    assert.deepEqual([code, signal], own ? [own, null] : [null, name], name);
+    assert.equal(stderr, `launch-film: child ended by ${asked}\nlaunch-film: stopped, so ${dir} is as it was\n`, name);
+    assert.deepEqual(snap(dir), before, name);
+    assert.ok(await gone(pid), `the child is gone after ${name}`);
+  }
+});
+
+// The DNS of the site gives no answer: here the lookup holds one of Node.js's
+// threads as the system's does, at a pipe nobody opens, so that only a run that
+// waits for no thread ends. After easybrandkit's test/kit-machine.test.js.
+// AS_FIRST stands for the first process of a container, which a signal raised
+// again does not end.
+const HELD = `const fs = require("node:fs");
+require("node:dns").promises.lookup = () => new Promise(() => {
+  fs.open(process.env.HELD_PIPE, "r", () => {});
+  fs.writeSync(2, "looking\\n");
+});
+if (process.env.AS_FIRST) process.kill = () => true;
+`;
+test("a run stopped by a signal that ends it by its exit code ends while the system still looks up a name", { skip: noSignals || (typeof process.execve !== "function" && "Node.js before 22.15 waits for the system") }, async () => {
+  const room = tmp();
+  write(room, { "held.js": HELD, chrome: "#!/bin/sh\n" });
+  fs.chmodSync(path.join(room, "chrome"), 0o755);
+  const pipe = path.join(room, "pipe");
+  assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
+  for (const [name, own, AS_FIRST = ""] of [["SIGQUIT", 131], ["SIGXCPU", 128 + os.constants.signals.SIGXCPU], ["SIGTERM", 143, "1"]]) {
+    const cli = [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://dead.example/", "--out", path.join(room, "film")];
+    const child = spawn(process.execPath, ["--require", path.join(room, "held.js"), ...cli], { env: { ...process.env, HELD_PIPE: pipe, AS_FIRST, LAUNCH_FILM_CHROME: path.join(room, "chrome") }, cwd: room, stdio: ["ignore", "ignore", "pipe"] });
+    const late = setTimeout(() => child.kill("SIGKILL"), 15_000);
+    let said = "";
+    child.stderr.on("data", (chunk) => {
+      if (!said.includes("looking") && `${said}${chunk}`.includes("looking")) child.kill(name);
+      said += chunk;
+    });
+    const ended = await new Promise((resolve) => child.once("close", (...was) => resolve(was)));
+    clearTimeout(late);
+    assert.deepEqual(ended, [own, null], said);
+    assert.match(said, /^launch-film: stopped/m);
+    assert.deepEqual(fs.readdirSync(room).sort(), ["chrome", "held.js", "pipe"], name);
+  }
+});
+
 test("a run that fails as the stop ends its child is told of as stopped", { skip: noSignals }, async () => {
   const base = tmp();
   const dir = path.join(base, "film");
@@ -784,20 +839,22 @@ test("a run that fails as the stop ends its child is told of as stopped", { skip
   assert.deepEqual(fs.readdirSync(base), []);
 });
 
-test("a second SIGTERM during the clean-up does not cut it short", { skip: noSignals }, async () => {
-  const dir = tmp();
-  write(dir, EARLIER);
-  const before = snap(dir);
-  // The child lets SIGTERM go, so the clean-up waits for it, then kills it.
-  const r = runner(dir, "stubborn");
-  const pid = await r.ready;
-  r.child.kill("SIGTERM");
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  r.child.kill("SIGTERM");
-  const { signal } = await r.ended;
-  assert.equal(signal, "SIGTERM");
-  assert.deepEqual(snap(dir), before);
-  assert.ok(await gone(pid), "the child is gone");
+test("a second SIGTERM, or a Ctrl-\\, during the clean-up does not cut it short", { skip: noSignals }, async () => {
+  for (const second of ["SIGTERM", "SIGQUIT"]) {
+    const dir = tmp();
+    write(dir, EARLIER);
+    const before = snap(dir);
+    // The child lets SIGTERM go, so the clean-up waits for it, then kills it.
+    const r = runner(dir, "stubborn");
+    const pid = await r.ready;
+    r.child.kill("SIGTERM");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    r.child.kill(second);
+    const { signal } = await r.ended;
+    assert.equal(signal, "SIGTERM", second);
+    assert.deepEqual(snap(dir), before, second);
+    assert.ok(await gone(pid), `the child is gone after ${second}`);
+  }
 });
 
 test("a run cut short by process.exit leaves the folder as it was", { skip: noSignals }, async () => {
@@ -2488,6 +2545,46 @@ test("a failed run ends the Chrome helpers that still write in its profile befor
   } finally {
     end(helper);
   }
+});
+
+// Chrome's helpers have a process open files for them, the broker, whose
+// command line names its type alone. After Ctrl-\, which reaches it too, it
+// went on for 5 s once the browser and its helpers were gone. After
+// easybrandkit's test/kit-pages.test.js.
+test("a broker, which names no profile, goes with its Chrome once its helper has ended, and one whose helper runs, or in another process group, stays", { skip: (process.platform !== "linux" && "/proc tells whose a broker is") || noChromeHere }, async (t) => {
+  const dir = tmp();
+  const pids = {};
+  t.after(() => Object.values(pids).forEach((pid) => end(pid)));
+  const broker = ["-e", WAITS, "--", "--type=broker"];
+  const kept = path.join(dir, "kept.pid");
+  const helper = spawn(process.execPath, ["-e", `${SAVES_PID}\nsavePid(${JSON.stringify(kept)}, require("child_process").spawn(process.execPath, ${JSON.stringify(broker)}, { stdio: "ignore" }).pid); ${WAITS}`, "--", "--type=gpu-process"], { stdio: "ignore" });
+  pids["another Chrome's helper"] = helper.pid;
+  pids["a broker of another process group"] = spawn(process.execPath, broker, { stdio: "ignore", detached: true }).pid;
+  pids["the broker of a helper that runs"] = await pidIn(kept);
+  // A Chrome that is gone and left its broker, as one that Ctrl-\ ended does.
+  const left = path.join(dir, "left.pid");
+  spawnSync(process.execPath, ["-e", `${SAVES_PID}\nconst left = require("child_process").spawn(process.execPath, ${JSON.stringify(broker)}, { stdio: "ignore" }); savePid(${JSON.stringify(left)}, left.pid); left.unref();`], { stdio: "ignore" });
+  const its = await pidIn(left);
+  try {
+    out.closeProfile(tmp());
+    assert.equal(alive(its), false, "the broker of a Chrome that has ended");
+  } finally {
+    end(its);
+  }
+  for (const [name, pid] of Object.entries(pids)) assert.equal(alive(pid), true, name);
+});
+
+// After Ctrl-\\ to a terminal's whole group the crash handler of a Chrome held a
+// helper of it to write a report, and with it, now and then for good, the rest of
+// that Chrome. It names the profile as the place of its reports alone.
+test("a crash handler, which names the profile as the place of its reports, goes with its Chrome, and one of another profile stays", { skip: (process.platform !== "linux" && "/proc tells whose a crash handler is") || noChromeHere }, (t) => {
+  const dir = tmp();
+  const handlerOf = (profile) => spawn(process.execPath, ["-e", WAITS, "--", "--monitor-self", `--database=${path.join(profile, "google-chrome", "Crash Reports")}`], { stdio: "ignore" }).pid;
+  const [its, another] = [handlerOf(path.join(dir, "profile")), handlerOf(path.join(dir, "profile-2"))];
+  t.after(() => [its, another].forEach((pid) => end(pid)));
+  out.closeProfile(path.join(dir, "profile"));
+  assert.equal(alive(its), false, "the crash handler of this profile");
+  assert.equal(alive(another), true, "the crash handler of another profile");
 });
 
 test("a stop as Chrome starts to close removes the socket folder Chrome made", { skip: noSignals || noChromeHere }, async () => {

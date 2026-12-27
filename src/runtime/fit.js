@@ -220,23 +220,39 @@
   }
   window.openLines = openLines;
 
+  // A small line looks like a part of the title under it before the two touch,
+  // where its signs reach low or the title's high, as in Hindi and Thai: this
+  // much of its size stays between their letters, and a ground of its own.
+  const APART = 0.4;
+  const roomUnder = (label) => (word) => ({ ...word, room: APART * word.size + (parseFloat(getComputedStyle(label).paddingBottom) || 0) });
+  // Whether title `b` stands too close under `a`, a word of a small line.
+  const tooClose = (a, b) => a.room && b.size > a.size && b.y > a.y && a.left < b.right && b.left < a.right && a.bottom + a.room > b.top;
+
+  // A small line with a place of its own makes way up.
+  function keepOver(label) {
+    const small = wordsOf(label).map(roomUnder(label));
+    const titles = all("[data-fit]").filter((el) => el !== label).flatMap((el) => wordsOf(el));
+    const by = Math.max(0, ...small.flatMap((a) => titles.filter((b) => tooClose(a, b)).map((b) => a.bottom + a.room - b.top)));
+    if (by) label.style.top = `${parseFloat(label.style.top) - by}px`;
+  }
+
   // The blocks of a stack stand apart by its gap, and letters that reach far
   // under their line, as in Arabic, went over it into the next: it goes down
-  // until they are clear.
+  // until they are clear, and a title until it leaves a small line its room.
   function keepApart(stack) {
     const above = [];
     for (const el of stack.children) {
       const words = el.matches(".card") ? [] : wordsOf(el);
       const box = el.getBoundingClientRect();
       const things = words.length ? words : box.width && box.height ? [box] : [];
-      const under = (a, b) => a.bottom > b.top && a.left < b.right && b.left < a.right && (words.length ? touch(a, b) : true);
+      const under = (a, b) => tooClose(a, b) || (a.bottom > b.top && a.left < b.right && b.left < a.right && (words.length ? touch(a, b) : true));
       const met = above.filter((a) => things.some((b) => under(a, b)));
       if (met.length) {
-        const by = Math.max(...met.map((a) => a.bottom)) - Math.min(...things.map((b) => b.top)) + GAP;
+        const by = Math.max(...met.map((a) => a.bottom + Math.max(GAP, a.room || 0))) - Math.min(...things.map((b) => b.top));
         el.style.marginTop = `${(parseFloat(el.style.marginTop) || 0) + by}px`;
         words.forEach((word) => ["y", "top", "bottom"].forEach((side) => (word[side] += by)));
       }
-      above.push(...words);
+      above.push(...(el.matches(".label") ? words.map(roomUnder(el)) : words));
     }
   }
 
@@ -338,6 +354,7 @@
     all("[data-past]").forEach(beginPast);
     all("[data-below]").forEach(keepBelow);
     all("[data-above]").forEach(keepAbove);
+    all(".kick").forEach(keepOver);
   };
 
   // A needle turns on the middle of the words it points for, and ran through

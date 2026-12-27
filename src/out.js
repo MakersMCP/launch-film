@@ -51,22 +51,24 @@
 // step in that folder, on the way to it and in the run's own there (still),
 // and on Linux those steps go by the descriptor of the folder too (share).
 //
-// A stop (Ctrl-C, SIGTERM, SIGHUP) passes its signal on to the Chrome,
-// ffmpeg and easybrandkit the runs started, kills those still running after
-// STOP_WAIT, with the Chrome easybrandkit started (watch), removes every
-// part folder and temp folder, and ends the process by the same signal. A
-// failed run ends the process the same way, with SIGTERM to them and exit
-// code 1 (exit). Either way the CLI's last line says which folder was left
-// as it was (told). A run killed outright (SIGKILL) cannot remove its part
-// folder: a later run that ends well in the same place removes it, once its
-// process is gone and nothing in it has changed for STALE. One killed while
-// it put its files in place can hold earlier files in its .old: that part
-// folder is never removed, but kept under a name no run removes, with a
-// note of what is in it (sweep). Only this user's own part folders and temp
-// folders are looked at: in a folder others write to as well (/tmp), what
-// another user left, or put there to look like a run's, is left alone, and
-// so is a folder of this user's that no run made, which the mark a run
-// leaves in each part folder tells (MARK).
+// A stop (Ctrl-C, Ctrl-\, a hang-up, or a signal of a supervisor, a timer or
+// a limit on processor time: SIGNALS) passes its signal on to the Chrome,
+// ffmpeg and easybrandkit the runs started, SIGTERM in place of one that
+// writes a core file (CORE), kills those still running after STOP_WAIT, with
+// the Chrome easybrandkit started (watch), removes every part folder and temp
+// folder, and ends the process by the same signal, or after one of CORE with
+// the exit code a shell gives for it. A failed run ends the process the same
+// way, with SIGTERM to them and exit code 1 (exit). Either way the CLI's last
+// line says which folder was left as it was (told). A run killed outright
+// (SIGKILL) cannot remove its part folder: a later run that ends well in the
+// same place removes it, once its process is gone and nothing in it has
+// changed for STALE. One killed while it put its files in place can hold
+// earlier files in its .old: that part folder is never removed, but kept under
+// a name no run removes, with a note of what is in it (sweep). Only this
+// user's own part folders and temp folders are looked at: in a folder others
+// write to as well (/tmp), what another user left, or put there to look like a
+// run's, is left alone, and so is a folder of this user's that no run made,
+// which the mark a run leaves in each part folder tells (MARK).
 
 const fs = require("fs");
 const os = require("os");
@@ -77,6 +79,7 @@ const { readDoc, asGiven, allAsGiven } = require("./doc");
 const { homeOf } = require("./given");
 const { holdWay, linkOnWay } = require("./links");
 const { writeAll } = require("./params");
+const { endPastLookups } = require("./address");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
 // The file a run makes first in each part folder, with that folder's own
@@ -87,7 +90,12 @@ const MARK = ".launch-film-part";
 const PLAIN = ".new";
 const STALE = 15 * 60 * 1000;
 const STOP_WAIT = 400;
-const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", ...(process.platform === "win32" ? ["SIGBREAK"] : [])];
+// The signals that end a process and can be caught. Ctrl-Break on Windows,
+// which has none of the last four.
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", ...(process.platform === "win32" ? ["SIGBREAK"] : ["SIGQUIT", "SIGUSR2", "SIGALRM", "SIGXCPU"])];
+// Those that write the whole process to a core file: Ctrl-\ and the limit on
+// processor time. Neither is raised again nor passed on.
+const CORE = new Set(["SIGQUIT", "SIGXCPU"]);
 // The commit lock, how long a run waits for another's commit to end (a
 // commit takes a moment), and the age past which a lock was left by a run
 // killed outright, whatever process now has its pid.
@@ -1915,6 +1923,15 @@ function alive(pid) {
 }
 
 // ─── Chrome's profiles ─────────────────────────────────────────────────────
+// The command line of a process, or null once it is gone.
+function commandOf(pid) {
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 // The processes, this one aside, whose command line `uses` takes. Read from
 // /proc, so on Linux only.
 function processesOf(uses) {
@@ -1927,11 +1944,8 @@ function processesOf(uses) {
   }
   for (const name of names) {
     if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
-    try {
-      if (uses(fs.readFileSync(`/proc/${name}/cmdline`, "utf8"))) pids.push(Number(name));
-    } catch {
-      // Gone meanwhile.
-    }
+    const cmd = commandOf(name);
+    if (cmd !== null && uses(cmd)) pids.push(Number(name));
   }
   return pids;
 }
@@ -1952,6 +1966,26 @@ function usersOf(profile) {
   });
 }
 
+// The process a helper of Chrome's in its sandbox has open files for it, by its
+// command line, which names its type alone and no profile. Those in this
+// process's own group, which Chrome joins, whose helper has ended serve nobody.
+// They end by themselves then, but not after Ctrl-\, which reaches them too:
+// each stayed 5 s for the answer of the crash handler, which had been killed.
+// One whose helper runs, as another Chrome's, is left alone. After
+// easybrandkit's lib/chrome.js.
+const BROKER = /[\0 ]--type=broker[\0 ]*$/;
+function brokersLeft() {
+  const own = statOf("self");
+  return processesOf((cmd) => BROKER.test(cmd)).filter((pid) => {
+    const stat = statOf(pid);
+    return stat && stat[2] === own[2] && !(commandOf(stat[1]) || "").includes("--type=");
+  });
+}
+
+// Chrome's crash handlers that keep their reports in `folder`, which is all their
+// command line says of it.
+const crashHandlersIn = (folder) => processesOf((cmd) => cmd.includes(`--database=${folder}${path.sep}`));
+
 // Run just before the temp folder a program of the run's was given for its
 // own files is removed, as easybrandkit's is (brand.js): what is left of a
 // Chrome that program started is ended first. Its helpers, still closing,
@@ -1960,8 +1994,8 @@ function usersOf(profile) {
 // removed, and so left the temp folder behind, empty. The first name their
 // profile in it on their command line, and the crash handler its reports'.
 function closeFolder(folder) {
-  const flags = ["--user-data-dir=", "--database="].map((flag) => `${flag}${folder}${path.sep}`);
-  endAndWait(processesOf((cmd) => flags.some((flag) => cmd.includes(flag))));
+  const browsers = processesOf((cmd) => cmd.includes(`--user-data-dir=${folder}${path.sep}`));
+  endAndWait([...browsers, ...crashHandlersIn(folder)]);
 }
 
 // Whether a folder is right in the system's temp folder, or in a temp folder
@@ -1997,10 +2031,14 @@ function socketFolder(profile) {
 
 // Run just before a profile is removed: what still uses it is ended first,
 // since Chrome's helpers, still closing or left by a Chrome killed outright,
-// wrote into it after it was removed and so kept it, and the socket folder
-// Chrome made for it (`socket`, else read from its link) goes with it.
+// wrote into it after it was removed and so kept it. Its crash handler goes with
+// them: Ctrl-\ has it hold a helper to write a report, and one killed meanwhile
+// stays for as long as the handler does, at times for good. Then the brokers those
+// helpers left are ended, and the socket folder Chrome made for it (`socket`, else
+// read from its link) goes with it.
 function closeProfile(profile, socket = null) {
-  endAndWait(usersOf(profile));
+  endAndWait([...usersOf(profile), ...crashHandlersIn(profile)]);
+  endAndWait(brokersLeft());
   const folder = socket || socketFolder(profile);
   if (folder) remove(folder);
 }
@@ -2055,12 +2093,8 @@ let watcher = null;
 // writes its command line over once it runs, as one line with spaces, so
 // the value ends at a NUL, or in that form at a space.
 function profileOf(pid) {
-  let cmd = "";
-  try {
-    cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
-  } catch {
-    return null;
-  }
+  const cmd = commandOf(pid);
+  if (cmd === null) return null;
   const m = /(?:^|[\0 ])--user-data-dir=([^\0]+)/.exec(cmd);
   if (!m) return null;
   return path.resolve(cmd.replace(/\0+$/, "").includes("\0") ? m[1] : m[1].split(" ")[0]);
@@ -2179,23 +2213,31 @@ function say(text) {
   unread = !writeAll(2, text, unread ? 0 : undefined);
 }
 
-// Ctrl-C, SIGTERM or SIGHUP: the signal goes on to the processes the runs
-// started, so easybrandkit under npx and Chrome can end on their own; those
-// still running after STOP_WAIT are killed. Then the runs and temp folders
-// are removed and the process ends by the same signal. A second signal in
-// the meantime (a cancel sends one to the whole process group, and a
-// supervisor may pass it on again) is let go, so the clean-up finishes.
+// One of SIGNALS: it goes on to the processes the runs started, as SIGTERM
+// where it is one of CORE, so easybrandkit under npx and Chrome can end on
+// their own; those still running after STOP_WAIT are killed. Then the runs and
+// temp folders are removed and the process ends by the same signal, or with its
+// exit code. A second signal in the meantime (a cancel sends one to the whole
+// process group, and a supervisor may pass it on again) is let go, so the
+// clean-up finishes.
 function onSignal(name) {
   if (stopping) return;
   stopping = name;
-  settle(name, () => {
+  settle(CORE.has(name) ? "SIGTERM" : name, () => {
     endAll();
     // Written whole at once, as the process ends by the signal right after.
     say(`launch-film: stopped${told.length ? `, so ${[...new Set(told)].join(" and ")}` : ""}\n`);
     for (const s of SIGNALS) process.removeListener(s, onSignal);
-    // Where the signal does not end the process (Windows), the exit code
-    // a shell gives for it.
-    setTimeout(() => process.exit(128 + (os.constants.signals[name] || 0)), 500);
+    // The exit code a shell gives for the signal: for one of CORE, and where
+    // the signal does not end the process, as on Windows or as the first
+    // process of a container.
+    const code = 128 + (os.constants.signals[name] || 0);
+    const leave = () => {
+      endPastLookups(code);
+      process.exit(code);
+    };
+    if (CORE.has(name)) leave();
+    setTimeout(leave, 500);
     try {
       process.kill(process.pid, name);
     } catch {
