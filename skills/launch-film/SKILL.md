@@ -1,6 +1,6 @@
 ---
 name: launch-film
-description: Make a 15 to 40 second launch film (an MP4 at 1920x1080 with music and sound effects) for a product from its website or App Store page, using its real logo, colors, fonts and screens. Use it when the user asks for a launch video, product video, promo, teaser or announcement clip for a site or an app and gives its address. It also makes launch pictures at the sizes stores and sites ask for (Product Hunt gallery, og:image, X, Google Play feature graphic, Chrome Web Store tiles), and checks any rendered video by measuring it (size, length, black or frozen stretches, silence, loudness, clipping, cuts on the beat). Everything runs locally with Chrome and ffmpeg; no account or API key.
+description: Make a 15 to 40 second launch film (an MP4 at 1920x1080 with music and sound effects) for a product from its website or App Store page, using its real logo, colors, fonts and screens. Use it when the user asks for a launch video, product video, promo, teaser or announcement clip for a site or an app and gives its address. It also makes launch pictures at the sizes stores and sites ask for (Product Hunt gallery, og:image, X, Google Play feature graphic, Chrome Web Store tiles, App Store header and search picture), and checks any rendered video by measuring it (size, length, black or frozen stretches, silence, loudness, clipping, cuts on the beat). Everything runs locally with Chrome and ffmpeg; no account or API key.
 ---
 
 # launch-film
@@ -139,7 +139,7 @@ Fix what you find in film.json and render again. If the loudness or the peaks fa
 
 This makes the pictures a launch needs from the same plan, at the exact size each place asks for, in `film/<name>/stills/`: the Product Hunt gallery (`ph-1.png` up to `ph-6.png`, 1270x760: the first picture, which says the opener's text, and its title too where that is not the brand's name, then one for each scene of the film after it) and thumbnail (240x240), `og.png` (1200x630) for link previews, `x.png` (1600x900) for a post on X, `play-feature.png` (1024x500) for Google Play, the Chrome Web Store tiles (`chrome-small.png` 440x280 and `chrome-marquee.png` 1400x560), and the App Store's product page header and search picture (`appstore-header.png` 3840x1646 and `appstore-search.png` 3840x2560, for an iPhone or iPad app). Ask for only the ones the user needs with `for`; a site's address as `source` in place of film.json plans the film first.
 
-Read `stills/STILLS.md` and look at every picture with the same list as the frames. The words come from film.json, so fix them there and run `stills` again. Then give the user the folder and say what each file is for.
+Read `stills/STILLS.md` and look at every picture with the same list as the frames. The words come from film.json, so fix them there and run `stills` again. The App Store's two carry no address and no screenshot of Google Play, as Apple takes neither there. It also takes no price, discount, copyright sign, award that was not given, recognition of its own (Editor's Choice, App of the Day) or sign of another platform, so look for those in the words and on the site's screen. Then give the user the folder and say what each file is for.
 
 ## Without a plan step
 

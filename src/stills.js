@@ -104,12 +104,12 @@ function windowPart(w, h) {
 
 // What the stills' pages are given for the site's screen and the store
 // screenshots, by their names: the files as they are, or copies of those
-// larger than Chrome takes in one file (pagePicture). A still is laid out
-// 1920 px wide and at most as tall, and draws no picture larger than that,
-// so a copy is at most 2400 px, with a quarter to spare: the screen as its
-// window shows it, cut to that and no wider, and a screenshot whole, as its
-// card shows it. A tall screen fitted whole into 2400 px was a narrow strip
-// the window drew several times wider than it was.
+// larger than Chrome takes in one file (pagePicture). A still draws none
+// larger than 2350 px, the window of the App Store's search picture, so a copy
+// is at most 2400 px: the screen as its window shows it, cut to that and no
+// wider, and a screenshot whole, as its card shows it. A tall screen fitted
+// whole into 2400 px was a narrow strip the window drew several times wider
+// than it was.
 async function stillPictures({ screen = null, shots = [], work }) {
   const files = {};
   const copy = (s, opts) => pagePicture(s.src, { ...opts, out: path.join(work, s.file), what: `making a copy of ${saidPath(s.src)}`, named: s.named });
@@ -132,6 +132,13 @@ function realScreens(clips) {
   const shots = !shotsClip ? [] : shotsClip.imageFiles ? shotsClip.imageFiles.map((f, k) => serve(f, `shot-${k}`, `clips[${shotsClip.index}].images[${k}] "${said(shotsClip.images[k])}"`))
     : [serve(shotsClip.imageFile, "shot-0", `clips[${shotsClip.index}].image "${said(shotsClip.image)}"`)];
   return { screen, shots };
+}
+
+// The store screenshots Apple's own pictures may show: it takes none with
+// another platform on them, so those of the kit's Google Play listing stay out.
+function withoutAndroid(shots, brand) {
+  const android = new Set((brand ? brand.stores : []).filter((store) => !/appstore/i.test(store.type)).flatMap((store) => store.assets.map((asset) => asset.file)));
+  return shots.filter((shot) => !android.has(shot.src));
 }
 
 const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scene` : { screen: "the site's screen", shots: "the store screenshots", phone: "the phone", scroll: "the page scrolling", logo: "the logo close" }[clip.kind]);
@@ -243,6 +250,8 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
   }
 
   const { screen, shots } = realScreens(clips);
+  const appleShots = withoutAndroid(shots, brand);
+  if (chosen.includes("appstore") && appleShots.length < shots.length) notes.push("The App Store's pictures leave out the film's screenshots from Google Play, as Apple takes no picture that shows another platform.");
   for (const s of [...(screen ? [screen] : []), ...shots]) noteFrom(notes, homes, s.src);
   const files = {
     ...(mark.file ? { "mark.png": fs.readFileSync(mark.file) } : {}),
@@ -274,7 +283,7 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
       const safe = target.safe && { x: target.safe.x / scale, y: target.safe.y / scale, w: target.safe.w / scale, h: target.safe.h / scale };
       const own = target.name === "ph-thumbnail" && square ? { ...square, file: "square.png" } : mark.file ? { ...mark, file: "mark.png" } : null;
       const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, safe, screens: target.screens, brand: colours, fonts, mark: own, name, lead, title, site: target.safe ? "" : site,
-        words: target.words !== false, screen, shots, lang: film.lang });
+        words: target.words !== false, screen, shots: target.safe ? appleShots : shots, lang: film.lang });
       jobs.push({ name: target.name, W: target.W, H: target.H, use: target.use, page: { html: page.html, files, W: 1920, H, scale, at: 0 } });
     }
   }

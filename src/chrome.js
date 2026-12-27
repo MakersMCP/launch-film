@@ -458,9 +458,9 @@ const LOCAL_STATE = { dns_over_https: { mode: "off" } };
 // EventSource message of 64 MB, which a page can send itself, held a reading
 // 36 s and took 409 MB of memory while each piece of it was added to what had
 // come and searched from the start again. An alert's text does not come
-// whole: Chrome 155 sent one of 32 MB as an event of 10,488 bytes. The pages
-// launch-film draws are 1920 px wide at most and at most as tall
-// (stills.js), and a picture of one is far below it.
+// whole: Chrome 155 sent one of 32 MB as an event of 10,488 bytes. The
+// largest picture launch-film has drawn is 3840x2560 (stills.js), and that is
+// far below it.
 const MESSAGE_MOST = 128 * 1024 * 1024;
 
 // What reads Chrome's pipe: its messages each end with a zero byte, which is

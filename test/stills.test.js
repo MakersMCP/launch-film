@@ -8,7 +8,7 @@ const path = require("path");
 const http = require("http");
 const { spawn, spawnSync } = require("child_process");
 const { once } = require("events");
-const { findChrome } = require("../src/chrome");
+const { findChrome, launch, openPage, evaluate } = require("../src/chrome");
 const { available, probe, readPixels } = require("../src/ffmpeg");
 const { makeStills, siteOn, heroWords, parseTargets, galleryClips, TARGETS } = require("../src/stills");
 const motion = require("../src/motion");
@@ -144,16 +144,144 @@ test("every look: the App Store's header has the logo and the words in the middl
       assert.ok(Math.abs(from + to - middle) <= 2, `${look}, ${what}: they stand in the middle`);
       assert.ok(from >= -418 && to <= 1920 - 418, `${look}, ${what}: none is cut at a side`);
       for (const card of cards) {
-        assert.ok(card[1] >= h * 0.43 && card[1] < h * 0.7, `${look}, ${what}: it begins under the words, in the part every device shows`);
+        assert.ok(card[1] >= h * 0.5 && card[1] < h * 0.7, `${look}, ${what}: it begins under the words, in the part every device shows`);
         assert.ok(y + card[1] + card[3] > 1280, `${look}, ${what}: it goes out at the bottom`);
       }
       assert.ok(!/<div class="(?:st-mark|lg-plate|head st-name)/.test(page.html), `${look}: the store shows the app's name and icon by it`);
       assert.ok(!/undefined|NaN/.test(page.html), look);
     }
+    // The name that stands in for a logo is at least half as large as the promise.
+    const [name, promise] = ["st-name", "st-title"].map((kind) => Number(appstore("appstore-header", look, { mark: null }).html.match(new RegExp(`class="head ${kind}[^>]*font-size:(\\d+)px`))[1]));
+    assert.ok(name >= promise * 0.5, `${look}: ${name} and ${promise}`);
     // With no words there is the mark, as a picture says something.
     assert.match(appstore("appstore-search", look, { title: "" }).html, /<div class="st-mark/, look);
     assert.ok(!/lg-site/.test(wide.html.replace(/<style>[\s\S]*?<\/style>/g, "")), `${look}: no address`);
   }
+});
+
+// What stands where in the App Store's pictures, for each page of appstore():
+// { ink, plate, cards, rules }, the box of what its words draw, found by the
+// words alone in black on white, and those of the plate, the screens and the
+// lines on the ground. With `bright`, the number of the brightest dots in the
+// title's box of the page as it is.
+async function laidOut(pages, { bright = false } = {}) {
+  const browser = await launch({ W: 1920, H: 1280 });
+  const found = [];
+  const pixels = async (page, H, scale) => {
+    const file = path.join(tmp(), "shot.png");
+    fs.writeFileSync(file, Buffer.from((await page.call("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: 1920, height: H, scale } })).data, "base64"));
+    return readPixels(file);
+  };
+  try {
+    for (const { html, H } of pages) {
+      const dir = tmp();
+      fs.writeFileSync(path.join(dir, "index.html"), html);
+      const { page } = await openPage(browser, dir, { W: 1920, H });
+      const { title, ...boxes } = await evaluate(page, `document.fonts.ready.then(() => {
+        const of = (selector, take = () => true) => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect()).filter(take).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+        return { title: of(".st-title")[0], plate: of(".lg-plate")[0] || null, cards: of(".st-shot,.st-win"), rules: of(".ground *", (box) => box.width > 100 && box.height < 4) };
+      })`);
+      let dots = 0;
+      if (bright) {
+        const { width, data } = await pixels(page, H, 1);
+        for (let y = Math.ceil(title.top); y < title.bottom; y++) for (let x = Math.ceil(title.left); x < title.right; x++) if (Math.min(...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)) >= 240) dots += 1;
+        found.push({ bright: dots });
+      } else {
+        await evaluate(page, `document.head.insertAdjacentHTML("beforeend", "<style>*{background:none!important;box-shadow:none!important;text-shadow:none!important;color:#000!important;-webkit-text-fill-color:#000!important}body{background:#fff!important}.ground,.st-mark,.st-shot,.st-win,.lg-plate,body>:not(.stage):not(.world){visibility:hidden!important}</style>"); true`);
+        const { width, height, data } = await pixels(page, H, 0.5);
+        const ink = { left: Infinity, top: Infinity, right: -1, bottom: -1 };
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          if (data[(y * width + x) * 4] > 128) continue;
+          ink.left = Math.min(ink.left, 2 * x);
+          ink.right = Math.max(ink.right, 2 * x + 2);
+          ink.top = Math.min(ink.top, 2 * y);
+          ink.bottom = Math.max(ink.bottom, 2 * y + 2);
+        }
+        found.push({ ...boxes, ink });
+      }
+      await browser.send("Target.closeTarget", { targetId: page.targetId });
+    }
+  } finally {
+    browser.close();
+  }
+  return found;
+}
+
+test("in every look the words of the App Store's pictures keep to the part every device shows, with their accents, and stand clear of the plate and the screens", { skip, timeout: 240_000 }, async () => {
+  const said = [["Vietnamese capitals", { title: "ẨN SỐ Ở ĐÂY *ĐỂ LÀM*" }], ["Thai", { title: "ที่นี่มีทุกอย่างที่ *คุณต้องการ*", lang: "th" }],
+    ["a long text", { lead: "Everything your team wrote this year", title: "in one place that answers questions about *every meeting, plan and decision* before anybody has to ask the person next to them again" }],
+    ["a long word", { title: "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz *jetzt*", lang: "de" }]];
+  const shot = (n) => ({ file: `shot-${n}.png`, w: 1206, h: 2622 });
+  const cases = [];
+  for (const look of Object.keys(motion.LOOKS)) for (const [i, [what, words]] of said.entries()) {
+    const shots = [shot(0), shot(1), shot(2)];
+    cases.push({ name: "appstore-header", look, what, page: appstore("appstore-header", look, { shots, ...words, ...(i % 2 ? { mark: null } : {}) }) });
+    cases.push({ name: "appstore-search", look, what, page: appstore("appstore-search", look, { shots, ...words }) });
+    if (i > 1) cases.push({ name: "appstore-search", look, what: `${what}, no screen`, page: appstore("appstore-search", look, { screen: null, ...words }) });
+  }
+  const seen = await laidOut(cases.map(({ page }) => page));
+  cases.forEach(({ name, look, what }, i) => {
+    const { ink, plate, cards, rules } = seen[i];
+    const { x, y, w, h } = Object.fromEntries(Object.entries(SAFE[name].safe).map(([key, px]) => [key, px / 2]));
+    const label = `${name}, ${look}, ${what}: ${JSON.stringify(seen[i])}`;
+    assert.ok(ink.left >= x - 2 && ink.right <= x + w + 2 && ink.top >= y - 2 && ink.bottom <= y + h + 2, `in the part, ${label}`);
+    // Pop's plate and gridline's have a hard shadow, 14 pixels deep.
+    if (plate) assert.ok(ink.top > plate.bottom + (["pop", "gridline"].includes(look) ? 14 : 0), `clear of the plate, ${label}`);
+    if (name === "appstore-search" && cards.length) assert.ok(ink.bottom <= Math.min(...cards.map((card) => card.top)), `over the screens, ${label}`);
+    if (name === "appstore-search" && !cards.length) assert.ok(Math.abs((ink.top + ink.bottom) / 2 - (y + h / 2)) < h * 0.1, `in the middle, ${label}`);
+    if (name === "appstore-header") for (const rule of rules) assert.ok(cards.every((card) => card.top > rule.bottom || card.bottom < rule.top), `off the lines of the page, ${label}`);
+  });
+});
+
+test("the shadow of the app's icon lies under the words of the App Store's header", { skip, timeout: 120_000 }, async () => {
+  const icon = { file: "icon.png", w: 512, h: 512, icon: true, ground: "#5B4FE9" };
+  const looks = ["launch", "aurora"];
+  const bare = (page) => ({ ...page, html: page.html.replace("</head>", "<style>.st-mark.icon{box-shadow:none!important}</style></head>") });
+  const pages = looks.map((look) => appstore("appstore-header", look, { mark: icon, title: "HHHHHHHH *delivery*" }));
+  const seen = await laidOut([...pages, ...pages.map(bare)], { bright: true });
+  looks.forEach((look, i) => {
+    const [shown, without] = [seen[i].bright, seen[i + looks.length].bright];
+    assert.ok(without > 500 && shown > without * 0.98, `${look}: ${shown} bright dots of its words, ${without} with no shadow`);
+  });
+});
+
+test("the App Store's pictures show no screenshot of Google Play and no address, and STILLS.md says what is left out", { skip, timeout: 240_000 }, async () => {
+  const kit = (raw) => {
+    const [apple] = raw.stores;
+    const shots = apple.assets.filter((asset) => asset.kind === "screenshot");
+    return { ...raw, stores: [apple, { ...apple, type: "googleplay", url: "https://play.google.com/store/apps/details?id=example.acme", assets: shots.map((asset) => ({ ...asset, file: "googleplay-shot-01.png" })) }] };
+  };
+  const { dir, filmFile } = plannedFolder(kit, (brandDir) => fs.copyFileSync(path.join(brandDir, "appstore-1.png"), path.join(brandDir, "googleplay-shot-01.png")));
+  const film = JSON.parse(fs.readFileSync(filmFile, "utf8"));
+  assert.deepEqual(film.clips.find((clip) => clip.kind === "shots").images, ["brand/appstore-1.png", "brand/googleplay-shot-01.png"]);
+  const asked = [];
+  const real = motion.stillHtml;
+  motion.stillHtml = (spec) => {
+    asked.push(spec);
+    return real(spec);
+  };
+  let made;
+  try {
+    made = await makeStills(filmFile, { targets: "og,appstore" });
+  } finally {
+    motion.stillHtml = real;
+  }
+  assert.deepEqual(asked.map(({ safe, site, shots }) => [Boolean(safe), site, shots.map((shot) => path.basename(shot.src))]), [
+    [false, "acme-notes.example", ["appstore-1.png", "googleplay-shot-01.png"]],
+    [true, "", ["appstore-1.png"]],
+    [true, "", ["appstore-1.png"]],
+  ]);
+  const left = "The App Store's pictures leave out the film's screenshots from Google Play, as Apple takes no picture that shows another platform.";
+  assert.ok(made.notes.includes(left), made.notes.join("\n"));
+  assert.ok(fs.readFileSync(path.join(dir, "stills", "STILLS.md"), "utf8").includes(left));
+  // Drawn at that size, and not half as large and blown up: thousands of dots
+  // at the edges of its letters differ from the next by more than 160 of 255,
+  // and none did in one blown up.
+  const { width, height, data } = readPixels(path.join(dir, "stills", "appstore-header.png"));
+  assert.deepEqual([width, height], [3840, 1646]);
+  let sharp = 0;
+  for (let at = 0; at + 4 < data.length; at += 4) if (Math.max(Math.abs(data[at] - data[at + 4]), Math.abs(data[at + 1] - data[at + 5]), Math.abs(data[at + 2] - data[at + 6])) > 160) sharp += 1;
+  assert.ok(sharp > 500, `${sharp} sharp dots`);
 });
 
 test("a film's words stay in the part of the App Store's pictures every device shows, long ones too", { skip, timeout: 240_000 }, async () => {
@@ -253,10 +381,11 @@ test("a stills run that fails keeps the earlier pictures", { skip: noShell, time
 });
 
 // A film of the test brand in a folder of its own: `change` is made to its
-// brand.json first.
-function plannedFolder(change = (kit) => kit) {
+// brand.json first, and `add` puts more files beside it.
+function plannedFolder(change = (kit) => kit, add = () => {}) {
   const dir = tmp();
   fs.cpSync(fixture, path.join(dir, "brand"), { recursive: true });
+  add(path.join(dir, "brand"));
   const kitFile = path.join(dir, "brand", "brand.json");
   fs.writeFileSync(kitFile, JSON.stringify(change(JSON.parse(fs.readFileSync(kitFile, "utf8")))));
   const words = JSON.parse(fs.readFileSync(path.join(fixture, "words.json"), "utf8"));

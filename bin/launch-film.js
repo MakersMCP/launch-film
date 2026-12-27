@@ -264,7 +264,7 @@ const renderRoom = (name) => PART_ROOM + 1 + Math.max(".launch-film-sound-".leng
 // The stills: a picture of the kit's that ffmpeg reads through a copy in
 // their work folder, .work/.launch-film-read-<pid>-<n>.jpeg (src/ffmpeg.js
 // forFfmpeg), longer than any still and what it is made from
-// (.work/chrome-marquee.raw.png).
+// (.work/appstore-header.raw.png).
 const STILLS_ROOM = PART_ROOM + "/.work/".length + ".launch-film-read-".length + PID_MOST + 1 + 6 + ".jpeg".length;
 // What easybrandkit needs in the folder it is handed, as 0.5.1 counts it
 // (its lib/run.js OUT_ROOM): its part folder there, a file of an earlier

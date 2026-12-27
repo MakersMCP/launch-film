@@ -1337,7 +1337,8 @@ function storeScreens({ spec, safe, page, fam, t, below, top }) {
   const turned = (off, angle, far) => (!off || fam === "gridline" ? "none" : fam === "pop" ? `rotate(${off * 4}deg)` : `perspective(${far}px) rotateY(${-off * angle}deg)`);
   if (!below) {
     if (shots.length < 2 || !phones) return "";
-    const h = page[1] * 0.84;
+    // Clear of the double rule at the head of journal's page.
+    const h = page[1] * 0.8;
     return shots.slice(0, 2).map((s, i) => {
       const w = (h * s.w) / s.h;
       return card(s, { x: safe.x * (i ? -0.47 : 0.47) - w / 2 + (i ? page[0] : 0) - safe.x, y: (page[1] - h) / 2 - safe.y, w, h, turn: turned(i ? 1 : -1, 14, 2600), z: 1 });
@@ -1397,9 +1398,13 @@ function stillHtml(spec) {
   const mv = Math.max(44, Math.round(H * 0.11));
   const pic = spec.kind === "hero" && !safe ? (spec.screen ? "screen" : spec.shots && spec.shots.length ? "shots" : null) : null;
   const textW = Math.round(W * (safe ? 0.96 : pic ? (W / H > 2.2 ? 0.34 : 0.38) : 0.7));
+  const screens = safe ? storeScreens({ spec, safe, page, fam, t, below, top: Math.round(H * 0.54) }) : "";
   // The store shows the app's icon and name by a picture with its screens.
   const mark = below && words && spec.title ? null : spec.mark;
   const plated = Boolean(mark) && !mark.icon && (fam === "pop" || contrast(mark.ground || t.ground, t.ground) >= 1.4);
+  // What a look casts right under its plate, a leaning one's lower corner with
+  // it: in the small room of a safe part the words begin below that.
+  const cast = safe && plated && !below && ["pop", "gridline"].includes(fam) ? 18 : 0;
   const tile = spec.kind === "tile";
   const shadow = t.dark ? "rgba(0,0,0,.55)" : "rgba(17,18,24,.18)";
 
@@ -1416,10 +1421,15 @@ function stillHtml(spec) {
     const img = `<div class="st-mark${mark.icon ? " icon" : ""}" style="width:${mw}px;height:${mh}px"><img src="${esc(mark.file)}" alt=""></div>`;
     markHtml = plated ? `<div class="lg-plate" style="background:${mark.ground};padding:${Math.max(16, Math.round(0.3 * mh))}px ${Math.max(28, Math.round(0.12 * mw + 20))}px">${img}</div>` : img;
   }
-  const name = !mark && spec.name && !(below && words && spec.title) ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : 0.07))}px">${said.words(spec.name)}</div>` : "";
+  const name = !mark && spec.name && !(below && words && spec.title) ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : safe ? 0.14 : 0.07))}px">${said.words(spec.name)}</div>` : "";
   const titleSize = Math.max(40, Math.round(H * (safe ? 0.2 : pic ? 0.08 : 0.1)));
-  const wordsH = Math.round(H * (below ? 0.43 : 1));
-  const titleH = safe ? Math.round(below ? wordsH : H * 0.66) : Math.round(titleSize * (spec.lead ? 4.2 : 3.15));
+  // Over the screens the words have less than half of the safe part. They
+  // begin a little under its edge, as the accents of capitals and the marks of
+  // Thai or Vietnamese stand above a line's own box. With no screen under them
+  // they stand in the part's middle.
+  const over = below && screens !== "";
+  const wordsH = Math.round(H * 0.43);
+  const titleH = safe ? Math.round(below ? wordsH : H * 0.66 - cast) : Math.round(titleSize * (spec.lead ? 4.2 : 3.15));
   const title = words && spec.title && !tile
     ? `<div class="head st-title fit" data-fit data-min="28" style="width:${textW}px;height:${titleH}px;font-size:${titleSize}px">${safe ? [spec.lead, spec.title].filter(Boolean).map((text) => `<span class="st-line">${said.marked(text)}</span>`).join("") : `${spec.lead ? `${said.marked(spec.lead)}<br>` : ""}${said.marked(spec.title)}`}</div>` : "";
   const siteSize = Math.max(22, Math.min(36, Math.round(H * 0.032)));
@@ -1459,7 +1469,7 @@ function stillHtml(spec) {
     });
     product = cards.join("");
   }
-  if (safe) product = storeScreens({ spec, safe, page, fam, t, below, top: Math.round(H * 0.49) });
+  if (safe) product = screens;
   const shotStyle = {
     launch: ".st-shot{box-shadow:0 0 0 1px rgba(255,255,255,.14),0 50px 110px rgba(0,0,0,.6)}",
     aurora: ".st-shot{box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 40px 100px rgba(6,4,30,.5)}",
@@ -1472,9 +1482,12 @@ function stillHtml(spec) {
   // edge stood out before the middle one.
   const flat = fam === "launch" || fam === "aurora" ? ".world{transform-style:flat;perspective:2100px;perspective-origin:50% 44%}\n" : "";
   const set = safe ? `.world{inset:auto;left:${safe.x}px;top:${safe.y}px;width:${W}px;height:${H}px}\n` : "";
+  // The words are drawn over the shadow of the mark, which is deeper than the
+  // small room between the two.
+  const front = safe ? `.st-title,.st-name{position:relative}${cast ? `.lg-plate{margin-bottom:${cast}px}` : ""}\n` : "";
   const css = `${closeStyles(fam, spec.look, t, { barW: 0, siteSize })}
 ${flat}${set}.st-words{position:absolute;top:0;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:${Math.round(H * 0.045)}px}
-.st-words.middle{align-items:center;text-align:center${below ? `;height:${wordsH}px` : ""}}
+.st-words.middle{align-items:center;text-align:center${over ? `;top:${Math.round(H * 0.05)}px;height:${wordsH}px` : ""}}
 .st-words>*{flex:none}
 .st-mark{position:relative}
 .st-mark img{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -1485,7 +1498,7 @@ ${flat}${set}.st-words{position:absolute;top:0;height:100%;display:flex;flex-dir
 .st-name{line-height:1}
 .lg-site{display:inline-flex;align-items:center;font-size:${siteSize}px;line-height:1.2;white-space:nowrap;padding-top:${Math.round(siteSize * 0.35)}px;padding-bottom:${Math.round(siteSize * 0.35)}px}
 .st-site{max-width:100%}.st-site span{min-width:0;overflow-wrap:anywhere}
-.st-win{position:absolute;overflow:hidden;background:#fff;transform-origin:50% 50%}
+${front}.st-win{position:absolute;overflow:hidden;background:#fff;transform-origin:50% 50%}
 .st-win .bar{position:absolute;left:0;right:0;top:0;background:${t.dark ? "#171A26" : "#F3F3F6"};border-bottom:1px solid ${t.dark ? "rgba(255,255,255,.08)" : "#E2E3EA"};display:flex;align-items:center;gap:10px;padding-left:20px}
 .st-win .bar i{width:13px;height:13px;border-radius:50%;display:block}
 .st-win img{position:absolute;left:0;width:100%;object-fit:cover;object-position:50% 0;display:block}
@@ -1503,6 +1516,9 @@ ${shotStyle}
   const phrases = isJapanese(lang) ? `
     el.classList.add("phrase");
     if (over()) el.classList.remove("phrase");` : "";
+  // A device cuts away what goes out of the safe part, a long word's end too.
+  const breaks = safe ? `
+    if (over()) el.style.overflowWrap = "anywhere";` : "";
   // Type that does not fit its box is made smaller, once, then the box hugs
   // it. Descenders reach past a tight line box; that is not overflow.
   const fit = String.raw`window.__fit = () => {
@@ -1518,7 +1534,7 @@ ${shotStyle}
     }${phrases}
     openLines([el]);
     // An address longer than its room even so goes on in a second line.
-    if (over()) el.style.whiteSpace = "normal";
+    if (over()) el.style.whiteSpace = "normal";${breaks}
     el.style.height = "auto";
     el.dataset.done = "1";
   }
