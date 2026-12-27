@@ -200,7 +200,8 @@
   // needs and a little further. The rows of a stack do so together.
   // Letters that join have dots, and those under one line that all but touch a
   // letter of the next are read as that letter's: such lines keep DOTS of their
-  // size between them.
+  // size between them, and so do those of a page whose body has the class
+  // "apart".
   const DOTS = 0.06;
   function lowered(word) {
     const by = DOTS * word.size;
@@ -208,7 +209,7 @@
   }
   function openLines(list) {
     const rows = list.length > 1 && list.every((el) => el.parentElement.matches(".stk"));
-    const dotted = document.body.matches(".joined");
+    const dotted = document.body.matches(".joined, .apart");
     const near = (a, b) => touch(a, b) || (dotted && touch(lowered(a), b));
     const meet = (words) => words.some((a, i) => words.slice(i + 1).some((b) => !onOneLine(a, b) && near(a, b)));
     const stand = () => (rows ? meet(list.flatMap((el) => wordsOf(el))) : list.some((el) => meet(wordsOf(el))));
@@ -219,6 +220,15 @@
     if (steps) open();
   }
   window.openLines = openLines;
+
+  // Words under a mark or a name stand clear of it by `room` with their own
+  // letters and not with their line's box: the signs over a capital reach far
+  // above that in some typefaces, as in Vietnamese.
+  window.standUnder = (el, above, room) => {
+    const lowest = Math.max(above.getBoundingClientRect().bottom, ...wordsOf(above).map((word) => word.bottom));
+    const by = lowest + room - Math.min(...wordsOf(el).map((word) => word.top));
+    if (by > 0) el.style.marginTop = `${by}px`;
+  };
 
   // A small line looks like a part of the title under it before the two touch,
   // where its signs reach low or the title's high, as in Hindi and Thai: this

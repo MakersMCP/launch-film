@@ -1525,6 +1525,11 @@ ${shotStyle}
   // A device cuts away what goes out of the safe part, a long word's end too.
   const breaks = safe ? `
     if (over()) el.style.overflowWrap = "anywhere";` : "";
+  // In the small room of a safe part the signs over a title's capitals would
+  // meet the mark or the name above it, or what the look casts under a plate.
+  const clear = safe && title && (markHtml || name) ? `
+  const title = document.querySelector(".st-title");
+  if (title.previousElementSibling) standUnder(title, title.previousElementSibling, ${(cast ? 14 : 0) + 6});` : "";
   // Type that does not fit its box is made smaller, once, then the box hugs
   // it. Descenders reach past a tight line box; that is not overflow, but for
   // letters that join, whose dots reach under it, where what stands below or the
@@ -1545,13 +1550,13 @@ ${shotStyle}
     if (over()) el.style.whiteSpace = "normal";${breaks}
     el.style.height = "auto";
     el.dataset.done = "1";
-  }
+  }${clear}
 };
 document.fonts.ready.then(() => window.__fit());`;
   const html = `<!doctype html><html lang="${esc(lang)}"${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8">
 <style>${fonts.css}${BASE_CSS(t, false, fonts, page)}
 ${ownCss}${look.css ? look.css(t) : ""}${extraCss(rtl, joined, lang)}</style></head>
-<body class="lk-${spec.look} fam-${fam} t-still${joined ? " joined" : ""}">
+<body class="lk-${spec.look} fam-${fam} t-still${joined ? " joined" : ""}${safe ? " apart" : ""}">
 <div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, page, { covered: Boolean(safe && !below && screens) }) : groundHtml(fam, t, seed, false, page)}</div><div class="world">${ownBody}</div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
 ${fitTag()}<script>${fit}</script></body></html>`;

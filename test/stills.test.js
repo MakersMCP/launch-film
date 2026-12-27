@@ -214,6 +214,41 @@ async function laidOut(pages, { bright = false } = {}) {
   return found;
 }
 
+// The g of a name over the hook of an Ở, and an É under a g: with the line's
+// height a title has, the two all but touch.
+test("the lines of an App Store picture stand apart where a sign over a capital comes near the line above", { skip, timeout: 120_000 }, async () => {
+  const browser = await launch({ W: 1920, H: 1280 });
+  try {
+    for (const look of ["launch", "pop", "journal"]) for (const title of ["ẨN SỐ Ở ĐÂY *ĐỂ LÀM*", "ÊTRE À L'HEURE, *TOUJOURS*"]) {
+      const { html, H } = appstore("appstore-header", look, { lead: "Rainlog", title });
+      const dir = tmp();
+      fs.writeFileSync(path.join(dir, "index.html"), html);
+      const { page } = await openPage(browser, dir, { W: 1920, H });
+      await evaluate(page, `document.fonts.ready.then(() => document.head.insertAdjacentHTML("beforeend", "<style>*{background:none!important;box-shadow:none!important;text-shadow:none!important;color:#000!important;-webkit-text-fill-color:#000!important}body{background:#fff!important}.ground,.post,.lg-plate,.st-mark,.st-shot{visibility:hidden!important}</style>"))`);
+      const lines = [];
+      for (const hidden of [1, 0]) {
+        await evaluate(page, `document.querySelectorAll(".st-line").forEach((line, i) => (line.style.visibility = i === ${hidden} ? "hidden" : "visible"))`);
+        const file = path.join(dir, `line-${hidden}.png`);
+        fs.writeFileSync(file, Buffer.from((await page.call("Page.captureScreenshot", { format: "png" })).data, "base64"));
+        lines.push(readPixels(file));
+      }
+      const [{ width, height, data: over }, { data: under }] = lines;
+      let least = Infinity;
+      for (let x = 0; x < width; x++) {
+        const dark = (data, y) => data[(y * width + x) * 4] < 128;
+        let foot = -1;
+        for (let y = 0; y < height; y++) if (dark(over, y)) foot = y;
+        for (let y = 0; foot >= 0 && y < height; y++) if (dark(under, y)) { least = Math.min(least, y - foot - 1); break; }
+      }
+      const size = Number(await evaluate(page, `parseFloat(getComputedStyle(document.querySelector(".st-title")).fontSize)`));
+      assert.ok(least < Infinity && least >= 0.05 * size * width / 1920, `${look}, ${title}: ${least} px between the lines at a size of ${size}`);
+      await browser.send("Target.closeTarget", { targetId: page.targetId });
+    }
+  } finally {
+    browser.close();
+  }
+});
+
 test("in every look the words of the App Store's pictures keep to the part every device shows, with their accents, and stand clear of the plate and the screens", { skip, timeout: 240_000 }, async () => {
   const said = [["Vietnamese capitals", { title: "ẨN SỐ Ở ĐÂY *ĐỂ LÀM*" }], ["Thai", { title: "ที่นี่มีทุกอย่างที่ *คุณต้องการ*", lang: "th" }],
     ["a long text", { lead: "Everything your team wrote this year", title: "in one place that answers questions about *every meeting, plan and decision* before anybody has to ask the person next to them again" }],
@@ -227,6 +262,8 @@ test("in every look the words of the App Store's pictures keep to the part every
     cases.push({ name: "appstore-search", look, what, page: appstore("appstore-search", look, { shots, ...words }) });
     if (i > 1) cases.push({ name: "appstore-search", look, what: `${what}, no screen`, page: appstore("appstore-search", look, { screen: null, ...words }) });
   }
+  // In DejaVu Sans, which many a computer has, the signs over these capitals stand higher than elsewhere.
+  for (const look of Object.keys(motion.LOOKS)) cases.push({ name: "appstore-header", look, what: "Vietnamese capitals in DejaVu Sans", page: appstore("appstore-header", look, { shots: [shot(0), shot(1)], title: "ẨN SỐ Ở ĐÂY *ĐỂ LÀM*", fonts: { ...fonts, head: "DejaVu Sans" } }) });
   // The name that stands in for a logo, as long as an opener's title may be.
   for (const look of Object.keys(motion.LOOKS)) cases.push({ name: "appstore-header", look, what: "a long name", page: appstore("appstore-header", look, { mark: null, name: "EVERYTHING YOUR WHOLE TEAM WROTE THIS YEAR, IN ONE NOTEBOOK", title: "Notes for teams that write *everything* down and find it again" }) });
   const seen = await laidOut(cases.map(({ page }) => page));
