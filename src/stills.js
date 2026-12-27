@@ -146,6 +146,13 @@ const describe = (clip) => (clip.kind === "scene" ? `the ${clip.scene.type} scen
 // The address on the stills: the close's, else the brand's own.
 const siteOn = (close, brand) => (close && close.site) || shownHost(brand && brand.host);
 
+// Whether a name is one of those addresses, as a site without a name of its
+// own gives its address for one.
+function isAddress(name, addresses) {
+  const bare = (text) => String(text || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
+  return bare(name) !== "" && addresses.some((address) => address && [address, shownHost(address)].some((one) => bare(one) === bare(name)));
+}
+
 // The first picture's words: { name, lead, title }. The opener's title is
 // most often the name, which the mark says (or the name itself, with no
 // mark), and the promise is its text, else the headline, else the brand's
@@ -251,6 +258,8 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
 
   const { screen, shots } = realScreens(clips);
   const appleShots = withoutAndroid(shots, brand);
+  // The store shows the app's name beside its header, and takes no address there.
+  const appleName = isAddress(name, [site, brand && brand.host, URL.canParse(film.url) ? new URL(film.url).host : ""]) ? "" : name;
   if (chosen.includes("appstore") && appleShots.length < shots.length) notes.push("The App Store's pictures leave out the film's screenshots from Google Play, as Apple takes no picture that shows another platform.");
   for (const s of [...(screen ? [screen] : []), ...shots]) noteFrom(notes, homes, s.src);
   const files = {
@@ -282,7 +291,7 @@ async function drawStills(filmFile, loaded, { chosen, outDir, run, log, kit }) {
       const scale = Math.max(1, target.W / 1920);
       const safe = target.safe && { x: target.safe.x / scale, y: target.safe.y / scale, w: target.safe.w / scale, h: target.safe.h / scale };
       const own = target.name === "ph-thumbnail" && square ? { ...square, file: "square.png" } : mark.file ? { ...mark, file: "mark.png" } : null;
-      const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, safe, screens: target.screens, brand: colours, fonts, mark: own, name, lead, title, site: target.safe ? "" : site,
+      const page = motion.stillHtml({ kind: target.kind, look, W: 1920, H, safe, screens: target.screens, brand: colours, fonts, mark: own, name: target.safe ? appleName : name, lead, title, site: target.safe ? "" : site,
         words: target.words !== false, screen, shots: target.safe ? appleShots : shots, lang: film.lang });
       jobs.push({ name: target.name, W: target.W, H: target.H, use: target.use, page: { html: page.html, files, W: 1920, H, scale, at: 0 } });
     }
@@ -319,4 +328,4 @@ function stillsReport({ outDir, filmFile, look, made, notes }) {
   return lines.join("\n");
 }
 
-module.exports = { makeStills, siteOn, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, galleryPage, TARGETS };
+module.exports = { makeStills, siteOn, isAddress, heroWords, stillsReport, parseTargets, stillsMade, galleryClips, windowPart, stillPictures, realScreens, galleryPage, TARGETS };

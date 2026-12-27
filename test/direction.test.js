@@ -282,6 +282,20 @@ test("the close, the stills and the store screenshots follow the film", inChrome
   assert.deepEqual(seen[3], [true, true]);
 });
 
+test("a picture's store screenshots lean outward in pop's fan, in a film from right to left too", () => {
+  const shots = [1, 2, 3].map(() => picture(500, 1000));
+  const below = { W: 1920, H: 1280, safe: { x: 418, y: 382.5, w: 1084, h: 515 }, screens: "below" };
+  for (const rtl of [false, true]) for (const [what, more] of [["a picture for a link", {}], ["the App Store's search picture", below]]) {
+    const { html } = stillOf("pop", { shots, fonts: fontsFor(rtl), ...more });
+    const cards = [...html.matchAll(/class="st-shot" style="(left|right):(-?[\d.]+)px;[^"]*?transform:(?:rotate\((-?\d+)deg\)|none)/g)].map(([, side, from, turn = "0"]) => ({ side, from: Number(from), turn: Number(turn) }));
+    assert.deepEqual(cards.map((card) => card.side), Array(3).fill(rtl ? "right" : "left"), what);
+    const [first, middle, last] = cards;
+    assert.ok(first.from < middle.from && middle.from < last.from, what);
+    // What stands at the left leans to the left, and at the right to the right.
+    assert.deepEqual([first.turn, middle.turn, last.turn], rtl ? [4, 0, -4] : [-4, 0, 4], `${what}, ${rtl ? "from right to left" : "from left to right"}`);
+  }
+});
+
 test("a film from left to right is drawn as it was: no direction, nothing mirrored", () => {
   for (const look of LOOKS) {
     const { html } = sceneOf({ type: "flow", title: "How it works", items: ["Write", "Find", "Share"] }, { rtl: false, look });

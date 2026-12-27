@@ -180,14 +180,16 @@ LOOKS.journal = {
 .lk-journal .rule{height:1px;box-shadow:0 5px 0 var(--fg)}
 .lk-journal .chip{border-radius:2px;background:transparent;color:var(--fg);box-shadow:inset 0 0 0 1.5px var(--fg)}`,
   // The upright line stands where the lines of the page end, on either side.
-  ground: (t, seed, port, size = null) => {
+  // It is left out where a phone stands on it, whose round corners let its ends
+  // stick out.
+  ground: (t, seed, port, size = null, { covered = false } = {}) => {
     const W = size ? size[0] : port ? 1080 : 1920;
     const x0 = port ? 84 : 120;
     return `<div class="abs" style="inset:0;background:${t.ground}"></div>` +
       `<div class="abs" style="inset:0;background-image:${grainUrl(0.5)};opacity:.07"></div>` +
       `<i class="abs" data-a="grow-x" data-t="0.02" data-d="1" style="left:${x0}px;right:${x0}px;top:${port ? 180 : 64}px;height:1px;background:${t.fg};transform-origin:0 50%"></i>` +
       `<i class="abs" data-a="grow-x" data-t="0.08" data-d="1" style="left:${x0}px;right:${x0}px;top:${port ? 186 : 70}px;height:1px;background:${t.fg};transform-origin:0 50%"></i>` +
-      `<i class="abs" data-a="grow-y" data-t="0.1" data-d="1.1" data-o="50% 0%" style="inset-inline-start:${W - x0}px;top:${port ? 186 : 70}px;bottom:${port ? 300 : 60}px;width:1px;background:${t.line}"></i>`;
+      (covered ? "" : `<i class="abs" data-a="grow-y" data-t="0.1" data-d="1.1" data-o="50% 0%" style="inset-inline-start:${W - x0}px;top:${port ? 186 : 70}px;bottom:${port ? 300 : 60}px;width:1px;background:${t.line}"></i>`);
   },
 };
 
@@ -1330,11 +1332,11 @@ function windowHtml({ fam, t, screen, x, y, w, h, tilt }) {
 // bottom: the store screenshots of one shape, as many as find room, or the
 // site's screen in a window. At both sides of the words, outside of the safe
 // part, stand two phone screens, which a narrow device cuts away.
-function storeScreens({ spec, safe, page, fam, t, below, top }) {
+function storeScreens({ spec, safe, page, fam, t, below, top, way }) {
   const shots = (spec.shots || []).filter((s, i, all) => Math.abs(Math.log((s.w * all[0].h) / (s.h * all[0].w))) < Math.log(1.1)).slice(0, 3);
   const phones = shots.length > 0 && shots[0].w / shots[0].h <= PHONE_WIDEST;
   const card = (s, { x, y, w, h, turn, z }) => `<div class="st-shot" style="left:${Math.round(x)}px;top:${Math.round(y)}px;width:${Math.round(w)}px;height:${Math.round(h)}px;transform:${turn};z-index:${z};border-radius:${Math.round(w * (phones ? 0.09 : 0.03))}px"><img src="${esc(s.file)}" alt=""></div>`;
-  const turned = (off, angle, far) => (!off || fam === "gridline" ? "none" : fam === "pop" ? `rotate(${off * 4}deg)` : `perspective(${far}px) rotateY(${-off * angle}deg)`);
+  const turned = (off, angle, far) => (!off || fam === "gridline" ? "none" : fam === "pop" ? `rotate(${off * way * 4}deg)` : `perspective(${far}px) rotateY(${-off * angle}deg)`);
   if (!below) {
     if (shots.length < 2 || !phones) return "";
     // Clear of the double rule at the head of journal's page.
@@ -1393,12 +1395,16 @@ function stillHtml(spec) {
   const fonts = spec.fonts;
   const rtl = rtlOf(fonts);
   const said = wordsOf(rtl);
+  // Pop's fan of store screenshots, whose outer ones lean outward: mirrored()
+  // puts the first at the right in a film from right to left, and turns only
+  // what is turned in depth.
+  const way = rtl ? -1 : 1;
   const words = spec.words !== false;
   const m = Math.round(W * 0.0625);
   const mv = Math.max(44, Math.round(H * 0.11));
   const pic = spec.kind === "hero" && !safe ? (spec.screen ? "screen" : spec.shots && spec.shots.length ? "shots" : null) : null;
   const textW = Math.round(W * (safe ? 0.96 : pic ? (W / H > 2.2 ? 0.34 : 0.38) : 0.7));
-  const screens = safe ? storeScreens({ spec, safe, page, fam, t, below, top: Math.round(H * 0.54) }) : "";
+  const screens = safe ? storeScreens({ spec, safe, page, fam, t, below, top: Math.round(H * 0.54), way }) : "";
   // The store shows the app's icon and name by a picture with its screens.
   const mark = below && words && spec.title ? null : spec.mark;
   const plated = Boolean(mark) && !mark.icon && (fam === "pop" || contrast(mark.ground || t.ground, t.ground) >= 1.4);
@@ -1421,7 +1427,7 @@ function stillHtml(spec) {
     const img = `<div class="st-mark${mark.icon ? " icon" : ""}" style="width:${mw}px;height:${mh}px"><img src="${esc(mark.file)}" alt=""></div>`;
     markHtml = plated ? `<div class="lg-plate" style="background:${mark.ground};padding:${Math.max(16, Math.round(0.3 * mh))}px ${Math.max(28, Math.round(0.12 * mw + 20))}px">${img}</div>` : img;
   }
-  const name = !mark && spec.name && !(below && words && spec.title) ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;font-size:${Math.round(H * (tile ? 0.2 : safe ? 0.14 : 0.07))}px">${said.words(spec.name)}</div>` : "";
+  const name = !mark && spec.name && !(below && words && spec.title) ? `<div class="head st-name" data-fit data-min="28" style="width:${tile ? Math.round(W * 0.8) : textW}px;${safe ? `height:${Math.round(H * 0.15)}px;` : ""}font-size:${Math.round(H * (tile ? 0.2 : safe ? 0.14 : 0.07))}px">${said.words(spec.name)}</div>` : "";
   const titleSize = Math.max(40, Math.round(H * (safe ? 0.2 : pic ? 0.08 : 0.1)));
   // Over the screens the words have less than half of the safe part. They
   // begin a little under its edge, as the accents of capitals and the marks of
@@ -1464,7 +1470,7 @@ function stillHtml(spec) {
     const cards = shots.map((s, i) => {
       const c = laid[i];
       const off = i - mid;
-      const turn = column ? "none" : fam === "pop" ? `rotate(${off * 4}deg)` : fam === "gridline" ? "none" : `perspective(2200px) rotateY(${-off * 14}deg)`;
+      const turn = column ? "none" : fam === "pop" ? `rotate(${off * way * 4}deg)` : fam === "gridline" ? "none" : `perspective(2200px) rotateY(${-off * 14}deg)`;
       return `<div class="st-shot" style="left:${Math.round(x0 + c.x)}px;top:${Math.round(mv + c.y)}px;width:${Math.round(c.w)}px;height:${Math.round(c.h)}px;transform:${turn};z-index:${10 - Math.abs(Math.round(off * 2))};border-radius:${Math.round(Math.min(c.w, c.h) * 0.07)}px"><img src="${esc(s.file)}" alt=""></div>`;
     });
     product = cards.join("");
@@ -1520,13 +1526,15 @@ ${shotStyle}
   const breaks = safe ? `
     if (over()) el.style.overflowWrap = "anywhere";` : "";
   // Type that does not fit its box is made smaller, once, then the box hugs
-  // it. Descenders reach past a tight line box; that is not overflow.
+  // it. Descenders reach past a tight line box; that is not overflow, but for
+  // letters that join, whose dots reach under it, where what stands below or the
+  // end of the part every device shows is that near.
   const fit = String.raw`window.__fit = () => {
   for (const el of document.querySelectorAll("[data-fit]")) {
     if (el.dataset.done) continue;
     const min = parseFloat(el.dataset.min) || 20;
     let size = parseFloat(getComputedStyle(el).fontSize);
-    const over = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + size * 0.2;
+    const over = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + size * ${safe && joined ? 0 : 0.2};
     openLines([el]);
     for (let i = 0; i < 80 && size > min && over(); i++) {
       size *= 0.96;
@@ -1544,7 +1552,7 @@ document.fonts.ready.then(() => window.__fit());`;
 <style>${fonts.css}${BASE_CSS(t, false, fonts, page)}
 ${ownCss}${look.css ? look.css(t) : ""}${extraCss(rtl, joined, lang)}</style></head>
 <body class="lk-${spec.look} fam-${fam} t-still${joined ? " joined" : ""}">
-<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, page) : groundHtml(fam, t, seed, false, page)}</div><div class="world">${ownBody}</div>
+<div class="stage"><div class="ground">${look.ground ? look.ground(t, seed, false, page, { covered: Boolean(safe && !below && screens) }) : groundHtml(fam, t, seed, false, page)}</div><div class="world">${ownBody}</div>
 <div class="post"><div class="vignette"></div><div class="grain"></div></div></div>
 ${fitTag()}<script>${fit}</script></body></html>`;
   return { html, W: page[0], H: page[1] };

@@ -10,12 +10,13 @@ const { spawn, spawnSync } = require("child_process");
 const { once } = require("events");
 const { findChrome, launch, openPage, evaluate } = require("../src/chrome");
 const { available, probe, readPixels } = require("../src/ffmpeg");
-const { makeStills, siteOn, heroWords, parseTargets, galleryClips, TARGETS } = require("../src/stills");
+const { makeStills, siteOn, isAddress, heroWords, parseTargets, galleryClips, TARGETS } = require("../src/stills");
 const motion = require("../src/motion");
 const { readBrand } = require("../src/brand");
 const { planFilm } = require("../src/plan");
 const { tmp, bigPicture, preload, noChromeHere } = require("./tmp");
 const { windowPart, stillPictures } = require("../src/stills");
+const { PLAIN } = require("../src/stand");
 const { stillHtml } = require("../src/motion");
 
 const skip = !findChrome() ? "Chrome not found" : !available() ? "ffmpeg not found" : noChromeHere;
@@ -75,6 +76,12 @@ test("the stills say the close's address as film.json has it, and the brand's ow
   assert.equal(siteOn({ site: "xn--ekerleme-mwb.com/tr" }, brand), "xn--ekerleme-mwb.com/tr");
   for (const close of [undefined, {}, { site: "" }]) assert.equal(siteOn(close, brand), "\u015fekerleme.com");
   assert.deepEqual([siteOn(undefined, null), siteOn(undefined, { host: "acme.example" })], ["", "acme.example"]);
+});
+
+test("a name that is only the site's address is known for one", () => {
+  for (const name of ["acme-notes.example", "Acme-Notes.example", "www.acme-notes.example", "https://acme-notes.example/"]) assert.ok(isAddress(name, ["acme-notes.example"]), name);
+  assert.ok(isAddress("\u015fekerleme.com", ["", "xn--ekerleme-mwb.com"]));
+  for (const name of ["Acme Notes", "acme-notes", "", "Booking.com"]) assert.ok(!isAddress(name, ["acme-notes.example", "", null]), name);
 });
 
 test("every look lays out a hero, a hero with no words and a tile", () => {
@@ -160,10 +167,10 @@ test("every look: the App Store's header has the logo and the words in the middl
 });
 
 // What stands where in the App Store's pictures, for each page of appstore():
-// { ink, plate, cards, rules }, the box of what its words draw, found by the
-// words alone in black on white, and those of the plate, the screens and the
-// lines on the ground. With `bright`, the number of the brightest dots in the
-// title's box of the page as it is.
+// { ink, plate, cards, rules, uprights }, the box of what its words draw, found
+// by the words alone in black on white, and those of the plate, the screens and
+// the lines on the ground, level and upright. With `bright`, the number of the
+// brightest dots in the title's box of the page as it is.
 async function laidOut(pages, { bright = false } = {}) {
   const browser = await launch({ W: 1920, H: 1280 });
   const found = [];
@@ -179,7 +186,7 @@ async function laidOut(pages, { bright = false } = {}) {
       const { page } = await openPage(browser, dir, { W: 1920, H });
       const { title, ...boxes } = await evaluate(page, `document.fonts.ready.then(() => {
         const of = (selector, take = () => true) => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect()).filter(take).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
-        return { title: of(".st-title")[0], plate: of(".lg-plate")[0] || null, cards: of(".st-shot,.st-win"), rules: of(".ground *", (box) => box.width > 100 && box.height < 4) };
+        return { title: of(".st-title")[0], plate: of(".lg-plate")[0] || null, cards: of(".st-shot,.st-win"), rules: of(".ground *", (box) => box.width > 100 && box.height < 4), uprights: of(".ground *", (box) => box.height > 100 && box.width < 4) };
       })`);
       let dots = 0;
       if (bright) {
@@ -210,7 +217,8 @@ async function laidOut(pages, { bright = false } = {}) {
 test("in every look the words of the App Store's pictures keep to the part every device shows, with their accents, and stand clear of the plate and the screens", { skip, timeout: 240_000 }, async () => {
   const said = [["Vietnamese capitals", { title: "ẨN SỐ Ở ĐÂY *ĐỂ LÀM*" }], ["Thai", { title: "ที่นี่มีทุกอย่างที่ *คุณต้องการ*", lang: "th" }],
     ["a long text", { lead: "Everything your team wrote this year", title: "in one place that answers questions about *every meeting, plan and decision* before anybody has to ask the person next to them again" }],
-    ["a long word", { title: "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz *jetzt*", lang: "de" }]];
+    ["a long word", { title: "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz *jetzt*", lang: "de" }],
+    ["Arabic", { title: "ملاحظات تفكر *معك* في كل مكان", lang: "ar", fonts: { ...fonts, stand: { ...PLAIN, rtl: true } } }]];
   const shot = (n) => ({ file: `shot-${n}.png`, w: 1206, h: 2622 });
   const cases = [];
   for (const look of Object.keys(motion.LOOKS)) for (const [i, [what, words]] of said.entries()) {
@@ -219,17 +227,24 @@ test("in every look the words of the App Store's pictures keep to the part every
     cases.push({ name: "appstore-search", look, what, page: appstore("appstore-search", look, { shots, ...words }) });
     if (i > 1) cases.push({ name: "appstore-search", look, what: `${what}, no screen`, page: appstore("appstore-search", look, { screen: null, ...words }) });
   }
+  // The name that stands in for a logo, as long as an opener's title may be.
+  for (const look of Object.keys(motion.LOOKS)) cases.push({ name: "appstore-header", look, what: "a long name", page: appstore("appstore-header", look, { mark: null, name: "EVERYTHING YOUR WHOLE TEAM WROTE THIS YEAR, IN ONE NOTEBOOK", title: "Notes for teams that write *everything* down and find it again" }) });
   const seen = await laidOut(cases.map(({ page }) => page));
   cases.forEach(({ name, look, what }, i) => {
-    const { ink, plate, cards, rules } = seen[i];
+    const { ink, plate, cards, rules, uprights } = seen[i];
     const { x, y, w, h } = Object.fromEntries(Object.entries(SAFE[name].safe).map(([key, px]) => [key, px / 2]));
     const label = `${name}, ${look}, ${what}: ${JSON.stringify(seen[i])}`;
     assert.ok(ink.left >= x - 2 && ink.right <= x + w + 2 && ink.top >= y - 2 && ink.bottom <= y + h + 2, `in the part, ${label}`);
-    // Pop's plate and gridline's have a hard shadow, 14 pixels deep.
-    if (plate) assert.ok(ink.top > plate.bottom + (["pop", "gridline"].includes(look) ? 14 : 0), `clear of the plate, ${label}`);
-    if (name === "appstore-search" && cards.length) assert.ok(ink.bottom <= Math.min(...cards.map((card) => card.top)), `over the screens, ${label}`);
+    // Pop's plate and gridline's have a hard shadow, 14 pixels deep. By a box
+    // round each the two can meet by a few pixels where nothing touches, as
+    // pop's plate leans and the accents of some typefaces stand higher.
+    if (plate) assert.ok(ink.top > plate.bottom + (["pop", "gridline"].includes(look) ? 14 - 8 : 0), `clear of the plate, ${label}`);
+    // Pop's screens have an outline of 5 px around the box that stands here.
+    if (name === "appstore-search" && cards.length) assert.ok(ink.bottom + 8 <= Math.min(...cards.map((card) => card.top)), `over the screens, ${label}`);
     if (name === "appstore-search" && !cards.length) assert.ok(Math.abs((ink.top + ink.bottom) / 2 - (y + h / 2)) < h * 0.1, `in the middle, ${label}`);
     if (name === "appstore-header") for (const rule of rules) assert.ok(cards.every((card) => card.top > rule.bottom || card.bottom < rule.top), `off the lines of the page, ${label}`);
+    // Journal's upright line would show over and under the phone on it.
+    if (name === "appstore-header" && look === "journal") assert.equal(uprights.length, cards.length ? 0 : 1, `no line behind a phone, ${label}`);
   });
 });
 
@@ -271,6 +286,22 @@ test("the App Store's pictures show no screenshot of Google Play and no address,
     [true, "", ["appstore-1.png"]],
     [true, "", ["appstore-1.png"]],
   ]);
+  // A site with no name of its own gives its address for one, which stands in
+  // for a logo in the other pictures alone.
+  const named = (brand, name) => {
+    asked.length = 0;
+    const file = path.join(dir, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...film, clips: [{ ...film.clips[0], scene: { type: "opener", title: name, text: "Notes that *think* with you" } }], brand: undefined }));
+    motion.stillHtml = (spec) => {
+      asked.push(spec);
+      return real(spec);
+    };
+    return makeStills(file, { targets: "og,appstore", out: path.join(dir, `stills-${name}`) }).finally(() => {
+      motion.stillHtml = real;
+    });
+  };
+  await named(null, "acme-notes.example");
+  assert.deepEqual(asked.map(({ safe, name }) => [Boolean(safe), name]), [[false, "acme-notes.example"], [true, ""], [true, ""]]);
   const left = "The App Store's pictures leave out the film's screenshots from Google Play, as Apple takes no picture that shows another platform.";
   assert.ok(made.notes.includes(left), made.notes.join("\n"));
   assert.ok(fs.readFileSync(path.join(dir, "stills", "STILLS.md"), "utf8").includes(left));
