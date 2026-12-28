@@ -9,6 +9,7 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { findChrome, chromeArgs, opened, OPENERS, UPDATER_HOST } = require("../src/chrome");
 const { runEasybrandkit } = require("../src/brand");
+const { signIns } = require("../src/signin");
 // Ends what the tests start and removes their temp folders: Chrome's too.
 const { tmp, longFolder, shortTmp, sh, noChromeHere, EASYBRANDKIT_START } = require("./tmp");
 const { noBus, privateBus } = require("./bus");
@@ -464,8 +465,8 @@ setTimeout(() => {
 });
 
 // A site behind a password prompt, as one that is still being built often is,
-// opens for a browser given its address with the user name and the password in
-// it. launch-film's own request goes to no such address (web.js, get), so Chrome
+// opens for a browser given the user name and the password, which launch-film
+// takes in its address. launch-film's own request goes to no such address (web.js, get), so Chrome
 // alone reads the page. Both of them stood in the run's lines and in film.json,
 // which go to others than the address does: into a log, and with the film.
 test("a site behind a password prompt is planned from its address with the user name and the password in it, and neither the run's lines nor its film.json and words.json hold them", { skip: (!findChrome() && "Chrome not found") || noChromeHere, timeout: 120_000 }, async (t) => {
@@ -650,8 +651,9 @@ function later() {
 // of tab n, else ACME and { read: "T<n>" }, once it has told the events of
 // during[n], each [method, params], as Chrome would while the words are
 // read. Every call is kept in calls as "<method> <tab>", the answer to a
-// dialog in dialogs as its params, and what a tab was asked to clear of an
-// origin in cleared; one the test did not plan fails with words that say
+// dialog in dialogs as its params, the address of each Page.navigate in
+// addresses, each Fetch.* in fetches as its method and params, and what a tab was
+// asked to clear of an origin in cleared; one the test did not plan fails with words that say
 // which and is kept in unexpected, so a third try, or a second after an
 // error that gets none, reads as what it is.
 // tell(n, method, params) has the browser send an event of tab n.
@@ -659,6 +661,8 @@ function reading(answers, { frames = {}, kept = {}, refusing = {}, failed = [], 
   const listeners = new Set();
   const calls = [];
   const dialogs = [];
+  const addresses = [];
+  const fetches = [];
   const cleared = [];
   const unexpected = [];
   const left = [...answers];
@@ -670,6 +674,7 @@ function reading(answers, { frames = {}, kept = {}, refusing = {}, failed = [], 
   let tabs = 0;
   const browser = {
     proxy,
+    signIns: signIns(),
     on: (fn) => listeners.add(fn),
     off: (fn) => listeners.delete(fn),
     send: async (method, params = {}) => {
@@ -683,10 +688,11 @@ function reading(answers, { frames = {}, kept = {}, refusing = {}, failed = [], 
         sessionId: `S${n}`,
         targetId: `T${n}`,
         call: async (method, params = {}) => {
-          if (!["Page.enable", "Network.enable", "Emulation.setDeviceMetricsOverride", "Page.navigate", "Page.getFrameTree", "Page.handleJavaScriptDialog", "Runtime.evaluate", "Network.clearBrowserCookies", "Network.clearBrowserCache", "Storage.clearDataForOrigin"].includes(method)) throw odd(`${method} in T${n}`);
+          if (!["Page.enable", "Network.enable", "Emulation.setDeviceMetricsOverride", "Page.navigate", "Page.getFrameTree", "Page.handleJavaScriptDialog", "Runtime.evaluate", "Network.clearBrowserCookies", "Network.clearBrowserCache", "Storage.clearDataForOrigin", "Fetch.enable", "Fetch.continueRequest", "Fetch.continueWithAuth"].includes(method)) throw odd(`${method} in T${n}`);
           calls.push(`${method} T${n}`);
           if (method === "Page.handleJavaScriptDialog") dialogs.push(params);
           if (method === "Storage.clearDataForOrigin") cleared.push(params);
+          if (method.startsWith("Fetch.")) fetches.push([method, params]);
           if (method === "Runtime.evaluate") {
             for (const [event, data] of during[n] || []) browser.tell(n, event, data);
             return { result: { value: seen[n] || { at: ACME, words: { read: `T${n}` } } } };
@@ -694,6 +700,7 @@ function reading(answers, { frames = {}, kept = {}, refusing = {}, failed = [], 
           if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "F", loaderId: `L${n}`, url: "chrome-error://chromewebdata/", unreachableUrl: frames[n] || ACME } } };
           if (method !== "Page.navigate") return {};
           if (!left.length) throw odd(`Page.navigate of ${params.url} in T${n}, once more than the test planned`);
+          addresses.push(params.url);
           const next = left.shift();
           const errorText = typeof next === "function" ? await next() : next;
           if (kept[n]) proxy.failed.push({ n: ++proxy.failedCount, key: kept[n], code: "ECONNREFUSED" });
@@ -706,17 +713,17 @@ function reading(answers, { frames = {}, kept = {}, refusing = {}, failed = [], 
       for (const listener of [...listeners]) listener({ sessionId: `S${n}`, method, params });
     },
   };
-  return { browser, proxy, calls, dialogs, cleared, unexpected };
+  return { browser, proxy, calls, dialogs, addresses, fetches, cleared, unexpected };
 }
 
 // The run's rule as navigate asks it: the addresses of `refused`, each with
 // why, are refused.
 const ruleRefusing = (refused = {}) => ({ judge: async (at) => refused[at] || "" });
 
-// navigate of ACME in the stand-in `one`, its outcome as { tab } or
+// navigate of ACME, or url, in the stand-in `one`, its outcome as { tab } or
 // { error }, one.ended telling whether it has come.
-function going(one, guard = ruleRefusing()) {
-  const outcome = navigate(one.browser, ACME, guard).then((tab) => ({ tab: tab.targetId }), (error) => ({ error }));
+function going(one, guard = ruleRefusing(), url = ACME) {
+  const outcome = navigate(one.browser, url, guard).then((tab) => ({ tab: tab.targetId }), (error) => ({ error }));
   outcome.then(() => (one.ended = true));
   return outcome;
 }
@@ -777,6 +784,33 @@ test("a page whose answer is an error of a connection Chrome closed itself is as
       assert.deepEqual(one.unexpected, []);
     }
   }
+});
+
+// The user name and the password of an address are given to the site as it asks
+// for them (signin.js), in the tab of a second try as in the first. A page
+// given without them gets none of these calls: every other test here lists the
+// calls it gets.
+test("a page behind a password prompt is asked for without the user name and the password in both tries, each tab told to ask for them and answered", { timeout: 20_000 }, async () => {
+  const one = reading(["net::ERR_CONNECTION_CLOSED", ""]);
+  const outcome = going(one, ruleRefusing(), "https://ann:s3cret@acme.example/en/");
+  await turns();
+  assert.deepEqual(one.addresses, ["https://acme.example/en/", "https://acme.example/en/"]);
+  const signed = (calls, n) => calls.toSpliced(3, 0, `Fetch.enable T${n}`);
+  assert.deepEqual(one.calls, [...signed(asking(1), 1), "Page.getFrameTree T1", "Target.closeTarget T1", ...signed(askingAgain(2), 2)]);
+  for (const [, params] of one.fetches) assert.deepEqual(params, { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, { urlPattern: "https://acme.example/*", requestStage: "Request" }], handleAuthRequests: true });
+  one.fetches.length = 0;
+  const question = (requestId, origin) => ({ requestId, request: { url: `${origin}/` }, authChallenge: { source: "Server", origin, scheme: "basic", realm: "Acme" } });
+  one.browser.tell(2, "Fetch.requestPaused", { requestId: "1", request: { url: "https://acme.example/en/" } });
+  one.browser.tell(2, "Fetch.authRequired", question("1", "https://acme.example"));
+  one.browser.tell(2, "Fetch.authRequired", question("2", "https://other.example"));
+  assert.deepEqual(one.fetches, [
+    ["Fetch.continueRequest", { requestId: "1" }],
+    ["Fetch.continueWithAuth", { requestId: "1", authChallengeResponse: { response: "ProvideCredentials", username: "ann", password: "s3cret" } }],
+    ["Fetch.continueWithAuth", { requestId: "2", authChallengeResponse: { response: "Default" } }],
+  ]);
+  one.browser.tell(2, "Page.loadEventFired");
+  assert.deepEqual(await outcome, { tab: "T2" });
+  assert.deepEqual(one.unexpected, []);
 });
 
 // A second failure is the run's, told in the words a first failure of the

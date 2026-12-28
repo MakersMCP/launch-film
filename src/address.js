@@ -35,6 +35,7 @@ const net = require("net");
 const dns = require("dns");
 const os = require("os");
 const util = require("util");
+const { unescape } = require("querystring");
 const { spawnSync } = require("child_process");
 const { domainToASCII, domainToUnicode } = require("url");
 
@@ -505,16 +506,57 @@ function withoutUser(raw) {
 }
 
 // An address with the user name and the password of the one a run was given,
-// where it is on the same scheme, host and port and has none of its own: the
-// page of a site behind a password prompt as its kit names it, since
+// where it is on the same scheme, host and port, or where a site given at http
+// goes on to, at https on the same host (signin.js), and has none of its own:
+// the page of a site behind a password prompt as its kit names it, since
 // easybrandkit 0.6.0 without the two. No address elsewhere gets them, as a
 // browser sends them nowhere else either.
 function withUser(raw, given) {
   const [url, from] = [readUrl(raw), readUrl(given)];
-  if (!url || !from || url.origin !== from.origin || url.username || url.password || (!from.username && !from.password)) return raw;
+  if (!url || !from || url.username || url.password || (!from.username && !from.password)) return raw;
+  const secure = readUrl(from.href);
+  if (secure.protocol === "http:") secure.protocol = "https:";
+  if (url.origin !== from.origin && url.origin !== secure.origin) return raw;
   url.username = from.username;
   url.password = from.password;
   return url.href;
+}
+
+// What finds a text however each letter of it is written: as it is or percent
+// coded, once and more, and a space as the plus sign a form writes too. Past
+// the first LETTERS_MOST, more than any password has, all up to the @ is taken,
+// as a pattern of 8000 letters, which an address can have, is none to V8.
+const LETTERS_MOST = 1000;
+function anyWay(text) {
+  const letters = Array.from(text);
+  const named = letters.slice(0, LETTERS_MOST).map((letter) => {
+    if (letter === " ") return "(?: |\\+|%(?:25)*2[0b])";
+    const coded = Array.from(Buffer.from(letter), (byte) => `%(?:25)*${byte.toString(16).padStart(2, "0")}`).join("");
+    return `(?:${letter.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}|${coded})`;
+  });
+  return `${named.join("")}${letters.length > LETTERS_MOST ? "[^@]*?" : ""}`;
+}
+
+// A value read of a page or of a kit, as its words are, without the user name
+// and the password of the address a run was given (given), in each text it
+// holds: https://ann:pw@acme.com/en is https://acme.com/en there, whichever
+// way the two are written. The site's server gets them and can write them into
+// its page. A name with no password counts only behind two slashes, as else it
+// can be somebody's mail address. Any other address stays as it is written: a
+// page that shows how one with a password looks says so in its own words.
+function withoutGiven(value, given) {
+  const url = readUrl(given);
+  if (!url || (!url.username && !url.password)) return value;
+  const two = `${url.username}${url.password && `:${url.password}`}`;
+  const before = url.password ? "(?:(?<![\\w.%-])|(?<=%(?:25){0,4}[0-9a-f]{2}))" : "(?<=//|%(?:25){0,4}2f%(?:25){0,4}2f)";
+  const ways = [...new Set([unescape(two), two])].map(anyWay).join("|");
+  const written = new RegExp(`${before}(?:${ways})(?:@|%(?:25)*40)`, "gi");
+  const clean = (one) => {
+    if (typeof one === "string") return one.replace(written, "");
+    if (Array.isArray(one)) return one.map(clean);
+    return one && typeof one === "object" ? Object.fromEntries(Object.entries(one).map(([key, held]) => [key, clean(held)])) : one;
+  };
+  return clean(value);
 }
 
 // An address's host as it is judged: in small letters, without the brackets
@@ -938,4 +980,4 @@ function guardFor(givenRaw, { refused = refusedAddresses("") } = {}) {
   return { given: given ? given.href : "", refused, judge, route, found, inside, addressesFor };
 }
 
-module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, endPastLookups, readUrl, withoutUser, withUser, atRefused, awayWhy, mixedAnswers, UNRESOLVED };
+module.exports = { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, sameHost, portOf, refusedAddresses, guardFor, endPastLookups, readUrl, withoutUser, withUser, withoutGiven, atRefused, awayWhy, mixedAnswers, UNRESOLVED };

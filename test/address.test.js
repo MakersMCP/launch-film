@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const dns = require("node:dns");
 const os = require("node:os");
 const test = require("node:test");
-const { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, refusedAddresses, guardFor, sameHost, withUser } = require("../src/address");
+const { isPublicAddress, heldIpv4, ownIp, kernel, interfacesUnread, notPublicByForm, refusedAddresses, guardFor, sameHost, withUser, withoutGiven } = require("../src/address");
 const CASES = require("./address-cases.json");
 
 // This machine's network interfaces as a server's, whose interface holds a
@@ -32,7 +32,7 @@ test("an IP address is on the public internet as the table shared with the other
   assert.equal(isPublicAddress("[2606:4700:4700::1111]"), true);
 });
 
-test("the user name and the password of the address given go to a page on the same scheme, host and port alone", () => {
+test("the user name and the password of the address given go to a page on the same scheme, host and port alone, and from http to the same host at https", () => {
   const given = "https://ann:s3%20cr%C3%A9t@staging.acme.com/";
   assert.equal(withUser("https://staging.acme.com/en/?a=1#top", given), "https://ann:s3%20cr%C3%A9t@staging.acme.com/en/?a=1#top");
   assert.equal(withUser("https://STAGING.acme.com:443/", given), given);
@@ -42,6 +42,34 @@ test("the user name and the password of the address given go to a page on the sa
     "https://staging.acme.com@evil.test/", "https://bob:own@staging.acme.com/", "file:///etc/passwd", "not an address", "",
   ]) assert.equal(withUser(page, given), page, page);
   for (const other of ["https://staging.acme.com/", "", undefined, null]) assert.equal(withUser("https://staging.acme.com/en/", other), "https://staging.acme.com/en/", String(other));
+  // A site given at http that went on to https, as its kit names it.
+  assert.equal(withUser("https://staging.acme.com/en/", "http://ann:pw@staging.acme.com/"), "https://ann:pw@staging.acme.com/en/");
+  assert.equal(withUser("https://staging.acme.com:8080/", "http://ann:pw@staging.acme.com:8080/"), "https://ann:pw@staging.acme.com:8080/");
+  for (const page of ["https://staging.acme.com:8443/", "https://acme.com/", "http://staging.acme.com:8080/"]) assert.equal(withUser(page, "http://ann:pw@staging.acme.com/"), page, page);
+});
+
+test("what a page or a kit holds is kept without the user name and the password of the address given, however they are written, and with every other address as it is", () => {
+  const given = "https://ann:s3%20cr%C3%A9t%25@staging.acme.com/";
+  const self = "https://staging.acme.com/en/";
+  for (const two of ["ann:s3 cr\u00e9t%", "ann:s3%20cr%C3%A9t%25", "ann:s3%20cr%c3%a9t%25", "ann:s3+cr\u00e9t%25", "ANN:S3%20CR%C3%A9T%25"]) {
+    assert.equal(withoutGiven(`At https://${two}@staging.acme.com/en/ now`, given), `At ${self} now`, two);
+    assert.equal(withoutGiven(`${two}@staging.acme.com`, given), "staging.acme.com", two);
+    let [link, plain] = [`https://${two}@staging.acme.com/en/`, self];
+    for (let times = 1; times <= 3; times++) {
+      [link, plain] = [link, plain].map(encodeURIComponent);
+      assert.equal(withoutGiven(`https://share.example/?u=${link}`, given), `https://share.example/?u=${plain}`, `${two}, coded ${times} times`);
+    }
+  }
+  // Every text a value holds, and nothing else of it.
+  const words = { title: "https://ann:pw@acme.com/", headings: [{ level: 1, text: "//ann:pw@acme.com" }], lang: null, of: [1, true] };
+  assert.deepEqual(withoutGiven(words, "https://ann:pw@acme.com/"), { title: "https://acme.com/", headings: [{ level: 1, text: "//acme.com" }], lang: null, of: [1, true] });
+  for (const text of ["https://user:word@acme.com", "joann:pw@acme.com", "ann@acme.com", "ann:pw", ""]) assert.equal(withoutGiven(text, "https://ann:pw@acme.com/"), text, text);
+  // A name alone is one only where an address has it.
+  assert.equal(withoutGiven("https://ann@acme.com/ and %2F%2Fann%40acme.com, write to ann@acme.com", "https://ann@acme.com/"), "https://acme.com/ and %2F%2Facme.com, write to ann@acme.com");
+  // An address with none of the two changes nothing.
+  for (const other of ["https://acme.com/", "", undefined]) assert.equal(withoutGiven(words, other), words);
+  const long = `ann:${"p.".repeat(4000)}`;
+  assert.equal(withoutGiven(`https://${long}@acme.com/ of me@acme.com`, `https://${long}@acme.com/`), "https://acme.com/ of me@acme.com");
 });
 
 test("an IPv6 address that holds an IPv4 one gives it, in every form", () => {

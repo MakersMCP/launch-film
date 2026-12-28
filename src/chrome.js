@@ -36,6 +36,7 @@ const crypto = require("crypto");
 const { spawn } = require("child_process");
 const { startProxy, keyOf, OWN_NAME } = require("./proxy");
 const { UNRESOLVED, withoutUser } = require("./address");
+const { signIns } = require("./signin");
 const confine = require("./confine");
 const { readDoc } = require("./doc");
 const { encoder } = require("./ffmpeg");
@@ -745,6 +746,9 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
     // with what it refused and the connections it could not make
     // (proxy.js), else null.
     proxy,
+    // The user names and the passwords of the sites it opens, as it is given
+    // them when a site asks (signin.js, words.js navigate), else null.
+    signIns: network ? signIns() : null,
     // Chrome is asked to close, so its helpers (the GPU, network and page
     // processes) end with it: killed outright, they went on writing to the
     // profile for seconds. One that has not gone in 3 s is killed. The

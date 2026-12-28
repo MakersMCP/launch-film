@@ -21,7 +21,7 @@ const { listen, claim, within, heldBackIn, shown, said, newPath, say, aftermath,
 const { paramsForm, takeParams, removedWords, endInTime, cut, cutJson } = require("../src/params");
 const { ArgumentError } = require("../src/errors");
 const { oneLine, saidPath, fromStart, placeIn, realOf } = require("../src/confine");
-const { readUrl, withoutUser, withUser } = require("../src/address");
+const { readUrl, withoutUser, withUser, withoutGiven } = require("../src/address");
 const { toJson, whereItBreaks } = require("../src/json");
 const { EASYBRANDKIT } = require("../src/pins");
 const { isBare } = require("../src/program");
@@ -1018,6 +1018,10 @@ async function makePlan(url, flags, run, inputs) {
     }
   }
   const brand = readBrand(brandFile);
+  // The page's own words in the kit, as an easybrandkit older than 0.6.0 read
+  // them, without the user name and the password of the address given, as
+  // the words read here are below: the site's page can hold them.
+  Object.assign(brand, withoutGiven({ name: brand.name, text: brand.text, description: brand.description, profiles: brand.profiles }, url));
   // A kit made from an App Store page carries the listing's description.
   if (!storeWords && brand.app && brand.stores[0]) storeWords = require("../src/store").wordsFromListing({ name: brand.name, description: brand.stores[0].description });
   let words;
@@ -1035,8 +1039,9 @@ async function makePlan(url, flags, run, inputs) {
       throw new Error(`${path.basename(brandFile)} gives the site's address as "${confine.said(withoutUser(brand.url), 120)}", which is not an http or https address: give a kit made from the site, or the page's words with --words`);
     }
     say(`Reading the words on the page...\n`);
-    words = await readWords(withUser(brand.url || url, url), { log: sayLine, guard: require("../src/web").run(), notes: unreached });
+    words = await readWords(withUser(brand.url || url, url), { log: (line) => sayLine(withoutGiven(line, url)), guard: require("../src/web").run(), notes: unreached });
   }
+  words = withoutGiven(words, url);
   // words.json holds no more than a plan given it with --words reads, and
   // the film is planned from what it holds (words.js, wordsText).
   const written = wordsText(words);
@@ -1064,7 +1069,7 @@ async function makePlan(url, flags, run, inputs) {
   const tried = list.map((a) => `The page tried to open ${a.length > 120 ? `${a.slice(0, 120)}...` : a}, which is not a web address: ` +
     `${linux ? "it was not opened." : "Chrome hands such an address to the system, which may have opened a program for it."}`);
   if (more) tried.push(`The page tried to open such an address ${more} more time${more > 1 ? "s" : ""}: ${linux ? "none was opened." : "Chrome hands each to the system, which may have opened a program for it."}`);
-  for (const note of [...brand.notes, ...brand.unreached, ...unreached, ...tried, ...left]) say(`note: ${oneLine(note)}\n`);
+  for (const note of [...brand.notes, ...brand.unreached, ...unreached, ...tried, ...left]) say(`note: ${oneLine(withoutGiven(note, url))}\n`);
   say(`Planned ${film.clips.length} clips in the ${film.look} look: ${where(filmFile)}\n`);
   return { filmFile, film };
 }

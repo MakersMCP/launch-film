@@ -218,7 +218,23 @@ async function tabFor(browser) {
   await tab.call("Page.enable");
   await tab.call("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
   await tab.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  if (browser.signIns.any) await answerSignIns(browser, tab);
   return tab;
+}
+
+// Has the tab ask launch-film for the user name and the password a site wants,
+// and answers with those of the page's address (signin.js), its site's alone.
+// To be asked, launch-film has to be told of the documents the tab loads and
+// of all that is asked of the site itself, as a page can be open to all while
+// its style sheets and data are not; each waits until it is let go on. A
+// browser given no address with the two in it is told none of this.
+async function answerSignIns(browser, tab) {
+  browser.on((msg) => {
+    if (msg.sessionId !== tab.sessionId) return;
+    if (msg.method === "Fetch.requestPaused") tab.call("Fetch.continueRequest", { requestId: msg.params.requestId }).catch(() => {});
+    if (msg.method === "Fetch.authRequired") tab.call("Fetch.continueWithAuth", { requestId: msg.params.requestId, authChallengeResponse: browser.signIns.answer(msg.params) }).catch(() => {});
+  });
+  await tab.call("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, ...browser.signIns.patterns], handleAuthRequests: true });
 }
 
 // What the page in tab is not read without, by the type Chrome gives its
@@ -483,6 +499,11 @@ function within(promise, by) {
 // page's load event came, or once LOAD_WAIT is up. A page that ends on
 // Chrome's error page is not read, and the error says why (failedWhy).
 //
+// The address is opened without the user name and the password it may have,
+// which Chrome gets as the site asks for them (answerSignIns), in each tab: a
+// page opened with them in its address cannot get its words by a relative
+// one, and every script on it reads them (signin.js).
+//
 // A page whose answer is one of the errors of chrome.js DROPPED, those of a
 // connection Chrome closed itself, is asked for once more, unless
 // launch-film ended it: the address it failed at is on the host this Chrome
@@ -522,6 +543,7 @@ function within(promise, by) {
 // lostFrom() (lostOf).
 async function navigate(browser, url, guard, by = null) {
   const run = { proxy: browser.proxy, url, guard };
+  const address = browser.signIns.openAs(url);
   let tab = await tabFor(browser);
   const answerBy = by ? by.answerBy : Date.now() + ANSWER_WAIT;
   const loadBy = Date.now() + LOAD_WAIT;
@@ -529,7 +551,7 @@ async function navigate(browser, url, guard, by = null) {
   let lost = lostOf(browser, tab);
   const before = run.proxy.failedCount;
   let since = 0;
-  const asked = tab.call("Page.navigate", { url });
+  const asked = tab.call("Page.navigate", { url: address });
   let { errorText } = await (by ? within(asked, answerBy) : asked);
   let at = errorText ? await failedAt(tab, url) : "";
   if (DROPPED.has(errorText) && !(updaterWhy(at) || (await guard.judge(at)) || proxyFailure(run.proxy, at, before))) {
@@ -543,7 +565,7 @@ async function navigate(browser, url, guard, by = null) {
       await tab.call("Network.clearBrowserCache");
       load = loadOf(browser, tab, loadBy);
       lost = lostOf(browser, tab);
-      return tab.call("Page.navigate", { url });
+      return tab.call("Page.navigate", { url: address });
     })(), answerBy));
     if (errorText) at = await failedAt(tab, url);
   }
