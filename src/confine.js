@@ -13,6 +13,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { oneFile } = require("./params");
 const { UNSHOWN, unneeded } = require("./unseen");
 
 function confined() {
@@ -140,11 +141,11 @@ function openedIn(base, fd, file) {
     }
   }
   try {
-    const opened = fs.fstatSync(fd, { bigint: true });
-    const now = fs.statSync(found(base, file), { bigint: true });
     // Windows can give a disk's number in 32 bits for a descriptor and in 64
     // for a name.
-    return Boolean(opened.ino) && opened.ino === now.ino && BigInt.asUintN(32, opened.dev) === BigInt.asUintN(32, now.dev);
+    const [opened, now] = [fs.fstatSync(fd, { bigint: true }), fs.statSync(found(base, file), { bigint: true })]
+      .map(({ dev, ino }) => ({ dev: BigInt.asUintN(32, dev), ino }));
+    return Boolean(opened.ino) && oneFile(opened, now);
   } catch {
     return false;
   }

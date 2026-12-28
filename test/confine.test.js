@@ -262,6 +262,34 @@ test("with LAUNCH_FILM_CONFINE set, a name where nothing was as it was looked at
   });
 });
 
+// So Node 22.12 to 22.16, 24.0 and 24.1 look at a file on Windows 11: with
+// LAUNCH_FILM_CONFINE set, no film was read there.
+test("with LAUNCH_FILM_CONFINE set, a file is read on macOS and Windows where a look at it by its name gives no disk, or its disk in 64 bits, and another file at its name is not", async () => {
+  const { film } = folders();
+  const copy = path.join(tmp(), "copy.png");
+  const { statSync } = fs;
+  const system = Object.getOwnPropertyDescriptor(process, "platform");
+  await confined("1", () => {
+    const shot = path.join(film, "shot.png");
+    assert.ok(!outside(film, "shot.png", "film.json"));
+    Object.defineProperty(process, "platform", { ...system, value: "win32" });
+    try {
+      for (const [look, read] of [[(st) => st, true], [(st) => ({ dev: 0n, ino: st.ino }), true], [(st) => ({ dev: st.dev + 2n ** 40n, ino: st.ino }), true], [(st) => ({ dev: 0n, ino: st.ino + 1n }), false], [(st) => ({ dev: st.dev + 1n, ino: st.ino }), false]]) {
+        fs.statSync = (at, options, ...rest) => {
+          const st = statSync(at, options, ...rest);
+          return st && options?.bigint ? look(st) : st;
+        };
+        fs.rmSync(copy, { force: true });
+        if (read) assert.equal(copyRead(shot, copy), true, String(look));
+        else assert.throws(() => copyRead(shot, copy), { message: `${shot} ${NONE("film.json")}` }, String(look));
+      }
+    } finally {
+      fs.statSync = statSync;
+      Object.defineProperty(process, "platform", system);
+    }
+  });
+});
+
 // The system goes up from the folder a link leads to, and path.resolve() from
 // the one the link is in: media/../shot.png is the film's own shot.png to
 // launch-film, whichever way media leads. It is judged by that path and opened
