@@ -192,7 +192,7 @@ function givenCuts(given) {
     } catch (err) {
       code = err.code;
     }
-    throw new Error(`--cuts "${cut(text)}" is not a list of seconds${code === "ENAMETOOLONG" ? ", and as a file's path it is longer than the system takes: give seconds such as 3.2,7.5, or a file with a shorter path" : " or a file"}`);
+    throw new Error(`--cuts "${cut(saidPath(text))}" is not a list of seconds${code === "ENAMETOOLONG" ? ", and as a file's path it is longer than the system takes: give seconds such as 3.2,7.5, or a file with a shorter path" : " or a file"}`);
   }
   return seconds;
 }

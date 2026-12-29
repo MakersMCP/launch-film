@@ -419,7 +419,7 @@ function oneTooMany(takes, rest) {
   const extra = rest[ARGUMENTS[takes] === "no arguments" ? 0 : 1];
   if (extra === undefined || (takes === "<url>" && !normaliseUrl(rest[0]))) return null;
   const address = /address/.test(ARGUMENTS[takes]) || /^\s*[a-z][a-z0-9+.-]*:\/\//i.test(extra);
-  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(address ? unsigned(extra) : extra)}" would not be read.`;
+  return `launch-film ${takes} takes ${ARGUMENTS[takes]}, so "${cut(address ? unsigned(extra) : saidPath(extra))}" would not be read.`;
 }
 
 // An example run as the run itself came: a command line after flags, the
@@ -1285,7 +1285,7 @@ async function main() {
     let r;
     if (/\.json$/i.test(rest[0])) {
       const filmFile = path.resolve(rest[0]);
-      if (!fs.existsSync(filmFile)) return fail(`${cut(rest[0])} is not a file`);
+      if (!fs.existsSync(filmFile)) return fail(`${cut(saidPath(rest[0]))} is not a file`);
       ready();
       r = await makeStills(filmFile, { targets: flags.for, log: sayLine });
     } else {

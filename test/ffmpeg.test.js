@@ -100,6 +100,8 @@ test("a failed run of ffmpeg says why: its words, the signal that ended it, or i
   assert.equal(why({ code: null, signal: "SIGKILL", stderr: "" }), "ffmpeg was stopped by SIGKILL, most often because the system ran out of memory");
   assert.equal(why({ code: null, signal: "SIGTERM", stderr: "" }, { name: "ffprobe" }), "ffprobe was stopped by SIGTERM");
   assert.equal(why({ code: 1, signal: null, stderr: "" }), "ffmpeg failed with exit code 1");
+  // As Windows ends a line.
+  assert.equal(why({ code: 1, signal: null, stderr: "a\r\nb\r\n" }), "ffmpeg failed: a | b");
 });
 
 // On a full disk ffmpeg 4.4.2 said a line again with its note that it had,
@@ -460,6 +462,11 @@ test("on Windows an ffmpeg that only starts another is ended with that one, as a
   const system = Object.getOwnPropertyDescriptor(process, "platform");
   const saved = [process.env.PATH, process.env.LAUNCH_FILM_FFMPEG];
   const started = [];
+  // One that was sent a signal takes a moment to be gone.
+  const ended = async (pid) => {
+    for (let i = 0; i < 250 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    return !alive(pid);
+  };
   Object.defineProperty(process, "platform", { ...system, value: "win32" });
   process.env.PATH = `${bin}${path.delimiter}${saved[0]}`;
   process.env.LAUNCH_FILM_FFMPEG = program;
@@ -468,13 +475,13 @@ test("on Windows an ffmpeg that only starts another is ended with that one, as a
     started.push(await pidIn(second));
     clip.kill();
     await assert.rejects(clip.end());
-    assert.ok(!alive(started[0]), "a clip given up");
+    assert.ok(await ended(started[0]), "a clip given up");
     clip.kill();
     fs.rmSync(second);
     const late = run(["-f", "null", "-"], { timeout: 2000 });
     started.push(await pidIn(second));
     assert.match((await late).stderr, /it took longer than 2 s/);
-    assert.ok(!alive(started[1]), "a run that takes too long");
+    assert.ok(await ended(started[1]), "a run that takes too long");
     assert.match(fs.readFileSync(asked, "utf8"), /^\/pid \d+ \/T \/F\n\/pid \d+ \/T \/F\n$/);
   } finally {
     Object.defineProperty(process, "platform", system);

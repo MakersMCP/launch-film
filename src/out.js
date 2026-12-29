@@ -641,10 +641,10 @@ function known(at) {
 // fails names no file, so what was written is said with it (save). Node 24's
 // fs.rmSync words its errors in its own way, "EACCES, Permission denied:
 // '<path>'", and with no code where it has none for it, ", Unknown error:
-// Read-only file system '<path>'".
+// Read-only file system '<path>'". Windows gives UNKNOWN for a share it cannot reach.
 function reason(err) {
   const text = String((err && err.message) || err);
-  const m = /^(?:(E[A-Z0-9]+)[:,]|, Unknown error:) (.+?)(?:, [a-z_]+(?: '.*)?|:? '.*)?$/s.exec(text);
+  const m = /^(?:(E[A-Z0-9]+|UNKNOWN)[:,]|, Unknown error:) (.+?)(?:, [a-z_]+(?: '.*)?|:? '.*)?$/s.exec(text);
   return m ? `${m[2].charAt(0).toLowerCase()}${m[2].slice(1)}${m[1] ? ` (${m[1]})` : ""}` : text;
 }
 

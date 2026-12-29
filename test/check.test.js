@@ -233,6 +233,8 @@ test("a cuts text that is no list of seconds is told as too long for a file's pa
     assert.throws(() => givenCuts(long), { message: `--cuts "${cut(long)}" is not a list of seconds, and as a file's path it is longer than the system takes: give seconds such as 3.2,7.5, or a file with a shorter path` });
   }
   for (const other of [path.join(dir, "no.json"), "3.2,7,5s"]) assert.throws(() => givenCuts(other), { message: `--cuts "${other}" is not a list of seconds or a file` });
+  // Without the user name and the password of a share's address.
+  assert.throws(() => givenCuts("//ann:PLANTED@files.example/x.json"), { message: '--cuts "//...@files.example/x.json" is not a list of seconds or a file' });
 });
 
 // --cuts is read as a file only where a regular file has its name, links

@@ -3642,3 +3642,24 @@ test("an --out on a share that Windows cannot reach is told as one that is not t
     }
   }
 });
+
+test("a file or a second film on a share is quoted without the user name and the password typed into its path, wherever a command names it", () => {
+  const dir = tmp();
+  write(dir, { "a.mp4": "read by none of these", "film.json": "{}" });
+  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
+  const at = "//ann:PLANTED@files.example/films/x.json";
+  const told = "//...@files.example/films/x.json";
+  for (const [args, said] of [
+    [["stills", at], `${told} is not a file`],
+    [["check", "a.mp4", at], `launch-film check takes one film, so "${told}" would not be read.`],
+    [["plan", "https://acme-notes.example", "--words", at], `--words ${told}: ${process.platform === "win32" ? "" : "no such file"}`],
+    // As Windows answers for a share it cannot reach.
+    [["plan", "https://acme-notes.example", "--words", at], `--words ${told}: unknown error (UNKNOWN)`],
+  ]) {
+    const stand = said.includes("UNKNOWN") ? ["--require", path.join(__dirname, "fixtures", "no-share.js")] : [];
+    const r = spawnSync(process.execPath, [...stand, cli, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000 });
+    assert.equal(r.status, 1, r.stderr);
+    assert.ok(r.stderr.includes(said), r.stderr);
+    assert.doesNotMatch(r.stdout + r.stderr, /PLANTED/);
+  }
+});
