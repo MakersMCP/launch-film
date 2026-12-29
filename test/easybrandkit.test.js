@@ -59,6 +59,8 @@ const NOT_ON_NPM = 'process.stderr.write("npm error code E404\\nnpm error 404 No
 const WRITES_KIT = 'require("fs").mkdirSync(params.out, { recursive: true }); require("fs").writeFileSync(params.out + "/brand.json", "{}");';
 const CANNOT_OPEN = 'process.stdout.write("Opening " + params.url + "...\\n"); process.stderr.write("easybrandkit: Could not open " + params.url + ": net::ERR_CONNECTION_REFUSED\\n"); process.exit(1);';
 const noShell = process.platform === "win32" && "the stand-in npx is a shell script";
+// The name npx is looked for by.
+const NPX = process.platform === "win32" ? "npx.cmd" : "npx";
 
 test("the easybrandkit to run: the one a path names, one on PATH that is no older than the least launch-film runs, else npm and then GitHub through npx", async () => {
   const dir = fs.realpathSync.native(tmp());
@@ -72,14 +74,16 @@ test("the easybrandkit to run: the one a path names, one on PATH that is no olde
     // fetched, which is said before any work, where its bare name was run
     // and failed once the plan was under way.
     assert.throws(() => easybrandkitCommands(), { message: `npx is not in your PATH's absolute folders, so easybrandkit cannot be fetched. ${INSTALL_HOW}` });
-    const npx = path.join(dir, "npx");
+    const npx = path.join(dir, NPX);
     fs.writeFileSync(npx, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const fetched = [[npx, "-y", `--package=${NPM_SPEC}`, "easybrandkit"], [npx, "-y", `--package=${GITHUB_SPEC}`, "easybrandkit"]];
     assert.deepEqual(easybrandkitCommands(), fetched);
     // One on PATH runs only from the least on: an older one, or one that
-    // gives no version, is passed over for npx.
+    // gives no version, is passed over for npx, as on Windows is each of
+    // these: Node starts no .cmd file, and there is no script behind it.
     const installed = path.join(dir, process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
-    for (const [answer, gives] of [[LEAST, [[installed]]], ["0.12.0", [[installed]]], ["1.0.0", [[installed]]], ["0.4.5", fetched], ["0.5.0", fetched], [`${LEAST}-beta.1`, fetched], ["", fetched], ["not a version", fetched]]) {
+    const runs = process.platform === "win32" ? fetched : [[installed]];
+    for (const [answer, gives] of [[LEAST, runs], ["0.12.0", runs], ["1.0.0", runs], ["0.4.5", fetched], ["0.5.0", fetched], [`${LEAST}-beta.1`, fetched], ["", fetched], ["not a version", fetched]]) {
       fs.writeFileSync(installed, `#!/bin/sh\n[ "$1" = --version ] && echo ${sh(answer)}\nexit 0\n`, { mode: 0o755 });
       assert.deepEqual(easybrandkitCommands(), gives, answer);
     }
@@ -176,8 +180,9 @@ test("the easybrandkit given, or named by LAUNCH_FILM_EASYBRANDKIT, is a path al
     // A blank value is refused, not taken for none.
     [" ", "names no file"],
     // A relative path is the option's, read from the folder the run is in;
-    // the variable is set once for every run and takes a full path.
-    [path.relative(process.cwd(), plain), run(plain), "is not a full path"],
+    // the variable is set once for every run and takes a full path. No
+    // relative path leads to another drive of Windows'.
+    ...[path.relative(process.cwd(), plain)].filter((rel) => !path.isAbsolute(rel)).map((rel) => [rel, run(plain), "is not a full path"]),
   ];
   if (process.platform !== "win32") {
     cases.push([program, [[program]]]);
@@ -248,7 +253,7 @@ test("an easybrandkit given as a command line, or as a program that is not easyb
 // to fetch easybrandkit with, as it takes npx only by its whole path.
 const withNpx = () => {
   const dir = tmp();
-  fs.writeFileSync(path.join(dir, "npx"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, NPX), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   return dir;
 };
 
@@ -552,6 +557,12 @@ test("an easybrandkit that Node ends on an error it did not catch is told by tha
   // An error it caught and told of, or that is none of Node's, is its own to tell.
   assert.equal(await failing("console.error('TypeError: passed over\\neasybrandkit: Could not open it.'); process.exitCode = 1;"), "easybrandkit failed (exit 1): TypeError: passed over easybrandkit: Could not open it.");
   assert.match(await failing("", "throw new Error('its \\u001b[2Jwords');"), /gave no version of easybrandkit's when asked with --version \(it ended with exit code 1: Error: its \\u001b\[2Jwords\), and /);
+  // On Windows Node ends each of those lines with CR LF, and the reason was
+  // told with a \r at its end.
+  const ended = (name) => `require("fs").writeSync(2, ${JSON.stringify(["node:internal/timers:541", "      throw error;", "", `${name}: its own words`, "    at down (easybrandkit.js:1:9)", "", "Node.js v22.22.1", ""].join("\r\n"))}); process.exit(1);`;
+  assert.equal(await failing(ended("RangeError")), "easybrandkit failed (exit 1): RangeError: its own words");
+  assert.match(await failing("", ended("Error")), /\(it ended with exit code 1: Error: its own words\), and /);
+  assert.equal(await failing("require('fs').writeSync(2, 'Passed over.\\r\\neasybrandkit: Could not open it.\\r\\n'); process.exit(1);"), "easybrandkit failed (exit 1): Passed over. easybrandkit: Could not open it.");
   // A hook NODE_OPTIONS names from the folder the run starts in is not in the
   // one easybrandkit starts in, so launch-film starts and easybrandkit does
   // not, where up to 0.3.5 it started in the run's folder too.
@@ -559,6 +570,20 @@ test("an easybrandkit that Node ends on an error it did not catch is told by tha
   const r = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "launch-film.js"), "plan", "https://acme-notes.example", "--out", path.join(dir, "film"), "--easybrandkit", file], { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...process.env, NODE_OPTIONS: "--require ./hook.js" } });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stderr, /^launch-film: --easybrandkit "[^"]+" gave no version of easybrandkit's when asked with --version \(it ended with exit code 1: Error: Cannot find module '\.\/hook\.js'\), and /);
+});
+
+// The two were taken out as they were given and decoded, so one coded, as in
+// the link a page shares itself by, went into the lines --verbose shows and
+// into the reason easybrandkit failed.
+test("easybrandkit's words are passed on without the user name and the password of the address given, however they are coded, as in a link that carries it", { skip: noChromeHere }, async () => {
+  const dir = tmp();
+  const fake = path.join(dir, "easybrandkit.js");
+  fs.writeFileSync(fake, `${EASYBRANDKIT_START}const link = "https://share.example/?u=" + encodeURIComponent(params.url);
+console.error("Read " + params.url + " and " + link + "\\neasybrandkit: Could not open " + encodeURI(link) + " of ann@acme.example."); process.exitCode = 1;`);
+  const lines = ["Read https://acme.example/ and https://share.example/?u=https%3A%2F%2Facme.example%2F", "easybrandkit: Could not open https://share.example/?u=https%253A%252F%252Facme.example%252F of ann@acme.example."];
+  let shown = "";
+  await assert.rejects(runEasybrandkit("https://ann:s3 cr\u00e9t@acme.example/", path.join(dir, "out"), { command: fake, log: (text) => (shown += text) }), { message: `easybrandkit failed (exit 1): ${lines.join(" ")}` });
+  assert.equal(shown, `${lines.join("\n")}\n`);
 });
 
 test("a bot check says what to do instead", { skip: noChromeHere }, async () => {
@@ -738,6 +763,23 @@ test("on Windows the script behind npx.cmd and easybrandkit.cmd is run with Node
   }
 });
 
+// npm puts a project's own easybrandkit.cmd in its node_modules/.bin, beside
+// the package, not above it as where it installs one for the whole machine:
+// the script behind it was not found, and the .cmd was refused as one that
+// could not be started, EINVAL, with the advice to give the path of the one
+// npm installed, which it is.
+test("on Windows the easybrandkit.cmd in a project's node_modules/.bin runs the easybrandkit beside it, given, named or on PATH", () => {
+  const modules = path.join(fs.realpathSync.native(tmp()), "node_modules");
+  const [bin, kit] = [path.join(modules, ".bin"), path.join(modules, "easybrandkit")];
+  for (const dir of [bin, kit]) fs.mkdirSync(dir, { recursive: true });
+  const cmd = path.join(bin, "easybrandkit.cmd");
+  const script = path.join(kit, "easybrandkit.js");
+  fs.writeFileSync(cmd, "", { mode: 0o755 });
+  fs.writeFileSync(script, VERSION_ONLY);
+  fs.writeFileSync(path.join(kit, "package.json"), JSON.stringify({ bin: { easybrandkit: "easybrandkit.js" } }));
+  for (const { said } of onWindows(bin, [{ given: cmd }, { named: cmd }, { given: "easybrandkit" }, {}])) assert.deepEqual(said, [[process.execPath, script]]);
+});
+
 // npm installs easybrandkit on Windows as easybrandkit.cmd, and a name
 // alone is looked for there with .com and .exe after it, the files Node
 // starts without a shell (program.js), so --easybrandkit easybrandkit, which
@@ -908,10 +950,12 @@ require(${brand}).runEasybrandkit("https://example.com", ${JSON.stringify(out)})
 });
 
 test("an easybrandkit Node refuses to start is told of with what to do", { skip: noChromeHere }, () => {
-  // Node throws for a .cmd file on Windows, where a missing command is an event.
+  // Node throws for a .cmd file on Windows, where a missing command is an
+  // event. This one gives its version, asked with spawnSync, and is refused
+  // as it is run.
   const brand = JSON.stringify(path.join(__dirname, "..", "src", "brand.js"));
-  const cmd = path.join(tmp(), process.platform === "win32" ? "easybrandkit.cmd" : "easybrandkit");
-  fs.writeFileSync(cmd, `#!/bin/sh\necho ${LEAST}\n`, { mode: 0o755 });
+  const cmd = path.join(tmp(), "easybrandkit.js");
+  fs.writeFileSync(cmd, VERSION_ONLY);
   const r = spawnSync(process.execPath, ["-e", `require("child_process").spawn = () => { throw Object.assign(new Error("spawn EINVAL"), { code: "EINVAL" }); };
 require(${brand}).runEasybrandkit("https://example.com", process.argv[1], { command: process.argv[2] }).catch((e) => process.stdout.write(e.message));`, tmp(), cmd], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);

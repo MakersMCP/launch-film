@@ -109,8 +109,8 @@ function film({ clips, brand = null, ...more }) {
   }
   const file = path.join(dir, "film.json");
   fs.writeFileSync(file, JSON.stringify({ version: 1, look: "launch", music: false, sfx: false, ...(brand ? { brand: "brand/brand.json" } : {}), ...more,
-    clips: clips.map((scene) => (scene.site ? { kind: "logo", seconds: 2, logo: "logo.svg", site: scene.site } : { kind: "scene", seconds: 2, scene })) }));
-  fs.writeFileSync(path.join(dir, "logo.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='100'><circle cx='50' cy='50' r='50' fill='#c33'/><rect x='120' y='20' width='280' height='60'/></svg>");
+    clips: clips.map((scene) => (scene.site ? { kind: "logo", seconds: 2, logo: "logo.png", site: scene.site } : { kind: "scene", seconds: 2, scene })) }));
+  fs.copyFileSync(path.join(__dirname, "fixtures", "acme", "logo-header.png"), path.join(dir, "logo.png"));
   return file;
 }
 // What is decided for a film on a computer: its lists, and what is noted.

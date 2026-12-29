@@ -14,7 +14,7 @@ const { readBrand } = require("../src/brand");
 const { readDoc, copyRead } = require("../src/doc");
 const { tell, tellPicture } = require("../src/media");
 const { available, probe } = require("../src/ffmpeg");
-const { onePlace, outside, placeOf } = require("../src/confine");
+const { onePlace, outside, placeOf, saidPath } = require("../src/confine");
 const { tmp } = require("./tmp");
 
 const fixture = path.join(__dirname, "fixtures", "acme");
@@ -329,4 +329,14 @@ test("a name with a .. after a link is judged and opened as the one file its pat
     assert.deepEqual(loaded.problems, [`"brand" "${names[0]}" ${NONE("film.json")}, ${RULE}`, `clips[0].image "${names[2]}" ${NONE("film.json")}, ${RULE}`, `clips[1].icon "${names[2]}" ${NONE("film.json")}, ${RULE}`]);
     assert.ok((await checkMusic(loaded)).problems[0].startsWith(`"music" "${names[1]}" ${NONE("film.json")}, ${RULE}`));
   });
+});
+
+test("a path that is a share's address is told without the user name and the password typed into it, and any other as it is", () => {
+  for (const [given, told] of [
+    ["//ann:pw@files.acme.example/films/a.mp4", "//...@files.acme.example/films/a.mp4"],
+    ["\\\\ann:p/w@files.acme.example\\films", "\\\\...@files.acme.example\\films"],
+    // As the whole path has it off Windows.
+    ["/ann:pw@files.acme.example/films", "/...@files.acme.example/films"],
+    ...["//files.acme.example/films", "/home/ann/day 1: cut/me@home.mp4", "//C:/films/me@home.mp4", "C:\\films\\me@home.mp4", "ann:notes@home.md"].map((same) => [same, same]),
+  ]) assert.equal(saidPath(given), told);
 });

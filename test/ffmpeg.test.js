@@ -7,11 +7,11 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { available, why, probe, readPixels, writePng, coverPng, mustRun, whole, ffmpegPath } = require("../src/ffmpeg");
+const { available, why, probe, readPixels, writePng, coverPng, run, runSync, mustRun, encoder, whole, ffmpegPath } = require("../src/ffmpeg");
 const { saidPath } = require("../src/confine");
 
 const skip = !available() ? "ffmpeg not found" : false;
-const { tmp, sh, alive, end, pidIn, lateWords } = require("./tmp");
+const { tmp, longFolder, sh, alive, end, pidIn, lateWords } = require("./tmp");
 
 test("a picture in a folder named like a numbered sequence is read and written as it is", { skip }, async () => {
   const base = tmp();
@@ -54,7 +54,8 @@ test("a picture is read as the one file it names, never a pattern of other files
     return path.join(base, name);
   };
   const red = [253, 0, 0];
-  const first = (file) => [...readPixels(file).data.subarray(0, 3)];
+  // ffmpeg 9.1 reads the red of a TGA as 252.
+  const first = (file) => [...readPixels(file).data.subarray(0, 3)].map((value) => (Math.abs(value - 253) < 3 ? 253 : value));
   // The picture named, red, and the one ffmpeg's pattern would read, blue.
   const shot = await colour("shot%d.tga", "red");
   await colour("shot1.tga", "blue");
@@ -80,6 +81,20 @@ test("a picture is read as the one file it names, never a pattern of other files
   assert.throws(() => readPixels(list), { message: `${list} could not be read as a picture (it is an HLS playlist, whose files ffmpeg would open wherever they are)` });
 });
 
+// Chocolatey's ffmpeg has no librsvg, and ffprobe then gives a whole SVG no size
+// and says nothing, as one with it does for an SVG cut short: a good logo was
+// told of as no picture.
+test("an SVG that ffmpeg cannot draw is told of as that, with what to give in its place, and one it can is read", { skip }, () => {
+  const draws = /^ V\S+ librsvg /m.test(spawnSync(ffmpegPath(), ["-hide_banner", "-decoders"], { encoding: "utf8" }).stdout);
+  const file = path.join(tmp(), "logo.svg");
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='10'><rect width='40' height='10' fill='#c33'/></svg>";
+  for (const text of [svg, svg.slice(0, -9)]) {
+    fs.writeFileSync(file, text);
+    if (draws && text === svg) assert.deepEqual([readPixels(file).width, ...readPixels(file).data.subarray(0, 4)], [40, 204, 51, 51, 255]);
+    else assert.throws(() => readPixels(file), { message: `${file} is an SVG that this ffmpeg cannot draw, most often because it was built without librsvg: give the picture as a PNG, such as the logo-01.png easybrandkit puts beside its logo-01.svg` });
+  }
+});
+
 test("a failed run of ffmpeg says why: its words, the signal that ended it, or its exit code", () => {
   assert.equal(why({ code: 1, signal: null, stderr: "a\nb\nc\nNo space left on device\n" }), "ffmpeg failed: b | c | No space left on device");
   assert.equal(why({ code: null, signal: "SIGKILL", stderr: "" }), "ffmpeg was stopped by SIGKILL, most often because the system ran out of memory");
@@ -92,7 +107,7 @@ test("a failed run of ffmpeg says why: its words, the signal that ended it, or i
 test("a run of ffmpeg that fills the disk names the disk, with what to do, and leaves out its notes of lines said again", () => {
   const stderr = "av_interleaved_write_frame(): No space left on device\n    Last message repeated 1 times\nError writing trailer of /films/acme/film.mp4: No space left on device\n";
   assert.equal(why({ code: 1, signal: null, stderr }, { out: "/films/acme/film.mp4" }), "ffmpeg failed: av_interleaved_write_frame(): No space left on device | " +
-    "Error writing trailer of /films/acme/film.mp4: No space left on device. The disk of /films/acme is full: free some room and run again");
+    `Error writing trailer of /films/acme/film.mp4: No space left on device. The disk of ${path.resolve("/films/acme")} is full: free some room and run again`);
   assert.equal(why({ code: 1, signal: null, stderr }), "ffmpeg failed: av_interleaved_write_frame(): No space left on device | Error writing trailer of /films/acme/film.mp4: No space left on device");
   // A file in a temp folder of the run's own, as a clip is, goes with the
   // run: the disk is named by the temp folder.
@@ -130,7 +145,7 @@ test("a picture cut short is told from a whole one", { skip }, async () => {
 // name alone from its folder, and a TGA read in a command that writes into
 // another folder is copied there first. The recorders stand in for ffmpeg and
 // ffprobe as each run goes, and note the longest word it was given.
-const noShell = process.platform === "win32" ? "the recorders are shell scripts" : skip;
+const noShell = process.platform === "win32" ? "the recorders are shell scripts" : process.platform === "darwin" ? "macOS takes no path of more than 1023 bytes" : skip;
 test("a picture whose path is longer than 1023 bytes, which ffmpeg 4.4 to 8 cut, is written and read as that same file, by its name alone from its folder, and no such path is handed to ffmpeg or ffprobe", { skip: noShell }, () => {
   const base = tmp();
   const deep = (from, bytes) => {
@@ -232,7 +247,9 @@ test("ffmpeg and ffprobe are started by their whole paths, so a program of eithe
 test("with LAUNCH_FILM_CONFINE set, a file a film.json names is opened at its real place and told of by its name", { skip: process.platform === "win32" && "links need rights on Windows" }, () => {
   const base = tmp();
   const film = path.join(base, "film");
-  const deep = path.join(film, "kept", ...Array.from({ length: 5 }, (_, i) => `${i}${"d".repeat(219)}`));
+  // macOS takes no path of more than 1023 bytes, so there this one is given whole too.
+  const mac = process.platform === "darwin";
+  const deep = path.join(film, "kept", ...Array.from({ length: mac ? 2 : 5 }, (_, i) => `${i}${"d".repeat(219)}`));
   fs.mkdirSync(deep, { recursive: true });
   const kept = { "shot.png": "\x89PNG\r\n\x1a\n", "look.tga": "a tga", "other": "a tga", "deep.tga": "a tga" };
   for (const [name, text] of Object.entries(kept)) fs.writeFileSync(path.join(name === "deep.tga" ? deep : path.join(film, "kept"), name), text, "latin1");
@@ -258,7 +275,7 @@ process.stdout.write(JSON.stringify(said));`;
     const lines = fs.readFileSync(log, "utf8").trim().split("\n");
     return Object.keys(links).map((_, i) => [lines[2 * i], lines[2 * i + 1]]);
   };
-  assert.deepEqual(given("1"), [[start, path.join(real, links["shot.png"])], [start, path.join(real, links["same.tga"])], [start, path.join(film, "other.tga")], [path.join(real, path.dirname(links["deep.tga"])), "./deep.tga"]]);
+  assert.deepEqual(given("1"), [[start, path.join(real, links["shot.png"])], [start, path.join(real, links["same.tga"])], [start, path.join(film, "other.tga")], mac ? [start, path.join(real, links["deep.tga"])] : [path.join(real, path.dirname(links["deep.tga"])), "./deep.tga"]]);
   assert.deepEqual(given(""), Object.keys(links).map((name) => [start, path.join(film, name)]));
 });
 
@@ -358,6 +375,50 @@ test("a picture past 1023 bytes in a folder that cannot be entered is told of as
   }
 });
 
+// Windows starts no program in a folder whose whole path takes 259 characters
+// or more, and says no more than that there is no such file: check and frames
+// told of an ffmpeg that was not there, or ended in Node's stack trace.
+test("on Windows ffmpeg is started in a folder whose whole path takes 258 characters, and one of 259 is refused with how much shorter it has to be", async () => {
+  const [goes, past] = [258, 259].map((length) => longFolder(tmp(), length));
+  const started = (cwd) => runSync(process.execPath, ["-p", "1"], { cwd }).status;
+  if (process.platform !== "win32") assert.equal(started(past), 0);
+  const system = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...system, value: "win32" });
+  try {
+    assert.equal(started(goes), 0);
+    const message = `ffmpeg cannot work in ${saidPath(past)}: Windows starts no program in a folder whose whole path takes more than 258 characters, and the one it would start in there takes 259. Give a folder whose path takes at least 1 fewer`;
+    assert.throws(() => started(past), { message });
+    // By itself, where what ffmpeg says of a film follows what it was doing.
+    await assert.rejects(mustRun(["-f", "null", "-"], "reading the picture", { cwd: past }), { message, short: true });
+  } finally {
+    Object.defineProperty(process, "platform", system);
+  }
+});
+
+// Where Windows gives a program up before it joined the program's pipes, each
+// of them fails after it, in an error of its own. One with no listener ended
+// launch-film in Node's stack trace.
+test("a program that cannot be started, and whose pipes fail after it, is told of in a sentence by a run and by an encoder", () => {
+  const gone = path.join(tmp(), "gone");
+  const steps = `const child_process = require("child_process");
+const { spawn } = child_process;
+child_process.spawn = (program, args, options) => {
+  const child = spawn(program, args, { ...options, cwd: ${JSON.stringify(gone)} });
+  for (const pipe of child.stdio) if (pipe) pipe.destroy(Object.assign(new Error("read ENOTCONN"), { code: "ENOTCONN" }));
+  return child;
+};
+const { run, encoder } = require(${JSON.stringify(path.join(__dirname, "..", "src", "ffmpeg.js"))});
+run(["-f", "null", "-"]).then(async (r) => {
+  const clip = encoder({ output: ${JSON.stringify(path.join(gone, "clip.mp4"))} });
+  const said = await clip.write(Buffer.alloc(1)).then(() => clip.end()).catch((err) => err.message);
+  console.log(JSON.stringify([r.code, r.stderr, said]));
+});`;
+  const r = spawnSync(process.execPath, ["-e", steps], { encoding: "utf8", timeout: 60_000, env: { ...process.env, LAUNCH_FILM_FFMPEG: process.execPath } });
+  assert.equal(r.status, 0, r.stderr);
+  const [code, said, encoded] = JSON.parse(r.stdout);
+  assert.deepEqual([code, said, encoded], [-1, `spawn ${process.execPath} ENOENT`, `ffmpeg failed: spawn ${process.execPath} ENOENT`]);
+});
+
 // A script in ffmpeg's place that leaves a program running, which holds what
 // ffmpeg writes to: a sound measured and a clip encoded waited for that
 // program's end with their work done.
@@ -385,6 +446,41 @@ test("a run of ffmpeg and an encoder end once ffmpeg has, though a program its s
     }
   }
   assert.equal(probe(video).width, 64);
+});
+
+// The ffmpeg.exe that Chocolatey puts on PATH only starts the real one, which
+// encoded on where Windows ended the first alone. A script plays that one here,
+// and another the taskkill that ends both.
+test("on Windows an ffmpeg that only starts another is ended with that one, as a clip is given up and as a run takes too long, and one that has ended is left alone", { skip: process.platform === "win32" && "the stand-ins are shell scripts", timeout: 60_000 }, async () => {
+  const dir = tmp();
+  const [bin, program, second, asked] = ["bin", "ffmpeg", "second.pid", "asked.log"].map((name) => path.join(dir, name));
+  fs.mkdirSync(bin);
+  fs.writeFileSync(program, `#!/bin/sh\nsleep 600 &\nprintf %s $! > ${sh(`${second}.part`)}\nmv ${sh(`${second}.part`)} ${sh(second)}\nwait\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "taskkill.exe"), `#!/bin/sh\necho "$*" >> ${sh(asked)}\nkill -9 "$2" "$(cat ${sh(second)})"\n`, { mode: 0o755 });
+  const system = Object.getOwnPropertyDescriptor(process, "platform");
+  const saved = [process.env.PATH, process.env.LAUNCH_FILM_FFMPEG];
+  const started = [];
+  Object.defineProperty(process, "platform", { ...system, value: "win32" });
+  process.env.PATH = `${bin}${path.delimiter}${saved[0]}`;
+  process.env.LAUNCH_FILM_FFMPEG = program;
+  try {
+    const clip = encoder({ output: path.join(dir, "clip.mp4") });
+    started.push(await pidIn(second));
+    clip.kill();
+    await assert.rejects(clip.end());
+    assert.ok(!alive(started[0]), "a clip given up");
+    clip.kill();
+    fs.rmSync(second);
+    const late = run(["-f", "null", "-"], { timeout: 2000 });
+    started.push(await pidIn(second));
+    assert.match((await late).stderr, /it took longer than 2 s/);
+    assert.ok(!alive(started[1]), "a run that takes too long");
+    assert.match(fs.readFileSync(asked, "utf8"), /^\/pid \d+ \/T \/F\n\/pid \d+ \/T \/F\n$/);
+  } finally {
+    Object.defineProperty(process, "platform", system);
+    ["PATH", "LAUNCH_FILM_FFMPEG"].forEach((name, i) => (saved[i] === undefined ? delete process.env[name] : (process.env[name] = saved[i])));
+    started.forEach((pid) => end(pid));
+  }
 });
 
 // The second launch-film waits for what a program left running says can end

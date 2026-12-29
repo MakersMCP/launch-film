@@ -42,7 +42,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
-const { track, letGo, full, reason, still, through, newPath } = require("./out");
+const { track, signal, letGo, full, reason, still, through, newPath } = require("./out");
 const { asGiven, copyRead } = require("./doc");
 const { short, programFile } = require("./programs");
 const { wholePath } = require("./program");
@@ -142,6 +142,11 @@ function wordsOf(text, names = new Map()) {
 // ffmpeg is handed as it is (see above).
 const PICTURE_PATH_MOST = 1023;
 
+// The most characters the whole path of a folder takes that Windows starts a
+// program in. In a longer one it says that there is no such file, as if ffmpeg
+// were not there.
+const START_MOST = 258;
+
 // The arguments ffmpeg or ffprobe is given for `args`, the folder it starts
 // in, what it said (words, as wordsOf gives it) with each name it was given
 // alone written back as that file's whole path, and done(), once it has ended.
@@ -221,6 +226,10 @@ function forFfmpeg(args, cwd = null) {
   try {
     for (let i = list.indexOf("-update"); i >= 0; i = list.indexOf("-update", i + 1)) shorten(i + 2);
     if (read) shorten(read);
+    if (process.platform === "win32" && at && at.length > START_MOST) {
+      throw Object.assign(new Error(`ffmpeg cannot work in ${newPath(at)}: Windows starts no program in a folder whose whole path takes more than ${START_MOST} characters, and the one it would start in there takes ${at.length}. ` +
+        `Give a folder whose path takes at least ${at.length - START_MOST} fewer`), { short: true });
+    }
   } catch (err) {
     done();
     throw err;
@@ -349,7 +358,7 @@ function why(r, { lines = 3, name = "ffmpeg", out = null } = {}) {
   // A name in them can hold a control character of its own, as a carriage
   // return that would write over the line: it is written escaped, and a line
   // with a long path in it is cut in the middle as a path is.
-  const own = String(r.stderr || "").trim().split("\n").filter((line) => line.trim() && !/^\s*Last message repeated \d+ times?\s*$/.test(line));
+  const own = String(r.stderr || "").trim().split(/\r?\n/).filter((line) => line.trim() && !/^\s*Last message repeated \d+ times?\s*$/.test(line));
   const said = own.slice(-lines).map(confine.saidPath).join(" | ");
   if (said) return `${name} failed: ${said}${out && (r.own || wordsOf(r.stderr).own).some((line) => /No space left on device/i.test(line)) ? `. ${full(out)}` : ""}`;
   if (r.signal) return `${name} was stopped by ${r.signal}${r.signal === "SIGKILL" ? ", most often because the system ran out of memory" : ""}`;
@@ -423,7 +432,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
       program = ffmpegPath();
     } catch (err) {
       if (p) p.done();
-      return err.given ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message, own: err.own || [] });
+      return err.given ? reject(err) : resolve({ code: -1, signal: null, stderr: err.message, own: err.own || [], short: err.short ? err.message : null });
     }
     const child = track(spawn(program, ["-hide_banner", "-nostats", "-loglevel", loglevel, "-n", ...p.args], { stdio: [input ? "pipe" : "ignore", "ignore", "pipe"], env: asTold(), ...(p.cwd ? { cwd: p.cwd } : {}) }));
     child.on("error", (err) => {
@@ -439,7 +448,7 @@ function run(args, { input = null, timeout = 0, loglevel = "error", cwd = null }
     if (timeout) {
       timer = setTimeout(() => {
         late = true;
-        child.kill("SIGKILL");
+        signal(child, "SIGKILL");
       }, timeout);
       timer.unref();
     }
@@ -663,7 +672,8 @@ function coverPng(from, output, W, H) {
 // A picture's size, from probe(): a file in which ffprobe finds no picture
 // (a text file, a page saved as .png) fails, where its size of 0 x 0 made a
 // clip that showed nothing, and so does one ffprobe could not read, with
-// its words.
+// its words. An SVG has no size where ffmpeg cannot draw it, as Chocolatey's
+// and Homebrew's cannot, and ffprobe says no word of why.
 function pictureSize(file) {
   const info = probe(file, { picture: true });
   if (!info.width || !info.height) throw new Error(`${confine.saidPath(file)} could not be read as a picture${info.failed ? ` (${info.failed})` : ""}`);
@@ -680,6 +690,7 @@ function readPixels(file, max = 0) {
   const r = runSync(ffmpegPath(), ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
     { timeout: 30_000, maxBuffer: width * height * 4 + 1024 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
+  if (info.codec === "svg" && !info.width) throw new Error(`${confine.saidPath(file)} is an SVG that this ffmpeg cannot draw, most often because it was built without librsvg: give the picture as a PNG, such as the logo-01.png easybrandkit puts beside its logo-01.svg`);
   if (stopped) throw stopped;
   if (short(r.error, "ffmpeg")) throw new Error(short(r.error, "ffmpeg"));
   const failed = r.status !== 0 ? unread(r, "ffmpeg") : null;
@@ -733,7 +744,7 @@ function encoder({ output, fps = 25, crf = 15, threads = 0 }) {
       await closed;
       if (ended.code !== 0) throw failed();
     },
-    kill: () => child.kill("SIGKILL"),
+    kill: () => signal(child, "SIGKILL"),
   };
 }
 

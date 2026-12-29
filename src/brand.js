@@ -9,6 +9,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
+const { withoutGiven } = require("./address");
 const { onPath, withoutOpeners, offTheDesktop } = require("./chrome");
 const { findProgram, wholePath, isBare } = require("./program");
 const { track, letGo, tempDir, tempEnv, closeFolder, release, stopping, save } = require("./out");
@@ -257,10 +258,12 @@ function somethingAt(file) {
 
 // On Windows npx and an installed easybrandkit are .cmd files. Node starts
 // one only through a shell, and a shell would read the & and % of an address
-// as its own, so the script behind it is run with Node, where it is found
-// next to the .cmd file, as npm puts it.
+// as its own, so the script behind it is run with Node, where npm puts it: in
+// the node_modules beside the .cmd file, or, in a project, in the one whose
+// .bin holds that.
 function scriptOfInstalled(cmd) {
-  const folder = path.join(path.dirname(cmd), "node_modules", "easybrandkit");
+  const at = path.dirname(cmd);
+  const folder = path.join(path.basename(at) === ".bin" ? path.dirname(at) : path.join(at, "node_modules"), "easybrandkit");
   try {
     const { bin } = JSON.parse(ofFile(path.join(folder, "package.json"), (fd) => fs.readFileSync(fd, "utf8")));
     const script = path.join(folder, typeof bin === "string" ? bin : bin.easybrandkit);
@@ -499,18 +502,11 @@ function runOnce(command, url, dir, log, namedBy = "") {
 // What a program that was given the address `url` writes, by whole lines, as it
 // can come in pieces: add(text) gives those that ended, and rest() what is left.
 // They go to a run's log, or say why it failed, so the user name and the password
-// an address may have are taken out of them: as `url` has them or decoded, where
-// they can hold a space, and those of any other address, in whichever spelling
-// (confine.js). A line longer than LINE_HELD is given as it comes.
+// an address may have are taken out of them: those of `url` however they are
+// written, as coded in another link (address.js withoutGiven), and those of any
+// other address (confine.js). A line longer than LINE_HELD is given as it comes.
 function unsigned(url) {
-  const [, given] = /^[^/?#]*\/\/([^/?#]*@)/.exec(url) || [];
-  const spelt = given ? [given] : [];
-  try {
-    if (given) spelt.push(decodeURIComponent(given));
-  } catch {
-    // It holds a % that encodes nothing.
-  }
-  const plain = (text) => confine.unsigned(spelt.reduce((all, one) => all.replaceAll(`//${one}`, "//"), text));
+  const plain = (text) => confine.unsigned(withoutGiven(text, url));
   let held = "";
   return {
     add(text) {
@@ -556,6 +552,8 @@ function lastLines() {
     add(text) {
       for (const [i, piece] of String(text).split("\n").entries()) {
         if (i > 0) {
+          // Node ends its own lines with CR LF on Windows.
+          line = line.replace(/\r$/, "");
           if (THROWN.test(line)) thrown = toldLine(line);
           lines.push(toldLine(line));
           if (lines.length > LINES_KEPT) lines.shift();

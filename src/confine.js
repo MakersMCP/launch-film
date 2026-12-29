@@ -208,11 +208,15 @@ const oneLine = (name) => String(name).replace(HIDDEN, (c) => {
 // middle when it is longer than `room`, as one made to slip past a check,
 // which runs to thousands of characters, is. A web address in it, as in a note
 // easybrandkit wrote in a kit, or as a path made from one, is said without the
-// user name and the password it may have (address.js withoutUser).
+// user name and the password it may have (address.js withoutUser), and so is a
+// path that is a share's address, //ann:pw@files.acme.com/films, of whose two
+// slashes the whole path has one off Windows. A password may hold a slash, and
+// "//C:/" is a disk.
 const SIGNED = /\b(https?:\/\/?)[^\s/?#]*@/gi;
+const SHARE = /^([\\/]{2})[^\\/:]*:(?!\d{0,5}[\\/])[^@]*@|^([\\/])[^\\/:]*:[^\\/@]*@/;
 const unsigned = (text, instead = "") => text.replace(SIGNED, `$1${instead}`);
 const said = (name, room = 100) => {
-  const text = unsigned(oneLine(name), "...@");
+  const text = unsigned(oneLine(name), "...@").replace(SHARE, "$1$2...@");
   const head = Math.round(room / 2);
   return text.length > room ? `${text.slice(0, head)}...${text.slice(-(room - head - 10))}` : text;
 };

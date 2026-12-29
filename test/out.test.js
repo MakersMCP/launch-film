@@ -9,8 +9,9 @@ const os = require("os");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
 const out = require("../src/out");
+const { available } = require("../src/ffmpeg");
 
-const { tmp, longFolder, farLink, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, preload, noChromeHere } = require("./tmp");
+const { tmp, longFolder, farLink, shortTmp, stillRunning, WAITS, alive, end, SAVES_PID, pidIn, sh, preload, noChromeHere } = require("./tmp");
 const noSignals = process.platform === "win32" && "POSIX signals";
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -300,7 +301,7 @@ async function withPartStuck(fn) {
 // folder it names, as the user's earlier files and folders have them, are
 // written with every control and bidi character escaped, where U+202E and
 // U+0085 stood in it as they were (the train's rule of 2026-12-16).
-test("the note of earlier files kept names them and their folder with every control and bidi character escaped", async () => {
+test("the note of earlier files kept names them and their folder with every control and bidi character escaped", { skip: process.platform === "win32" && "a file's name here holds characters Windows refuses" }, async () => {
   const hostile = "\u001b]0;title\u0007\u009b31m\u0085\u202e\u3164";
   const dir = path.join(tmp(), `out ${hostile}`);
   fs.mkdirSync(dir);
@@ -370,7 +371,7 @@ test("a commit that cannot finish puts every earlier file back", async () => {
   // The outputs go in the order they were named: film.mp4 aside, the new
   // one in, then the third move, the earlier frame aside, fails.
   await withRenameFailing([3], () => assert.rejects(out.within(dir, async (run) => make(run)),
-    /^Error: could not put the new files in .*: .*frames\/clip-1-a\.jpg: i\/o error \(EIO\)\. .* is as it was\.$/));
+    /^Error: could not put the new files in .*: .*frames[\\/]clip-1-a\.jpg: i\/o error \(EIO\)\. .* is as it was\.$/));
   assert.deepEqual(snap(dir), before);
 });
 
@@ -477,7 +478,8 @@ out.within(dir, async (run) => {
 });
 `;
   const r = spawnSync(process.execPath, ["-e", script, dir, String(kill), made ? "made" : ""], { encoding: "utf8", timeout: 20_000 });
-  assert.equal(r.signal, "SIGKILL", r.stderr);
+  // Windows has no signals: the process ends there with exit code 1.
+  assert.deepEqual([r.status, r.signal], process.platform === "win32" ? [1, null] : [null, "SIGKILL"], r.stderr);
 }
 
 test("a part folder left by a run killed while it put its files in place keeps the earlier files it had moved aside", async () => {
@@ -960,7 +962,7 @@ test("a folder asked for inside a file is refused as the file it is", () => {
 // make .../link/check: name too long (ENAMETOOLONG)", as if the folder given
 // had the long name.
 test("a link that leads to a folder that is not there is told as that, as the folder asked for and on the way to it, with where it leads, and nothing is made", () => {
-  const dir = tmp();
+  const dir = fs.realpathSync.native(tmp());
   write(dir, { afile: "the user's", "folder/film.mp4": "film" });
   const long = "日".repeat(99);
   // What the disk says of a name of 297 bytes: ext4 takes none, and NTFS
@@ -977,7 +979,8 @@ test("a link that leads to a folder that is not there is told as that, as the fo
     ["beside", "gone", `a link to ${gone}, a folder that is not there`],
     ["chain", "to-gone", `a link to ${gone}, a folder that is not there`],
     ["to-long", long, `a link to ${path.join(dir, long)}, a folder that is not there${why}`],
-    ["in-file", "afile/sub", `a link to ${path.join(dir, "afile", "sub")}, a folder that is not there: not a directory (ENOTDIR)`],
+    // Windows says of a path that goes on below a file only that it is not there.
+    ["in-file", "afile/sub", `a link to ${path.join(dir, "afile", "sub")}, a folder that is not there${process.platform === "win32" ? "" : ": not a directory (ENOTDIR)"}`],
     ["round", "round", "a link that never reaches a folder, through too many links one after another"],
   ]) {
     const link = path.join(dir, name);
@@ -997,7 +1000,7 @@ test("a link that leads to a folder that is not there is told as that, as the fo
 });
 
 test("a link to a folder the user may not look at is told by the system's reason, and never as a file", { skip: (process.platform === "win32" || process.getuid() === 0) && "a folder its user may not read" }, () => {
-  const dir = tmp();
+  const dir = fs.realpathSync.native(tmp());
   const locked = path.join(dir, "locked");
   fs.mkdirSync(path.join(locked, "films"), { recursive: true });
   const link = path.join(dir, "link");
@@ -1347,6 +1350,47 @@ ${WAITS}
   const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 20_000 });
   assert.equal(r.status, 1, r.stderr);
   assert.ok(await gone(Number(r.stdout)), "the child is gone");
+});
+
+// Windows ends one process alone, and what it started runs on: the ffmpeg.exe
+// that Chocolatey puts on PATH only starts the real one. Off Windows a script
+// plays the taskkill that ends both. easybrandkit, the one started with
+// { watch: true }, hears a Ctrl-C there itself, and removes its Chrome's profile
+// as it ends: npx, which starts it, is ended without it. The process here starts
+// its own detached, as Windows would end that with a Node that is no more.
+for (const [what, options] of [["ended with what it started itself", ""], ["ended alone where that ends by itself, as easybrandkit does", ", { watch: true }"]]) test(`on Windows a process the runs started is ${what}, as a run fails`, { timeout: 60_000 }, async () => {
+  const dir = tmp();
+  const [second, asked, bin] = ["second.pid", "asked.log", "bin"].map((name) => path.join(dir, name));
+  const first = `${SAVES_PID} savePid(${JSON.stringify(second)}, require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(WAITS)}], { stdio: "ignore", detached: true, windowsHide: true }).pid); ${WAITS}`;
+  const windows = process.platform === "win32";
+  if (!windows) {
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "taskkill.exe"), `#!/bin/sh\necho "$*" >> ${sh(asked)}\nkill -9 "$2" "$(cat ${sh(second)})"\n`, { mode: 0o755 });
+  }
+  const script = `
+const { spawn } = require("child_process");
+const out = require(${JSON.stringify(path.join(__dirname, "..", "src", "out.js"))});
+${windows ? "" : 'Object.defineProperty(process, "platform", { ...Object.getOwnPropertyDescriptor(process, "platform"), value: "win32" });'}
+const child = out.track(spawn(process.execPath, ["-e", ${JSON.stringify(first)}], { stdio: "ignore" })${options});
+const look = setInterval(() => {
+  if (!require("fs").existsSync(${JSON.stringify(second)})) return;
+  clearInterval(look);
+  process.stdout.write(String(child.pid));
+  out.exit(3);
+}, 20);
+${WAITS}
+`;
+  const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 30_000, env: { ...process.env, ...(windows ? {} : { PATH: `${bin}${path.delimiter}${process.env.PATH}` }) } });
+  const pid = await pidIn(second);
+  try {
+    assert.equal(r.status, 3, r.stderr);
+    assert.ok(await gone(Number(r.stdout)), "the process is gone");
+    if (!options) assert.ok(await gone(pid), "what it started is gone");
+    else if (windows) assert.ok(alive(pid), "what it started runs on");
+    if (!windows) assert.equal(fs.existsSync(asked) ? fs.readFileSync(asked, "utf8") : "", options ? "" : `/pid ${r.stdout} /T /F\n`);
+  } finally {
+    end(pid);
+  }
 });
 
 test("the check at the end of a test file sees a helper a test left running", { skip: process.platform !== "linux" && "/proc tells which processes the tests started" }, async () => {
@@ -3463,7 +3507,7 @@ console.log(JSON.stringify([fs.readFileSync(dir + "/copy/brand.json", "utf8"), w
 // The text of a link names the place as whoever made it wrote it. A .. in it
 // climbs from where the link before it leads.
 test("a link that leads nowhere is told with the place the system looks for, also where a .. in it comes after another link", { skip: noLinks }, () => {
-  const base = tmp();
+  const base = fs.realpathSync.native(tmp());
   write(base, { "deep/in/notes.txt": "n" });
   fs.symlinkSync(path.join("deep", "in"), path.join(base, "in"));
   fs.symlinkSync("in/../gone", path.join(base, "film"));
@@ -3495,10 +3539,11 @@ test("what stands where a run puts a folder or a file is told before its work, b
 });
 
 // A path can take thousands of bytes, and a refusal held one of 1,600 whole,
-// twice. Each is cut in the middle past 300 characters (src/confine.js).
+// twice. Each is cut in the middle past 300 characters (src/confine.js). macOS
+// takes no path of more than 1023.
 test("no refusal of the out folder's holds a long path whole", { skip: noLinks }, async () => {
   const base = tmp();
-  const deep = longFolder(base, 1600);
+  const deep = longFolder(base, process.platform === "darwin" ? 800 : 1600);
   const at = (...names) => path.join(deep, ...names);
   write(deep, { file: "a file", "film.mp4/notes.txt": "a folder", "full/film.mp4": "old film", "kit/brand.json": "{}", "lock/notes.txt": "n", [`lock/${out.LOCK}/notes.txt`]: "none" });
   fs.symlinkSync("none", at("gone"));
@@ -3581,4 +3626,19 @@ launch({ W: 100, H: 100, network: true }).then((browser) => {
   const r = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", timeout: 20_000, env: { ...process.env, TMPDIR: temp, LAUNCH_FILM_CHROME: standInChrome(tmp()), STAND_IN: "fetching", STAND_IN_SAW: path.join(tmp(), "saw") } });
   assert.deepEqual([r.status, r.stderr], [0, ""]);
   assert.ok(fs.lstatSync(path.join(left, "Default", "Preferences")).isFIFO(), "the pipe came to the name, and stays");
+});
+
+test("an --out on a share that Windows cannot reach is told as one that is not there, and one that refuses this user as that, without the password typed into it", { skip: !available() && "ffmpeg not found" }, () => {
+  const dir = tmp();
+  write(dir, { "a.mp4": "read only once --out is taken" });
+  const cli = path.join(__dirname, "..", "bin", "launch-film.js");
+  for (const [SHARE_ANSWERS, why] of [["UNKNOWN", "the drive or share is not there"], ["EPERM", "operation not permitted (EPERM)"]]) {
+    for (const given of ["//files.example/films", "//ann:PLANTED@files.example/films"]) {
+      const args = ["--require", path.join(__dirname, "fixtures", "no-share.js"), cli, "check", "a.mp4", "--out", given];
+      const r = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...process.env, SHARE_ANSWERS } });
+      assert.equal(r.status, 1, r.stderr);
+      assert.ok(r.stderr.includes("launch-film: cannot make ") && r.stderr.trimEnd().endsWith(`files.example${path.sep}films: ${why}`), r.stderr);
+      assert.doesNotMatch(r.stdout + r.stderr, /PLANTED/);
+    }
+  }
 });

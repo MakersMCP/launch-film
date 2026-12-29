@@ -74,12 +74,14 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { spawnSync } = require("child_process");
 const { oneLine, onePlace, saidPath, placeIn, realOf } = require("./confine");
 const { readDoc, asGiven, allAsGiven } = require("./doc");
 const { homeOf } = require("./given");
 const { holdWay, linkOnWay } = require("./links");
 const { writeAll } = require("./params");
 const { endPastLookups } = require("./address");
+const { findProgram, wholePath } = require("./program");
 
 const PART = /^\.launch-film-part-(\d+)-[0-9a-f]{8}$/;
 // The file a run makes first in each part folder, with that folder's own
@@ -269,7 +271,8 @@ function noFolder(target, help = "") {
   try {
     if (!lstat(at)) at = nearest(at);
   } catch (err) {
-    return `cannot make ${shownPath(target)}: ${reason(err)}`;
+    // What Windows answers of a share it does not reach, by no name of its own.
+    return `cannot make ${shownPath(target)}: ${err.code === "UNKNOWN" ? "the drive or share is not there" : reason(err)}`;
   }
   return lstat(at) && !isDir(at) ? `${shownPath(at)} is a file, not a folder${help && `: ${help}`}` : null;
 }
@@ -1895,9 +1898,17 @@ function release(dir) {
   drop(dir);
 }
 
+// Sends a process the signal `name`. On Windows any signal ends it outright and
+// alone, and the ffmpeg.exe that Chocolatey puts on PATH only starts the real
+// one, which went on writing: it is ended with all it started there. Not so
+// easybrandkit (track, watch), which hears a Ctrl-C itself where npx started it
+// and takes its Chrome and its folders with it. One that has ended is left, as
+// its number can be another's by then.
+const endsOwn = new WeakSet();
 function signal(child, name) {
   try {
-    child.kill(name);
+    const taskkill = process.platform === "win32" && !endsOwn.has(child) && child.pid && child.exitCode === null && child.signalCode === null && findProgram("taskkill");
+    if (!taskkill || spawnSync(taskkill, ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 5000, env: wholePath(process.env) }).status !== 0) child.kill(name);
   } catch {
     // Gone already.
   }
@@ -2147,13 +2158,20 @@ function endTheirs(list) {
 }
 
 // A process the runs stop with them: Chrome, ffmpeg, easybrandkit. With
-// watch, the processes it starts are stopped with it too (above).
+// watch, the processes it starts are stopped with it too (above). What went
+// wrong with one of its pipes is let go, as the process's own error or its end
+// says it: where Windows cannot start a program each pipe can fail as well, and
+// one that nothing listened to ended launch-film in Node's stack trace.
 function track(child, { watch: tree = false } = {}) {
+  for (const pipe of child?.stdio || []) pipe?.on("error", () => {});
   if (!child || !child.pid) return child;
   children.add(child);
   hook();
   child.once("exit", () => children.delete(child));
-  if (tree) watch(child);
+  if (tree) {
+    endsOwn.add(child);
+    watch(child);
+  }
   if (stopping) signal(child, "SIGKILL");
   else if (ending) signal(child, "SIGTERM");
   return child;
@@ -2371,5 +2389,5 @@ function noticed() {
   return said;
 }
 
-module.exports = { claim, begin, within, makeFolder, heldBackIn, shown, said, shownPath, newPath, say, aftermath, noticed, still, through, remove, tempDir, tempEnv, release, track, letGo, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
+module.exports = { claim, begin, within, makeFolder, heldBackIn, shown, said, shownPath, newPath, say, aftermath, noticed, still, through, remove, tempDir, tempEnv, release, track, signal, letGo, listen, exit, stopping: () => stopping, sweep, reason, full, save, copyPlain, pastDisk, linkEnd,
   socketFolder, closeProfile, closeFolder, socketFits, socketTemp, PART_NAME_MOST, PID_MOST, STALE, LOCK };
