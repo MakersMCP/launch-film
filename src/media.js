@@ -136,6 +136,11 @@ function tell(file) {
   });
 }
 
+// Whether ffmpeg wrote the Matroska or the WebM `file`, by the name of the
+// library that wrote it (MuxingApp), which stands near its start. The encoder
+// ffprobe gives can be a tag of the film it was made from.
+const byFfmpeg = (file) => looked(file, (fd) => /M\x80[\x80-\xff]Lavf/.test(readAt(fd, 0, 65536).toString("latin1")));
+
 // The -f that reads the picture `file` as the one kind it is, or null for
 // one of no kind told by its first bytes, which image2 reads by its name's
 // extension, as is one behind an ID3v2 tag. One that is no file, is empty or
@@ -181,4 +186,4 @@ function filmRefused(file, named) {
   }
 }
 
-module.exports = { tell, tellPicture, pictureList, listed, filmRefused, TABLE, SOUNDS, VIDEOS };
+module.exports = { tell, byFfmpeg, tellPicture, pictureList, listed, filmRefused, TABLE, SOUNDS, VIDEOS };

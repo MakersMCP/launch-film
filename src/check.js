@@ -256,8 +256,9 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
 
   // Length.
   const length = +duration.toFixed(3);
-  if (seconds) add("length", length >= seconds.min && length <= seconds.max ? "pass" : "fail", seconds.text, `${length} s`);
-  else add("length", "info", "", `${length} s`);
+  const lasts = `${length} s${info.stated ? `, though the file states ${+info.stated.toFixed(3)} s` : ""}`;
+  if (seconds) add("length", length >= seconds.min && length <= seconds.max ? "pass" : "fail", seconds.text, lasts);
+  else add("length", "info", "", lasts);
 
   // Black and still stretches. A black stretch is still too; it is told once.
   const black = judgeStretches("black", scan.black, duration, allow, frame);

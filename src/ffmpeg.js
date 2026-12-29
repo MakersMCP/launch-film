@@ -49,7 +49,7 @@ const { wholePath } = require("./program");
 // A file's name as a message says it: on one line, and cut when long, as a
 // film.json or brand.json can name anything (confine.js).
 const confine = require("./confine");
-const { tell, tellPicture } = require("./media");
+const { tell, byFfmpeg, tellPicture } = require("./media");
 
 // The ffmpeg and the ffprobe to run, read from the environment as each is
 // started, never as this file loads: makersmcp and MakersMCP-Api load the
@@ -494,11 +494,14 @@ function clock(text) {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
 }
 
-// Where the picture of a file ends by its packets: the end of the latest, in
-// the stream's own time, or 0 when its packets have no times. `opened` are
+// Where the stream `stream` of a file ends by its packets, its picture by
+// default: { end }, the end of the latest, in the stream's own time, or 0 when
+// its packets have no times, and { broken }, whether ffprobe's reader of
+// Matroska says a word as it reads the file through, as it does of one that
+// breaks off or whose bytes go wrong part way, and of no whole one. `opened` are
 // the arguments that open it.
-function lastPacket(file, opened) {
-  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
+function lastPacket(file, opened, stream = "v:0") {
+  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -508,7 +511,7 @@ function lastPacket(file, opened) {
     const [at, length] = line.split(",").map(Number);
     if (Number.isFinite(at)) end = Math.max(end, at + (Number.isFinite(length) ? length : 0));
   }
-  return end;
+  return { end, broken: r.own.some((line) => /^\[(?:in#\d+\/)?matroska,webm @ /.test(line)) };
 }
 
 // What ffprobe says of a file: its size, length, frame rate and sound, and
@@ -516,11 +519,13 @@ function lastPacket(file, opened) {
 // sound runs on past its picture ends its picture before the film ends. The
 // picture's own length is its stream's, which Matroska and WebM give only as
 // a DURATION tag, else where its last packet ends; the film's length when
-// none of them says. A picture, `picture` true, is opened as a picture
-// (pictureInput), anything else as a sound or a video (opening). Why it
-// could not be read, when that is not that it holds nothing, is `failed`.
+// none of them says. `stated` is the length the file states, where that is more
+// than a tenth of a second from its own (see below). A picture, `picture` true,
+// is opened as a picture (pictureInput), anything else as a sound or a video
+// (opening). Why it could not be read, when that is not that it holds nothing,
+// is `failed`.
 function probe(file, { picture = false } = {}) {
-  const none = { width: 0, height: 0, duration: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0 };
+  const none = { width: 0, height: 0, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0 };
   let opened;
   try {
     opened = picture ? pictureInput(file) : opening(file);
@@ -545,19 +550,28 @@ function probe(file, { picture = false } = {}) {
   const video = (info.streams || []).find((s) => s.codec_type === "video") || {};
   const sound = (info.streams || []).find((s) => s.codec_type === "audio") || null;
   const format = info.format || {};
-  const duration = Number(format.duration) || 0;
+  const stated = Number(format.duration) || 0;
+  let duration = stated;
+  const start = Number(format.start_time) || 0;
   const tag = Object.entries(video.tags || {}).find(([key]) => key.toUpperCase() === "DURATION");
   const own = Number(video.duration) > 0 ? Number(video.duration) : tag ? clock(tag[1]) : 0;
-  let shown = own > 0 ? own + (Number(video.start_time) || 0) - (Number(format.start_time) || 0) : 0;
+  let shown = own > 0 ? own + (Number(video.start_time) || 0) - start : 0;
   // A picture alone has no length to look for.
   if (!(shown > 0) && video.codec_type && duration) {
-    const end = lastPacket(file, opened);
-    if (end > 0) shown = end - (Number(format.start_time) || 0);
+    const { end, broken } = lastPacket(file, opened);
+    if (end > 0) shown = end - start;
+    // ffmpeg writes a Matroska's own length, and that tag, as it ends, going
+    // back in the file. Without them it states the length of the film it was cut
+    // from, as one written into a pipe, or the one it was to have, as one that
+    // was stopped, and a broken one counts what is lost: it lasts as long as what
+    // is in it.
+    if (shown > 0 && (broken || byFfmpeg(file))) duration = Math.max(shown, sound ? lastPacket(file, opened, "a:0").end - start : 0);
   }
   return {
     width: Number(video.width) || 0,
     height: Number(video.height) || 0,
     duration,
+    stated: Math.abs(stated - duration) > 0.1 ? stated : 0,
     picture: shown > 0 ? shown : duration,
     audio: Boolean(sound),
     fps: rate(video.avg_frame_rate) || rate(video.r_frame_rate),
@@ -676,6 +690,7 @@ function coverPng(from, output, W, H) {
 // and Homebrew's cannot, and ffprobe says no word of why.
 function pictureSize(file) {
   const info = probe(file, { picture: true });
+  if (info.codec === "svg" && !info.width) throw new Error(`${confine.saidPath(file)} is an SVG that this ffmpeg cannot draw, most often because it was built without librsvg: give the picture as a PNG, such as the logo-01.png easybrandkit puts beside its logo-01.svg`);
   if (!info.width || !info.height) throw new Error(`${confine.saidPath(file)} could not be read as a picture${info.failed ? ` (${info.failed})` : ""}`);
   return info;
 }
@@ -690,7 +705,6 @@ function readPixels(file, max = 0) {
   const r = runSync(ffmpegPath(), ["-v", "error", ...pictureInput(file), "-frames:v", "1", "-vf", `scale=${width}:${height}:flags=area,format=rgba`, "-f", "rawvideo", "-"],
     { timeout: 30_000, maxBuffer: width * height * 4 + 1024 });
   const stopped = stoppedSync(r, "ffmpeg", `reading ${confine.saidPath(file)}`);
-  if (info.codec === "svg" && !info.width) throw new Error(`${confine.saidPath(file)} is an SVG that this ffmpeg cannot draw, most often because it was built without librsvg: give the picture as a PNG, such as the logo-01.png easybrandkit puts beside its logo-01.svg`);
   if (stopped) throw stopped;
   if (short(r.error, "ffmpeg")) throw new Error(short(r.error, "ffmpeg"));
   const failed = r.status !== 0 ? unread(r, "ffmpeg") : null;

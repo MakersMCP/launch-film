@@ -645,7 +645,7 @@ test("a check next to a film in a folder it cannot write in names that folder", 
 // --out took them so up to 0.4.1, and a project can bring such a link too, so
 // it is refused as in the other kits (src/links.js).
 test("a check/, frames/ or stills/ beside the film that is a link is refused before any work, and so is a link given with --out, where the folder it leads to takes the files", { skip: process.platform === "win32" ? "links need rights on Windows" : skip }, async () => {
-  const dir = tmp();
+  const dir = fs.realpathSync.native(tmp());
   const file = await film(dir);
   fs.writeFileSync(path.join(dir, "film.json"), "{}");
   const elsewhere = tmp();
@@ -802,13 +802,39 @@ test("frames and check of a film whose sound runs on past its picture take their
   }
 });
 
+// ffmpeg writes the length of a Matroska or a WebM as it ends, going back in the
+// file. One it wrote into a pipe keeps that of the film it was cut from, and one
+// that was stopped the one it was to have: a film of 5 s passed a check for the 60
+// it stated. A web app writes one into a browser's recording, where the last
+// screen can stand to it, but not past where the file breaks off.
+test("a clip ffmpeg wrote into a pipe and a film that breaks off are checked for as long as what is in them, whatever length they state, and a browser's recording for the one it states", { skip }, async () => {
+  const dir = tmp();
+  const film = path.join(dir, "film.mkv");
+  await mustRun(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=2", "-f", "lavfi", "-i", "sine=f=440:r=48000:d=6", "-c:v", "libx264", "-g", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", film], "a test film");
+  const piped = (...args) => spawnSync(FFMPEG, ["-v", "error", ...args, "-c", "copy", "-f", "matroska", "-"]).stdout;
+  const silent = piped("-i", film, "-an", "-t", "6");
+  // The same by another program, by the name the file gives for what wrote it.
+  const recorded = Buffer.from(silent.toString("latin1").replace("Lavf", "Chrm"), "latin1");
+  for (const [name, bytes, length, states] of [["clip", piped("-t", "4", "-i", film), 4, 6], ["silent", silent, 2, 6], ["cut", piped("-i", film, "-t", "4"), 4],
+    ["recorded", recorded, 6], ["broken", recorded.subarray(0, recorded.length * 0.6), 1.2, 6]]) {
+    const file = path.join(dir, `${name}.mkv`);
+    fs.writeFileSync(file, bytes);
+    const r = await checkFilm(file, { out: path.join(dir, name), seconds: "6" });
+    const { status: found, found: words } = r.checks.find((c) => c.name === "length");
+    assert.ok(Math.abs(r.video.seconds - length) < 0.3, `${name}: ${r.video.seconds} s`);
+    assert.equal(found, length === 6 ? "pass" : "fail", name);
+    assert.match(words, new RegExp(`^${r.video.seconds} s${states ? `, though the file states ${states}(?:\\.0\\d*)? s` : ""}$`), name);
+  }
+});
+
 // ffmpeg's seek in an MPEG-TS, an MPEG-PS or a WTV goes by its clock alone: up to
 // 0.4.1 a still of one showed a later moment or a broken picture, and a film with
 // one key frame had none. The brightness of these films tells their moment, and
-// the folder's path is one ffmpeg is given pictures in by their names alone.
+// the folder's path is one ffmpeg is given pictures in by their names alone, where
+// the system takes such a path and starts ffmpeg in it.
 test("the stills of a film with no list of its key frames show the moments they name, more of them than one read takes, and a film with a single key frame has them all", { skip }, async (t) => {
   const dir = tmp();
-  const deep = longFolder(tmp(), 1100);
+  const deep = longFolder(tmp(), process.platform === "linux" ? 1100 : 200);
   const moments = Array.from({ length: 20 }, (_, i) => ({ at: 0.2 + i * 0.6, name: `s${i + 1}` }));
   for (const [name, kind, gop] of [["one.ts", "mpeg2video", 600], ["many.ts", "mpeg2video", 25], ["many.mpg", "mpeg2video", 25], ["many.wtv", "mpeg2video", 25], ["one.rm", "rv20", 600], ["one.mp4", "mpeg4", 600]]) {
     const film = path.join(dir, name);
