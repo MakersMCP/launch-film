@@ -14,7 +14,7 @@
 // - musicfit, which fits a track of the user's to the film: the runs a
 //   refusal of a short track gives (film.js), the skill and the README name
 //   its parameters for npx -y musicfit@<release> --params-once <file>.
-const EASYBRANDKIT = { release: "0.6.5", commit: "36e3a64219c3234d50083f04933d5a56e5af2a2b", least: "0.5.1" };
-const MUSICFIT = { release: "0.3.9" };
+const EASYBRANDKIT = { release: "0.6.6", commit: "e81a1099a8e3e8109515525697b4ecd4a808dbd6", least: "0.5.1" };
+const MUSICFIT = { release: "0.3.11" };
 
 module.exports = { EASYBRANDKIT, MUSICFIT };
