@@ -34,9 +34,16 @@ jobs:
         run: if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
       # It takes half a minute, and took 15 in a run that ended well, as
       # Ubuntu's servers can be slow.
+      # Where it crawls, the download is begun again after four minutes, as a new
+      # connection is mostly a quick one, and goes on from what is there; the third
+      # may take what is left of the step's time.
       - name: Install ffmpeg
         timeout-minutes: 30
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
+        run: |
+          sudo apt-get update
+          for i in 1 2; do sudo timeout 240 apt-get install -y --download-only ffmpeg && break; done
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -1
       - run: npm test
 
   # Ubuntu 22.04's ffmpeg 4.4.2, the oldest ffmpeg the kit runs on, as root.
@@ -51,7 +58,10 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       LAUNCH_FILM_TESTS_WITHOUT_CHROME: ffmpeg 4.4.2 in a container with no Chrome
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ffmpeg
+      - run: |
+          apt-get update
+          for i in 1 2; do timeout 240 apt-get install -y --no-install-recommends --download-only ffmpeg && break; done
+          apt-get install -y --no-install-recommends ffmpeg
         timeout-minutes: 30
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
