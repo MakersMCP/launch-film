@@ -3633,11 +3633,11 @@ test("an --out on a share that Windows cannot reach is told as one that is not t
   write(dir, { "a.mp4": "read only once --out is taken" });
   const cli = path.join(__dirname, "..", "bin", "launch-film.js");
   for (const [SHARE_ANSWERS, why] of [["UNKNOWN", "the drive or share is not there"], ["EPERM", "operation not permitted (EPERM)"]]) {
-    for (const given of ["//files.example/films", "//ann:PLANTED@files.example/films"]) {
+    for (const given of ["//files.example/work/films", "//ann:PLANTED@files.example/work/films"]) {
       const args = ["--require", path.join(__dirname, "fixtures", "no-share.js"), cli, "check", "a.mp4", "--out", given];
       const r = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...process.env, SHARE_ANSWERS } });
       assert.equal(r.status, 1, r.stderr);
-      assert.ok(r.stderr.includes("launch-film: cannot make ") && r.stderr.trimEnd().endsWith(`files.example${path.sep}films: ${why}`), r.stderr);
+      assert.ok(r.stderr.includes("launch-film: cannot make ") && r.stderr.trimEnd().endsWith(`files.example${path.sep}work${path.sep}films: ${why}`), r.stderr);
       assert.doesNotMatch(r.stdout + r.stderr, /PLANTED/);
     }
   }
@@ -3650,7 +3650,8 @@ test("a file or a second film on a share is quoted without the user name and the
   const at = "//ann:PLANTED@files.example/films/x.json";
   const told = "//...@files.example/films/x.json";
   for (const [args, said] of [
-    [["stills", at], `${told} is not a file`],
+    // Windows is asked for the folder of the pictures first.
+    [["stills", at], process.platform === "win32" ? `cannot make ${told.replace("x.json", "stills").replaceAll("/", "\\")}: the drive or share is not there` : `${told} is not a file`],
     [["check", "a.mp4", at], `launch-film check takes one film, so "${told}" would not be read.`],
     [["plan", "https://acme-notes.example", "--words", at], `--words ${told}: ${process.platform === "win32" ? "" : "no such file"}`],
     // As Windows answers for a share it cannot reach.
