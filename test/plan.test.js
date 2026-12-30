@@ -177,15 +177,14 @@ test("a plan tells the other sites the words near the page's top name, not its o
 test("a planned film.json loads without problems", () => {
   const brand = readBrand(path.join(fixture, "brand.json"));
   const film = planFilm(brand, words, { filmDir: fixture });
-  const file = path.join(fixture, ".film-test.json");
+  // In a copy of the kit: other test files read that one meanwhile.
+  const kit = path.join(tmp(), "kit");
+  fs.cpSync(fixture, kit, { recursive: true });
+  const file = path.join(kit, "film.json");
   fs.writeFileSync(file, JSON.stringify(film));
-  try {
-    const loaded = loadFilm(file);
-    assert.deepEqual(loaded.problems, []);
-    assert.equal(loaded.clips.length, film.clips.length);
-  } finally {
-    fs.rmSync(file, { force: true });
-  }
+  const loaded = loadFilm(file);
+  assert.deepEqual(loaded.problems, []);
+  assert.equal(loaded.clips.length, film.clips.length);
 });
 
 test("the language film.json names is that of every scene that names none", () => {
