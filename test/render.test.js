@@ -286,11 +286,14 @@ test("a film's level is set with one gain from what loudnorm measured, so a trac
   }
   const film = await soundAndPicture(dir, audio.mixFilm({ seconds, music: audio.trackBus({ left: track.L, right: track.R, seconds }), cues: [] }));
   const measured = await loudnormPass(film.wav, "loudnorm=I=-14:TP=-1.5:LRA=11");
-  // Each encode's filters, as a stand-in writes them down.
+  // Each encode's filters, as a stand-in writes them down, and its whole call.
   const said = path.join(dir, "said");
+  const called = path.join(dir, "called");
   const out = path.join(dir, "film.mp4");
-  const r = addSoundWith(standIn(`case " $* " in *" -map 1:a "*) for a do [ "$prev" = "-af" ] && printf '%s\\n' "$a" >> ${sh(said)}; prev=$a; done;; esac`), film, out);
+  const r = addSoundWith(standIn(`case " $* " in *" -map 1:a "*) printf '%s\\n' "$*" >> ${sh(called)}; for a do [ "$prev" = "-af" ] && printf '%s\\n' "$a" >> ${sh(said)}; prev=$a; done;; esac`), film, out);
   assert.equal(r.status, 0, r.stderr);
+  // With the coder ffmpeg took before 9.1, whose own can code one frame for ever where a sound begins after silence.
+  for (const call of fs.readFileSync(called, "utf8").trim().split("\n")) assert.ok(call.includes(" -c:a aac -aac_coder twoloop -b:a 192k "), call);
   const filters = fs.readFileSync(said, "utf8").trim().split("\n");
   for (const af of filters) assert.match(af, /^volume=-?[\d.]+dB,aformat=channel_layouts=stereo,aresample=192000,alimiter=/);
   assert.ok(Math.abs(Number(/^volume=(-?[\d.]+)dB/.exec(filters[0])[1]) - (-14 - measured.integrated)) < 0.01, `${filters[0]} after ${measured.integrated} LUFS`);

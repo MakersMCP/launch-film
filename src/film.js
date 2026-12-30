@@ -59,7 +59,10 @@ const FADE = 0.4;
 // toward -14, up or down, and the limiter set lower by what the encoded
 // film's true peak passed -1.7 dBTP, a fifth of a dB under TRUE_PEAK. Of
 // these encodes, TRIES at most, the one nearest -14 LUFS at TRUE_PEAK or
-// under is kept.
+// under is kept. The coder of the AAC encoder is named (AAC): the one ffmpeg
+// 9.1 takes by itself codes one frame for ever where a sound begins behind
+// silence (its issue 25580), and ffmpeg 5 to 9.0 take this one by themselves.
+const AAC = ["-c:a", "aac", "-aac_coder", "twoloop"];
 const LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11";
 const LUFS = -14;
 const TRUE_PEAK = -1.5;
@@ -681,7 +684,7 @@ async function outputProblem(out, given) {
   if (FILM_KINDS.has(kind)) return null;
   const work = tempDir("launch-film-work-");
   const write = (name) => run(["-f", "lavfi", "-i", "color=c=black:s=16x16:r=25", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-frames:v", "1", "-t", "0.04",
-    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", path.join(work, name)]);
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", ...AAC, "-movflags", "+faststart", path.join(work, name)]);
   try {
     // ffmpeg's own refusal is an exit code above 0: run() gives -1 for one
     // that could not be started, and a signal leaves the code null.
@@ -717,7 +720,7 @@ async function addSound({ video, wav, out, seconds, tries }) {
     const limiter = `aformat=channel_layouts=stereo,aresample=192000,alimiter=limit=${(10 ** (ceiling / 20)).toFixed(4)}:attack=1:release=50:level=false,aresample=48000`;
     try {
       await mustRun(["-f", "mov", "-i", video, "-f", "wav", "-i", wav, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", `volume=${gain.toFixed(2)}dB,${limiter}`,
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", seconds.toFixed(3), "-movflags", "+faststart", file], "adding the sound");
+        ...AAC, "-b:a", "192k", "-ar", "48000", "-t", seconds.toFixed(3), "-movflags", "+faststart", file], "adding the sound");
     } catch (err) {
       // An encode is named as the film it would become: its own name is a
       // work file's, which goes with the part folder.
