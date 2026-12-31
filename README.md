@@ -214,7 +214,7 @@ An agent can't watch a film or listen to it. `check` measures it with ffmpeg's o
 
 | check | passes when |
 | --- | --- |
-| size and frame rate | they match `--expect` |
+| size and frame rate | they match `--expect`; a phone's film that is stored lying and shown upright counts as it is shown |
 | length | it is within half a second of `--seconds`, or inside a range like `28-32` |
 | black, still picture, silence | there is no long stretch of one inside the film |
 | loudness | the integrated loudness is within 1 LU of `--lufs` |

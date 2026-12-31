@@ -445,6 +445,27 @@ test("a sound on one side alone, and one whose two sides take each other away, a
   assert.equal(await film("silent", "stereo|c0=0.1*c1|c1=0*c1"), null);
 });
 
+test("a film is measured as players show it: on its side where its file turns it, as a phone's upright one, and as it lies where only its frames name a turn", { skip }, async () => {
+  const dir = tmp();
+  const at = (name) => path.join(dir, name);
+  await mustRun(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=2", "-c:v", "libx264", "-g", "10", "-bf", "0", "-pix_fmt", "yuv420p", at("flat.mp4")]);
+  await mustRun(["-f", "mov", "-i", at("flat.mp4"), "-c", "copy", "-bsf:v", "h264_metadata=display_orientation=insert:rotate=90", at("frames.mp4")]);
+  const bytes = fs.readFileSync(at("flat.mp4"));
+  const matrix = bytes.indexOf("tkhd") + 44;
+  [0, 65536, 0, -65536, 0, 0, 180 * 65536].forEach((n, i) => bytes.writeInt32BE(n, matrix + 4 * i));
+  fs.writeFileSync(at("file.mp4"), bytes);
+  const seen = {};
+  for (const name of ["flat", "frames", "file"]) {
+    const checked = await checkFilm(at(`${name}.mp4`), { out: at(name), expect: name === "file" ? "180x320" : "320x180" });
+    assert.equal(status(checked, "size"), "pass", name);
+    const { stills } = await saveFrames(at(`${name}.mp4`), { out: at(`${name}-frames`) });
+    seen[name] = stills.map(({ file }) => fs.readFileSync(file).toString("base64"));
+  }
+  assert.ok(seen.flat.length > 1);
+  assert.deepEqual(seen.frames, seen.flat);
+  assert.notDeepEqual(seen.file, seen.flat);
+});
+
 test("a film with no sound fails a loudness check and only notes it otherwise", { skip }, async () => {
   const dir = tmp();
   const file = await film(dir, { audio: false });

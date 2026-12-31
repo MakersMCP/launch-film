@@ -514,7 +514,30 @@ function lastPacket(file, opened, stream = "v:0") {
   return { end, broken: r.own.some((line) => /^\[(?:in#\d+\/)?matroska,webm @ /.test(line)) };
 }
 
-// What ffprobe says of a file: its size, length, frame rate and sound, and
+// How a video's picture is shown, by what ffprobe says of its stream: its size without
+// the edges the file hides, on its side where the file turns it, as a phone's upright film
+// is stored lying, and `turned`, whether the file says at all how it is turned. ffmpeg knows
+// of hidden edges from its version 7.1 on, and shows them before.
+function shownAs(video) {
+  const sides = video.side_data_list || [];
+  const hidden = sides.find((side) => side.side_data_type === "Frame Cropping") || {};
+  const less = (size, ...edges) => Math.max(0, edges.reduce((left, edge) => left - (Number(hidden[`crop_${edge}`]) || 0), Number(video[size]) || 0));
+  const [width, height] = [less("width", "left", "right"), less("height", "top", "bottom")];
+  const named = sides.find((side) => side.side_data_type === "Display Matrix" || side.rotation !== undefined);
+  const turn = Number(named ? named.rotation : (video.tags || {}).rotate) || 0;
+  return { ...(Math.abs(Math.round(turn / 90)) % 2 ? { width: height, height: width } : { width, height }), turned: Boolean(named || turn) };
+}
+
+// The arguments that open `film` for its picture, of which its probe() says whether the
+// file has it `turned`. A picture's own frames can name a turn that the file does not, as
+// some television recordings' do: players show it as it lies, and ffmpeg from its version
+// 6.1 on turns each frame that names one. 6.1 itself also builds its filters again at each
+// that begins or ceases to: with a turn of 0 given for the whole picture, all name that.
+const openFilm = (film, turned) => [...(turned ? [] : ["-noautorotate", ...(/^n?6\.1\b/.test(available() || "") ? ["-display_rotation", "0"] : [])]), ...opening(film)];
+// And the filter that takes such a turn off what is written.
+const asItLies = (turned) => (turned ? [] : ["sidedata=mode=delete:type=DISPLAYMATRIX"]);
+
+// What ffprobe says of a file: its size as it is shown (shownAs()), length, frame rate and sound, and
 // `picture`, where its picture ends, from the film's start. A video whose
 // sound runs on past its picture ends its picture before the film ends. The
 // picture's own length is its stream's, which Matroska and WebM give only as
@@ -525,7 +548,7 @@ function lastPacket(file, opened, stream = "v:0") {
 // (opening). Why it could not be read, when that is not that it holds nothing,
 // is `failed`.
 function probe(file, { picture = false } = {}) {
-  const none = { width: 0, height: 0, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0 };
+  const none = { width: 0, height: 0, turned: false, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0 };
   let opened;
   try {
     opened = picture ? pictureInput(file) : opening(file);
@@ -534,7 +557,7 @@ function probe(file, { picture = false } = {}) {
     return { ...none, failed: `it ${err.why}` };
   }
   const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
-    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION",
+    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate:stream_side_data=side_data_type,rotation,crop_top,crop_bottom,crop_left,crop_right",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -568,8 +591,7 @@ function probe(file, { picture = false } = {}) {
     if (shown > 0 && (broken || byFfmpeg(file))) duration = Math.max(shown, sound ? lastPacket(file, opened, "a:0").end - start : 0);
   }
   return {
-    width: Number(video.width) || 0,
-    height: Number(video.height) || 0,
+    ...(picture ? { width: Number(video.width) || 0, height: Number(video.height) || 0, turned: false } : shownAs(video)),
     duration,
     stated: Math.abs(stated - duration) > 0.1 ? stated : 0,
     picture: shown > 0 ? shown : duration,
@@ -783,4 +805,4 @@ module.exports = {
   },
   ffmpegPath,
   ffprobePath,
-  available, opening, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, level, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+  available, opening, openFilm, asItLies, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, level, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };

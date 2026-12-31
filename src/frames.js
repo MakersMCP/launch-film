@@ -11,7 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { opening, writePicture, writePictures, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
+const { openFilm, asItLies, writePicture, writePictures, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
 const draw = require("./draw");
 const { saidPath } = require("./confine");
 const { within, reason } = require("./out");
@@ -77,11 +77,11 @@ function joinStretches(list, gap = 0.05) {
 // words of its own, as the EXIF of a Motion JPEG's does, which the notes list
 // among the filters' own, a line break in one and all: they are taken off
 // first.
-async function scanVideo(film, { work, duration }) {
+async function scanVideo(film, { work, duration, turned = true }) {
   const name = `.scan-video-${process.pid}.txt`;
   const notes = path.join(work, name);
   try {
-    await mustRun([...opening(path.resolve(film)), "-an", "-vf",
+    await mustRun([...openFilm(path.resolve(film), turned), "-an", "-vf",
       `metadata=mode=delete,scale=320:-2,scdet=threshold=100,blackdetect=d=0.04:pix_th=0.10:pic_th=0.98,freezedetect=n=-60dB:d=0.5,metadata=mode=print:file=${filterPath(name)}`,
       "-f", "null", "-"], "reading the picture", { cwd: work });
     const frames = [];
@@ -212,7 +212,7 @@ async function findCuts(film, { info, work, scan = null, given = null }) {
     cuts = clips.map((c) => ({ at: Number(c.start) || 0, hard: true, source, label: [c.kind, c.type].filter(Boolean).join(" ") }));
   } else {
     source = "picture";
-    const frames = (scan || (await scanVideo(film, { work, duration: info.duration }))).frames;
+    const frames = (scan || (await scanVideo(film, { work, duration: info.duration, turned: info.turned }))).frames;
     cuts = detectCuts(frames).map((c) => ({ ...c, source, label: c.hard ? "" : "soft" }));
   }
   cuts = cuts.filter((c) => c.at < stillSpan(info).end - 0.05).sort((a, b) => a.at - b.at);
@@ -254,20 +254,20 @@ const AT_ONCE = 16;
 
 // Saves a frame at each moment, none past `last` (stillSpan): [{ at, name }]
 // in, [{ file, at, label }] out.
-async function grabFrames(film, moments, dir, { last, ext = "jpg" }) {
+async function grabFrames(film, moments, dir, { last, ext = "jpg", turned = true }) {
   const stills = moments.map((m) => {
     const at = Math.max(0, Math.min(last, m.at));
     return { file: path.join(dir, `${m.name}.${ext}`), at: +at.toFixed(2), label: m.label || "", seek: ["-ss", at.toFixed(3)], none: `${saidPath(film)} has no picture at ${at.toFixed(2)} s` };
   });
-  const one = ["-frames:v", "1", "-q:v", "3"];
-  const read = (some) => writePictures(opening(film), some.map(({ file, seek, none }) => ({ file, none, args: [...seek, ...one] })), "saving a still");
-  const open = opening(film);
+  const open = openFilm(film, turned);
+  const one = [...asItLies(turned).flatMap((filter) => ["-vf", filter]), "-frames:v", "1", "-q:v", "3"];
+  const read = (some) => writePictures(open, some.map(({ file, seek, none }) => ({ file, none, args: [...seek, ...one] })), "saving a still");
   if (UNLISTED.has(open[open.indexOf("-f") + 1])) {
     for (let i = 0; i < stills.length; i += AT_ONCE) await read(stills.slice(i, i + AT_ONCE));
   } else {
     for (const s of stills) {
       try {
-        await writePicture([...s.seek, ...opening(film), ...one], s.file, "saving a still", { none: s.none });
+        await writePicture([...s.seek, ...open, ...one], s.file, "saving a still", { none: s.none });
       } catch (err) {
         // A film of another kind can have a list with one key frame in it, or
         // none, as a RealMedia: read from its start it has the picture.
@@ -345,7 +345,7 @@ async function saveFrames(file, { out = null } = {}) {
     } else {
       for (let i = 0; i < 12; i++) moments.push({ at: ((i + 0.5) * span.end) / 12, name: `still-${i + 1}` });
     }
-    const stills = await grabFrames(film, moments, run.part, { last: span.last });
+    const stills = await grabFrames(film, moments, run.part, { last: span.last, turned: info.turned });
     for (const s of stills) run.out(path.basename(s.file));
     stills.forEach((s, i) => (s.number = cuts.length > 1 ? `${Math.floor(i / 2) + 1}${i % 2 ? "B" : "A"}` : `${i + 1}`));
     await contactSheet(stills, run.out("sheet.jpg"), { title: `${path.basename(film)}  ${info.duration.toFixed(2)} S  ${info.width}X${info.height}` });

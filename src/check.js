@@ -254,7 +254,7 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   const fps = info.fps || 25;
   const frame = 1.5 / fps;
 
-  const scan = await frames.scanVideo(film, { work: job.part, duration });
+  const scan = await frames.scanVideo(film, { work: job.part, duration, turned: info.turned });
   const sound = info.audio ? await scanAudio(film, { work: job.part, duration, channels: info.channels }) : null;
   const { cuts, source } = await frames.findCuts(film, { info, work: job.part, scan, given: cutsGiven });
 
@@ -358,7 +358,7 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   const span = frames.stillSpan(info);
   const shots = frames.shotsOf(cuts, span.end);
   const temp = shots.map((s) => ({ at: frames.settled(s), name: `.cut-${process.pid}-${s.index}`, label: s.label }));
-  const stills = await frames.grabFrames(film, temp, job.part, { last: span.last });
+  const stills = await frames.grabFrames(film, temp, job.part, { last: span.last, turned: info.turned });
   stills.forEach((s, i) => {
     const c = cuts[i];
     s.number = String(c.index);
