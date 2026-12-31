@@ -43,7 +43,7 @@ const RULES = {
   // recordings lie within 10, and the empty side of a microphone on one input of two
   // 50 or more under the other. And how loud a sound is that is looked at for it.
   sides: 20,
-  heard: -60,
+  heard: -70,
   // Frames a cut may sit from its beat: on it, then near it.
   onBeat: 1,
   nearBeat: 2,

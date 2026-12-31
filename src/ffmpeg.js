@@ -557,7 +557,7 @@ function probe(file, { picture = false } = {}) {
     return { ...none, failed: `it ${err.why}` };
   }
   const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
-    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate:stream_side_data=side_data_type,rotation,crop_top,crop_bottom,crop_left,crop_right",
+    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate:stream_side_data_list",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
