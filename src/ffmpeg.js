@@ -500,7 +500,7 @@ function clock(text) {
 // Matroska says a word as it reads the file through, as it does of one that
 // breaks off or whose bytes go wrong part way, and of no whole one. `opened` are
 // the arguments that open it.
-function lastPacket(file, opened, stream = "v:0") {
+function lastPacket(file, opened, stream = "V:0") {
   const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
@@ -557,7 +557,7 @@ function probe(file, { picture = false } = {}) {
     return { ...none, failed: `it ${err.why}` };
   }
   const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
-    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate:stream_side_data_list",
+    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate:stream_disposition=attached_pic:stream_side_data_list",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -570,7 +570,8 @@ function probe(file, { picture = false } = {}) {
   } catch {
     return { ...none, failed };
   }
-  const video = (info.streams || []).find((s) => s.codec_type === "video") || {};
+  // A cover is no picture of the film's, and a file can hold it first.
+  const video = (info.streams || []).find((s) => s.codec_type === "video" && !(s.disposition || {}).attached_pic) || {};
   const sound = (info.streams || []).find((s) => s.codec_type === "audio") || null;
   const format = info.format || {};
   const stated = Number(format.duration) || 0;

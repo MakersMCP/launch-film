@@ -466,6 +466,36 @@ test("a film is measured as players show it: on its side where its file turns it
   assert.notDeepEqual(seen.file, seen.flat);
 });
 
+test("a film whose file holds a cover picture before its own is measured by its own", { skip }, async () => {
+  const dir = tmp();
+  const at = (name) => path.join(dir, name);
+  await mustRun(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", at("flat.mp4")]);
+  await mustRun(["-f", "lavfi", "-i", "color=c=red:s=120x120:d=1", "-frames:v", "1", at("cover.jpg")]);
+  await mustRun(["-f", "mov", "-i", at("flat.mp4"), "-f", "image2", "-i", at("cover.jpg"), "-map", "0:v", "-map", "1:v", "-c", "copy", "-disposition:v:1", "attached_pic", at("last.mp4")]);
+  // An Android phone writes what a file says of itself, where a cover stands too, ahead of
+  // its tracks, ffmpeg behind them: moved there in the index, which is the file's last box.
+  const all = fs.readFileSync(at("last.mp4"));
+  const boxes = (from) => {
+    const found = [];
+    for (let i = from; i + 8 <= all.length; i += all.readUInt32BE(i)) found.push({ type: all.toString("latin1", i + 4, i + 8), at: i, bytes: all.subarray(i, i + all.readUInt32BE(i)) });
+    return found;
+  };
+  const index = boxes(0).at(-1);
+  assert.equal(index.type, "moov");
+  const inside = boxes(index.at + 8);
+  const early = (box) => ["mvhd", "udta"].includes(box.type);
+  fs.writeFileSync(at("film.mp4"), Buffer.concat([all.subarray(0, index.at + 8), ...[...inside.filter(early), ...inside.filter((box) => !early(box))].map((box) => box.bytes)]));
+  const seen = {};
+  for (const name of ["flat", "film"]) {
+    const checked = await checkFilm(at(`${name}.mp4`), { out: at(name), expect: "320x180@25" });
+    assert.deepEqual([status(checked, "size"), status(checked, "frame rate")], ["pass", "pass"], name);
+    const { stills } = await saveFrames(at(`${name}.mp4`), { out: at(`${name}-frames`) });
+    seen[name] = stills.map(({ file }) => fs.readFileSync(file).toString("base64"));
+  }
+  assert.ok(seen.flat.length > 1);
+  assert.deepEqual(seen.film, seen.flat);
+});
+
 test("a film with no sound fails a loudness check and only notes it otherwise", { skip }, async () => {
   const dir = tmp();
   const file = await film(dir, { audio: false });
