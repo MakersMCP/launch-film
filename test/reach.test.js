@@ -258,8 +258,8 @@ test("a Chrome that sends a request past launch-film's proxy, or whose WebRTC se
   assert.deepEqual(own.asked, ["/", "/", "/"], "the page was opened in Chrome");
 });
 
-// The errors of a connection Chrome closed itself (chrome.js DROPPED).
-const FOUR = ["net::ERR_CONNECTION_CLOSED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED"];
+// The errors of a connection closed under Chrome (chrome.js DROPPED), one more on macOS.
+const FIVE = ["net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_ABORTED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED", ...(process.platform === "darwin" ? ["net::ERR_CONNECTION_RESET"] : [])];
 const HELPS = "so it was not used: a page could have it reach an address launch-film does not open without launch-film judging that address: lift that policy, or set LAUNCH_FILM_CHROME to Chrome's own program or to another Chrome";
 const PAST_FIRST = `Chrome does not send its requests through launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${HELPS}`;
 const PAST_OWN = `Chrome sends its requests for this machine's own addresses past launch-film's proxy, as a Chrome policy (ProxyMode, ProxySettings or ProxyBypassList) or a program that starts it with switches of its own makes it do, ${HELPS}`;
@@ -329,7 +329,7 @@ const ALL_THROUGH = { 1: ["through"], 2: ["through"], 3: ["through"], 4: ["throu
 // told as what it is, with the advice to run again before that of a Chrome
 // that sends its requests elsewhere; any other is told as before.
 test("an address of the start check that the proxy did not get, whose answer is an error of a connection Chrome closed itself, is asked for once more and passes only by coming to the proxy, and a second failure is told in the words of a first", { timeout: 20_000 }, async () => {
-  for (const errorText of FOUR) {
+  for (const errorText of FIVE) {
     for (const n of [1, 3]) {
       const one = checking({ ...ALL_THROUGH, [n]: [errorText, "through"] });
       assert.equal(await throughProxy(one.browser, one.proxy), null, `${errorText} at ${n}`);
@@ -365,7 +365,7 @@ test("an address of the start check that the proxy did not get, whose answer is 
 // the proxy does not listen, net::ERR_CONNECTION_REFUSED), as a page from
 // elsewhere tells no error at all.
 test("the start check asks no address again that the proxy got, that came past it, that failed in another way or that came from elsewhere, and says what it said before", { timeout: 20_000 }, async () => {
-  for (const errorText of FOUR) {
+  for (const errorText of FIVE) {
     const one = checking({ ...ALL_THROUGH, 2: [{ through: true, errorText }] });
     assert.equal(await throughProxy(one.browser, one.proxy), null, errorText);
     assert.deepEqual(one.asked, [1, 2, 3, 4], errorText);

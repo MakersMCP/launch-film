@@ -810,8 +810,11 @@ async function launch({ W = 1920, H = 1080, network = false, guard = null } = {}
 // 155 said of a request launch-film's proxy refused, could not make or ended
 // unanswered is none of these: net::ERR_TUNNEL_CONNECTION_FAILED and
 // net::ERR_EMPTY_RESPONSE (PROXY_SAID), net::ERR_HTTP_RESPONSE_CODE_FAILURE
-// and net::ERR_CONNECTION_RESET.
-const DROPPED = new Set(["net::ERR_CONNECTION_CLOSED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED"]);
+// and net::ERR_CONNECTION_RESET. On Windows and macOS the end of such a
+// connection can reach Chrome as a reset: it then says
+// net::ERR_CONNECTION_ABORTED of it there and net::ERR_CONNECTION_RESET here, a
+// word that stays the site's own on Linux.
+const DROPPED = new Set(["net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_ABORTED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED", ...(process.platform === "darwin" ? ["net::ERR_CONNECTION_RESET"] : [])]);
 
 // The browser that reads a site sends its requests through launch-film's
 // proxy, as it is started to (launch): asked before any page is opened, in

@@ -6,7 +6,7 @@ const net = require("net");
 const { fromHtml, decode, readWords, fromChrome, navigate, readPage, webPage } = require("../src/words");
 const fs = require("fs");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const { findChrome, chromeArgs, opened, OPENERS, UPDATER_HOST } = require("../src/chrome");
 const { runEasybrandkit } = require("../src/brand");
 const { signIns } = require("../src/signin");
@@ -618,9 +618,23 @@ test("a page that stops in the middle of its body and gives no more in 15 s is s
   assert.equal(said[0], "The page could not be fetched (it gave no answer in 15 s); reading it in Chrome.\n");
 });
 
-// The errors of a connection Chrome closed itself (chrome.js DROPPED).
-const FOUR = ["net::ERR_CONNECTION_CLOSED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED"];
+// The errors of a connection closed under Chrome (chrome.js DROPPED), one more on macOS.
+const RESET = "net::ERR_CONNECTION_RESET";
+const FIVE = ["net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_ABORTED", "net::ERR_SOCKET_NOT_CONNECTED", "net::ERR_CERT_VERIFIER_CHANGED", "net::ERR_NETWORK_CHANGED", ...(process.platform === "darwin" ? [RESET] : [])];
 const ACME = "https://acme.example/";
+
+// Chrome on macOS 15 answered a page whose site closed the connection in its TLS
+// handshake with net::ERR_CONNECTION_RESET, which on Linux is the site's own reset.
+test("a reset is one of the words of a connection closed under Chrome on macOS and on no other system", () => {
+  const chrome = path.join(__dirname, "..", "src", "chrome.js");
+  const words = (platform) => {
+    const r = spawnSync(process.execPath, ["-e", `Object.defineProperty(process, "platform", { value: ${JSON.stringify(platform)} }); console.log(JSON.stringify([...require(${JSON.stringify(chrome)}).DROPPED]));`], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const five = FIVE.filter((word) => word !== RESET);
+  assert.deepEqual(["linux", "win32", "darwin"].map(words), [five, five, [...five, RESET]]);
+});
 
 // Turns of the event loop, in which navigate goes on with what it was
 // answered or told.
@@ -755,7 +769,7 @@ test("a page whose answer is an error of a connection Chrome closed itself is as
   // What the proxy refused while the first try was made, as a request of
   // Chrome's own for the site's certificate, stays for the notes.
   const refusal = { what: "http://10.0.0.1/issuer.crt", why: "is at 10.0.0.1, an address not on the public internet", page: ACME };
-  for (const errorText of FOUR) {
+  for (const errorText of FIVE) {
     for (const before of [true, false]) {
       const second = later();
       const one = reading([errorText, second], { refusing: { 1: refusal } });
@@ -841,16 +855,16 @@ test("a page asked for once more that fails again is told as a page that failed 
 });
 
 // What launch-film's proxy or rule ended is not asked for again: an error of
-// another kind, the proxy's own answers among them, and one of the four
+// another kind, the proxy's own answers among them, and one of the five
 // where the address it failed at is refused by the rule or on the host this
 // Chrome opens nothing on, or where the proxy could not connect to it.
 test("a page whose answer is another error, the proxy's own among them, or one of a connection Chrome closed itself where launch-film refused the address or could not connect to it, is told as before and asked for once", { timeout: 20_000 }, async () => {
   const refused = { "https://intranet.example/": "is at 10.0.0.1, an address not on the public internet" };
   const cases = [];
-  for (const errorText of ["net::ERR_NAME_NOT_RESOLVED", "net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_RESET", "net::ERR_EMPTY_RESPONSE", "net::ERR_TUNNEL_CONNECTION_FAILED", "net::ERR_HTTP_RESPONSE_CODE_FAILURE", "net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_TIMED_OUT", "net::ERR_ABORTED", "net::ERR_PROXY_CONNECTION_FAILED"]) cases.push([errorText, errorText]);
+  for (const errorText of ["net::ERR_NAME_NOT_RESOLVED", "net::ERR_CONNECTION_REFUSED", RESET, "net::ERR_EMPTY_RESPONSE", "net::ERR_TUNNEL_CONNECTION_FAILED", "net::ERR_HTTP_RESPONSE_CODE_FAILURE", "net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_TIMED_OUT", "net::ERR_ABORTED", "net::ERR_PROXY_CONNECTION_FAILED"].filter((word) => !FIVE.includes(word))) cases.push([errorText, errorText]);
   // The proxy's own answers, said by why the proxy could not connect.
   for (const errorText of ["net::ERR_EMPTY_RESPONSE", "net::ERR_TUNNEL_CONNECTION_FAILED"]) cases.push([errorText, "net::ERR_CONNECTION_REFUSED", { kept: { 1: "acme.example:443" } }]);
-  for (const errorText of FOUR) {
+  for (const errorText of FIVE) {
     cases.push([errorText, "it led to https://intranet.example/, which is at 10.0.0.1, an address not on the public internet", { frames: { 1: "https://intranet.example/" } }]);
     cases.push([errorText, `it led to https://${UPDATER_HOST}/x, which is on ${UPDATER_HOST}, where launch-film's Chrome opens nothing because Chrome's own reports go there`, { frames: { 1: `https://${UPDATER_HOST}/x` } }]);
     cases.push([errorText, errorText, { kept: { 1: "acme.example:443" } }]);
@@ -942,7 +956,7 @@ test("a style sheet, a script or the data a script asks for of the page that the
     assert.deepEqual(one.unexpected, []);
     return tab;
   };
-  for (const errorText of FOUR) {
+  for (const errorText of FIVE) {
     const tab = await lostIn([""], [[1, "Network.requestWillBeSent", asked(1, "s1")], [1, "Network.loadingFailed", failed("s1", errorText)]]);
     assert.deepEqual(tab.lost(), { url: `${sheet}?s1`, kind: "style sheet", errorText }, errorText);
     const built = await lostIn([""], [[1, "Network.requestWillBeSent", askedScript(1, "j1")], [1, "Network.loadingFailed", failed("j1", errorText)]]);
@@ -1147,7 +1161,7 @@ test("a style sheet, a script or the data a script asks for of the page that the
 });
 
 // A page whose own style sheet or script, or the data its script asks for,
-// was lost to one of the four is read once more, in a new tab, the first one
+// was lost to one of the five is read once more, in a new tab, the first one
 // closed and its cookies, Chrome's HTTP cache and what it kept on its origin
 // cleared by a blank tab, its answer within the first reading's 60 s and its
 // load event waited for 30 s of its own. The second reading is judged by
@@ -1238,7 +1252,7 @@ test("a page whose own style sheet, script or data its script asks for the brows
   // Lost in the first reading alone, to each of the four, and come in the
   // second: the second reading's words, no note, the origin the first
   // reading ended at cleared.
-  for (const errorText of FOUR) {
+  for (const errorText of FIVE) {
     const { words, notes, one } = await twice([["j1", script, "Script", errorText]], [], { given: { seen: { 1: { at: "https://www.acme.example/home", words: { read: "T1" } } } } });
     assert.deepEqual([words, notes], [{ read: "T3" }, []], errorText);
     assert.deepEqual(one.calls, again, errorText);
