@@ -2,9 +2,10 @@
 // ─── check ─────────────────────────────────────────────────────────────────
 // A render checked by measurement, for agents that can neither watch it nor
 // listen to it: its size, frame rate and length; black, still and silent
-// stretches; loudness, true peak, clipping and a sound on one side alone; and, given the music's cues,
-// whether the cuts land on the beat. ffmpeg's own filters measure it all
-// (scdet, blackdetect, freezedetect, ebur128, silencedetect). It writes
+// stretches; loudness, true peak, clipping and a sound on one side alone; which
+// players do not take it (players.js); and, given the music's cues, whether the
+// cuts land on the beat. ffmpeg's own filters measure the most of it (scdet,
+// blackdetect, freezedetect, ebur128, silencedetect). It writes
 // CHECK.md (pass or fail, in words), check.json, sheet.png (a frame for each
 // cut) and wave.png (loudness over time, with the cuts and the cues).
 //
@@ -22,6 +23,7 @@ const draw = require("./draw");
 const { within, save } = require("./out");
 const { md, saidPath } = require("./confine");
 const { filmRefused } = require("./media");
+const { playersOf, commandOf } = require("./players");
 const { toJson } = require("./json");
 const { cut } = require("./params");
 
@@ -270,6 +272,9 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   else add("frame rate", "info", "", `${shownFps} fps`);
   if (info.baseFps && Math.abs(info.baseFps - fps) > 0.01) add("steady frame rate", "warn", "one frame rate throughout", `${+info.baseFps.toFixed(3)} fps at most, ${shownFps} on average: the frame rate varies`);
   if (info.sar && info.sar !== "1:1" && info.sar !== "0:1") add("square pixels", "warn", "1:1", info.sar);
+  // Who does not play it, and the copy they would.
+  const players = playersOf({ ...info, name: film });
+  add("players", players.not.length ? "warn" : "pass", "a film every player takes", [players.what, players.not.join("; ")].filter(Boolean).join(": "), { not: players.not, copy: players.copy && commandOf(path.basename(film), players.copy), makes: players.makes });
 
   // Length.
   const length = +duration.toFixed(3);
@@ -404,6 +409,11 @@ function report(r, { film, source }) {
   lines.push(`${r.video.width}x${r.video.height} at ${r.video.fps} fps, ${r.video.seconds} s${r.audio ? `, sound ${r.audio.channels === 2 ? "in stereo" : `on ${r.audio.channels} channel${r.audio.channels > 1 ? "s" : ""}`} at ${r.audio.sampleRate} Hz` : ", no sound"}.`, "");
   lines.push("| Check | Result | Asked for | Found |", "| --- | --- | --- | --- |");
   for (const c of r.checks) lines.push(`| ${c.name} | ${c.status} | ${c.expected || ""} | ${c.found} |`);
+  const players = r.checks.find((c) => c.name === "players");
+  if (players.not.length) {
+    lines.push("", "## Players", "", ...players.not.map((one) => `- ${one}.`));
+    if (players.copy) lines.push("", `This makes ${players.makes}: \`${players.copy}\``);
+  }
   const stretchChecks = r.checks.filter((c) => c.stretches && c.stretches.length);
   if (stretchChecks.length) {
     lines.push("", "## Stretches", "");

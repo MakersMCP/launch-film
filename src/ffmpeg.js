@@ -548,7 +548,7 @@ const asItLies = (turned) => (turned ? [] : ["sidedata=mode=delete:type=DISPLAYM
 // (opening). Why it could not be read, when that is not that it holds nothing,
 // is `failed`.
 function probe(file, { picture = false } = {}) {
-  const none = { width: 0, height: 0, turned: false, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, codec: "", pixFmt: "", sar: "", audioCodec: "", sampleRate: 0, channels: 0 };
+  const none = { width: 0, height: 0, turned: false, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, format: "", codec: "", tag: "", pixFmt: "", alpha: false, transfer: "", fields: "", sar: "", sounds: [], audioCodec: "", audioTag: "", sampleRate: 0, channels: 0 };
   let opened;
   try {
     opened = picture ? pictureInput(file) : opening(file);
@@ -557,7 +557,7 @@ function probe(file, { picture = false } = {}) {
     return { ...none, failed: `it ${err.why}` };
   }
   const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
-    "format=duration,start_time:stream=codec_type,codec_name,width,height,pix_fmt,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate:stream_disposition=attached_pic:stream_side_data_list",
+    "format=format_name,duration,start_time:stream=codec_type,codec_name,codec_tag_string,width,height,pix_fmt,color_transfer,field_order,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate,alpha_mode:stream_disposition=attached_pic:stream_side_data_list",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -599,10 +599,18 @@ function probe(file, { picture = false } = {}) {
     audio: Boolean(sound),
     fps: rate(video.avg_frame_rate) || rate(video.r_frame_rate),
     baseFps: rate(video.r_frame_rate),
+    format: format.format_name || "",
     codec: video.codec_name || "",
+    tag: video.codec_tag_string || "",
     pixFmt: video.pix_fmt || "",
+    // A WebM's transparent parts stand beside its picture, and ffprobe tells of them in a tag.
+    alpha: Object.entries(video.tags || {}).some(([key, value]) => key.toLowerCase() === "alpha_mode" && value === "1"),
+    transfer: video.color_transfer || "",
+    fields: video.field_order || "",
     sar: video.sample_aspect_ratio || "",
+    sounds: (info.streams || []).filter((s) => s.codec_type === "audio").map((s) => s.codec_name || ""),
     audioCodec: sound ? sound.codec_name || "" : "",
+    audioTag: sound ? sound.codec_tag_string || "" : "",
     sampleRate: sound ? Number(sound.sample_rate) || 0 : 0,
     channels: sound ? Number(sound.channels) || 0 : 0,
     failed,
