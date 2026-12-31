@@ -220,6 +220,7 @@ An agent can't watch a film or listen to it. `check` measures it with ffmpeg's o
 | loudness | the integrated loudness is within 1 LU of `--lufs` |
 | true peak | it is -1 dBTP or lower (up to 0 is a warning) |
 | clipping | the sound never reaches full scale or sits flat on its peak |
+| both sides | shown as a warning alone: the sound is on one side, as a microphone on one input of an audio interface is recorded, or its two sides take each other away on a phone's one speaker |
 | cuts on beats | every cut is within one frame of a beat in `--cues`; for a track with no steady beat, every cut within two frames of a hit or a seam is within one frame of it, and those between them are not judged |
 
 Holds are often meant, so they don't raise alarms: up to 1 s of black at the start and 2 s at the end, an end card that stands still for up to 6 s, and a still picture shorter than 2 s inside the film all pass. A longer stretch is a warning, not a failure, unless most of the film is black or silent. Give the stretches you meant with `--allow 27-30` and they count as meant. `check` exits with 1 when the film fails, so a script can stop on it.

@@ -427,6 +427,24 @@ test("sound at full scale is clipping", { skip }, async () => {
   assert.equal(r.pass, false);
 });
 
+test("a sound on one side alone, and one whose two sides take each other away, are a warning; one on both and a silent one are not", { skip }, async () => {
+  const dir = tmp();
+  const film = async (name, pan) => {
+    const file = path.join(dir, `${name}.mp4`);
+    await mustRun(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=2", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=2:seed=7:a=0.0004", "-filter_complex", `[1][2]amerge=inputs=2,pan=${pan}[a]`, "-map", "0:v", "-map", "[a]", "-c:v", "mpeg4", "-c:a", "aac", "-aac_coder", "twoloop", file]);
+    const checked = await checkFilm(file, { out: path.join(dir, name) });
+    const found = checked.checks.find((c) => c.name === "both sides");
+    return found ? [found.status, found.found.split(/[,:]/)[0]] : null;
+  };
+  // The empty side holds the noise of an open input.
+  assert.deepEqual(await film("left", "stereo|c0=c0|c1=c1"), ["warn", "on the left side alone"]);
+  assert.deepEqual(await film("right", "stereo|c0=c1|c1=c0"), ["warn", "on the right side alone"]);
+  assert.deepEqual(await film("opposed", "stereo|c0=c0|c1=-1*c0"), ["warn", "the two sides take each other away"]);
+  assert.equal(await film("both", "stereo|c0=c0|c1=0.4*c0"), null);
+  assert.equal(await film("one", "mono|c0=c0"), null);
+  assert.equal(await film("silent", "stereo|c0=0.1*c1|c1=0*c1"), null);
+});
+
 test("a film with no sound fails a loudness check and only notes it otherwise", { skip }, async () => {
   const dir = tmp();
   const file = await film(dir, { audio: false });

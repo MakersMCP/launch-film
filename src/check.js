@@ -2,7 +2,7 @@
 // ─── check ─────────────────────────────────────────────────────────────────
 // A render checked by measurement, for agents that can neither watch it nor
 // listen to it: its size, frame rate and length; black, still and silent
-// stretches; loudness, true peak and clipping; and, given the music's cues,
+// stretches; loudness, true peak, clipping and a sound on one side alone; and, given the music's cues,
 // whether the cuts land on the beat. ffmpeg's own filters measure it all
 // (scdet, blackdetect, freezedetect, ebur128, silencedetect). It writes
 // CHECK.md (pass or fail, in words), check.json, sheet.png (a frame for each
@@ -39,6 +39,11 @@ const RULES = {
   lufs: 1,
   // The true peak most platforms ask for, in dBTP.
   truePeak: -1,
+  // How far one side of the sound may lie under the other, in dB: those of real
+  // recordings lie within 10, and the empty side of a microphone on one input of two
+  // 50 or more under the other. And how loud a sound is that is looked at for it.
+  sides: 20,
+  heard: -60,
   // Frames a cut may sit from its beat: on it, then near it.
   onBeat: 1,
   nearBeat: 2,
@@ -98,12 +103,15 @@ function parseAllow(text) {
 // first, as scanVideo has it.
 // The notes go by their name alone into the work folder, which ffmpeg
 // starts in, as scanVideo's do (frames.js).
-async function scanAudio(film, { work, duration }) {
+// Of a sound of two channels a second astats reads the level of each, of half their sum,
+// which is what a phone's one speaker plays, and of half their difference.
+const SIDES = "asplit[film][sides];[sides]pan=4c|c0=c0|c1=c1|c2=0.5*c0+0.5*c1|c3=0.5*c0-0.5*c1,astats=measure_perchannel=RMS_level:measure_overall=none,anullsink;[film]";
+async function scanAudio(film, { work, duration, channels }) {
   const name = `.scan-audio-${process.pid}.txt`;
   const notes = path.join(work, name);
   try {
     const r = await run([...opening(path.resolve(film)), "-vn", "-af",
-      `ametadata=mode=delete,astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(name)}`,
+      `ametadata=mode=delete,${channels === 2 ? SIDES : ""}astats=measure_overall=Peak_level+Peak_count+Flat_factor:measure_perchannel=none,aresample=48000,ebur128=metadata=1:peak=true:framelog=verbose,silencedetect=n=-50dB:d=0.5,ametadata=mode=print:file=${frames.filterPath(name)}`,
       "-f", "null", "-"], { loglevel: "info", cwd: work });
     if (r.short) throw Object.assign(new Error(r.short), { short: true });
     if (r.code !== 0) throw new Error(`reading the sound: ${why(r, { lines: 2 })}`);
@@ -124,6 +132,7 @@ async function scanAudio(film, { work, duration }) {
       // Clipped sound sits on its peak, flat, many times over.
       peakCount: num(/Peak count:\s*([\d.]+)/, stats),
       flat: num(/Flat factor:\s*(-?[\d.]+)/, stats),
+      sides: channels === 2 ? sidesOf([...stats.matchAll(/RMS level dB:\s*(\S+)/g)].map(([, dB]) => (/\d/.test(dB) ? Number(dB) : -Infinity))) : null,
     };
     const loud = [];
     const silence = [];
@@ -152,6 +161,14 @@ async function scanAudio(film, { work, duration }) {
   } finally {
     fs.rmSync(notes, { force: true });
   }
+}
+
+// What is wrong with the two sides of a sound, by the four levels scanAudio() reads of
+// them, or null.
+function sidesOf([left, right, sum, difference]) {
+  if (!(Math.max(left, right) > RULES.heard)) return null;
+  if (Math.abs(left - right) >= RULES.sides) return `on the ${left > right ? "left" : "right"} side alone, as a microphone on one input of an audio interface is recorded`;
+  return difference - sum >= RULES.sides ? "the two sides take each other away: a phone's one speaker plays next to nothing of it" : null;
 }
 
 // The sound's outline: the loudest sample in each of `columns` slices, in
@@ -238,7 +255,7 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   const frame = 1.5 / fps;
 
   const scan = await frames.scanVideo(film, { work: job.part, duration });
-  const sound = info.audio ? await scanAudio(film, { work: job.part, duration }) : null;
+  const sound = info.audio ? await scanAudio(film, { work: job.part, duration, channels: info.channels }) : null;
   const { cuts, source } = await frames.findCuts(film, { info, work: job.part, scan, given: cutsGiven });
 
   const checks = [];
@@ -289,6 +306,7 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
     const flatTops = sound.flat > 1 && sound.peakCount >= 50;
     add("clipping", (Number.isFinite(sp) && sp >= -0.05) || flatTops ? "fail" : "pass", "below full scale, no flat tops",
       Number.isFinite(sp) ? `sample peak ${sp.toFixed(1)} dBFS${flatTops ? `, flat on its peak ${Math.round(sound.peakCount)} times` : ""}` : "silent");
+    if (sound.sides) add("both sides", "warn", "the sound on both sides", sound.sides);
   }
 
   // The cuts against the beat. Soft changes found in the picture are shown
