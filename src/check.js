@@ -16,14 +16,14 @@
 
 const fs = require("fs");
 const path = require("path");
-const { ffmpegPath, opening, why, stoppedSync, run, runSync, probe, noFilm, writePng, level } = require("./ffmpeg");
+const { ffmpegPath, opening, why, stoppedSync, run, runSync, probe, lastPacket, noFilm, writePng, level } = require("./ffmpeg");
 const frames = require("./frames");
 const { readCues } = require("./cues");
 const draw = require("./draw");
 const { within, save } = require("./out");
 const { md, saidPath } = require("./confine");
 const { filmRefused } = require("./media");
-const { playersOf, commandOf } = require("./players");
+const { playersOf, steadyIn, commandOf, ownName } = require("./players");
 const { toJson } = require("./json");
 const { cut } = require("./params");
 
@@ -37,6 +37,8 @@ const RULES = {
   most: 0.5,
   // Seconds either side of the length asked for.
   seconds: 0.5,
+  // Seconds a picture may end before the length its file states for it.
+  breaks: 0.5,
   // LU either side of the loudness asked for.
   lufs: 1,
   // The true peak most platforms ask for, in dBTP.
@@ -251,6 +253,18 @@ async function checkFilm(file, opts = {}) {
   return within(dir, (job) => measure(film, { info, expect, seconds, target, allow, cues, cutsGiven: opts.cuts || null, dir, job }), { files: [film, opts.cues, opts.cuts] });
 }
 
+// Where a film breaks off, in words, or "": one whose download or upload was cut short says at
+// its start how long it is, and holds the picture up to somewhere before that. Its last frame
+// can also have stood to its end, by the length the file gives that frame.
+function breaksOff(film, info, scan) {
+  const last = scan.frames.length ? scan.frames[scan.frames.length - 1].t : 0;
+  if (info.picture - last <= RULES.breaks) return "";
+  const { start, end, times } = lastPacket(film, opening(film));
+  const latest = times.reduce((most, at) => Math.max(most, at), start) - start;
+  const until = latest - last > RULES.breaks ? last : end - start;
+  return info.picture - until > RULES.breaks ? `its picture breaks off at ${until.toFixed(2)} s of the ${info.picture.toFixed(2)} s its file states` : "";
+}
+
 async function measure(film, { info, expect, seconds, target, allow, cues, cutsGiven, dir, job }) {
   const duration = info.duration;
   const fps = info.fps || 25;
@@ -272,8 +286,15 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   else add("frame rate", "info", "", `${shownFps} fps`);
   if (info.baseFps && Math.abs(info.baseFps - fps) > 0.01) add("steady frame rate", "warn", "one frame rate throughout", `${+info.baseFps.toFixed(3)} fps at most, ${shownFps} on average: the frame rate varies`);
   if (info.sar && info.sar !== "1:1" && info.sar !== "0:1") add("square pixels", "warn", "1:1", info.sar);
-  // Who does not play it, and the copy they would.
-  const players = playersOf({ ...info, name: film });
+  // Who does not play it, and the copy they would. One whose picture is encoded again keeps
+  // each of its frames where they come at uneven times, and its last one to the end. A copy of
+  // the frames themselves, out of a Matroska, needs a word on how long the last one stands.
+  let players = playersOf({ ...info, name: film });
+  if (players.copy) {
+    const { times, lasts: said } = lastPacket(film, opening(film));
+    const [even, stands] = [steadyIn(times), said || !/matroska/.test(info.format)];
+    if (!even || !stands || (!info.audio && info.duration - info.picture > 0.5)) players = playersOf({ ...info, name: film, even, lasts: stands, until: info.duration });
+  }
   add("players", players.not.length ? "warn" : "pass", "a film every player takes", [players.what, players.not.join("; ")].filter(Boolean).join(": "), { not: players.not, copy: players.copy && commandOf(path.basename(film), players.copy), makes: players.makes });
 
   // Length.
@@ -281,6 +302,8 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   const lasts = `${length} s${info.stated ? `, though the file states ${+info.stated.toFixed(3)} s` : ""}`;
   if (seconds) add("length", length >= seconds.min && length <= seconds.max ? "pass" : "fail", seconds.text, lasts);
   else add("length", "info", "", lasts);
+  const broken = breaksOff(film, info, scan);
+  if (broken) add("whole file", "fail", "the film to the end its file states", broken);
 
   // Black and still stretches. A black stretch is still too; it is told once.
   const black = judgeStretches("black", scan.black, duration, allow, frame);
@@ -412,7 +435,10 @@ function report(r, { film, source }) {
   const players = r.checks.find((c) => c.name === "players");
   if (players.not.length) {
     lines.push("", "## Players", "", ...players.not.map((one) => `- ${one}.`));
-    if (players.copy) lines.push("", `This makes ${players.makes}: \`${players.copy}\``);
+    if (players.copy) {
+      const called = ownName(path.basename(film)) ? "" : `, with the film's own name in place of ${/ -i (\S+)/.exec(players.copy)[1]}`;
+      lines.push("", `This makes ${players.makes}: \`${players.copy}\``, "", `Run it in the film's folder${called}.`);
+    }
   }
   const stretchChecks = r.checks.filter((c) => c.stretches && c.stretches.length);
   if (stretchChecks.length) {

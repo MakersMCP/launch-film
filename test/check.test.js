@@ -925,6 +925,38 @@ test("the stills of a film with no list of its key frames show the moments they 
   }
 });
 
+test("a film whose download was cut short does not pass, and one read to its end says nothing of it", { skip }, async () => {
+  const dir = tmp();
+  const run = (...args) => assert.equal(spawnSync(FFMPEG, ["-v", "error", ...args], { cwd: dir, encoding: "utf8" }).status, 0);
+  run("-f", "lavfi", "-i", "testsrc2=s=176x144:r=25:d=6", "-f", "lavfi", "-i", "sine=d=6", "-c:v", "mpeg4", "-q:v", "3", "-g", "25", "-c:a", "aac", "-movflags", "+faststart", "whole.mp4");
+  const bytes = fs.readFileSync(path.join(dir, "whole.mp4"));
+  fs.writeFileSync(path.join(dir, "short.mp4"), bytes.subarray(0, Math.round(0.6 * bytes.length)));
+  const row = async (name) => {
+    const { pass, checks } = await checkFilm(path.join(dir, name), { out: path.join(dir, name.slice(0, -4)) });
+    return { pass, row: checks.find((c) => c.name === "whole file") };
+  };
+  assert.deepEqual(await row("whole.mp4"), { pass: true, row: undefined });
+  const { pass, row: said } = await row("short.mp4");
+  assert.deepEqual([pass, said.status], [false, "fail"]);
+  const [, at] = /^its picture breaks off at (\d\.\d\d) s of the 6\.00 s its file states$/.exec(said.found) || [];
+  assert.ok(at > 2 && at < 4.6, said.found);
+});
+
+test("a film whose last picture stands for seconds, as the last screen of a recording, is checked, and its stills there show that picture", { skip }, async (t) => {
+  const dir = tmp();
+  const file = path.join(dir, "hold.mov");
+  // 25 pictures in a second, each brighter than the one before, the last of them for two seconds more.
+  const made = spawnSync(FFMPEG, ["-v", "error", "-f", "lavfi", "-i", "color=black:s=176x144:r=25:d=1", "-vf", "geq=lum='16+8*N':cb=128:cr=128", "-c:v", "mpeg4", "-q:v", "2", "-bsf:v", "setts=pts=PTS:dts=DTS:duration='if(eq(N,24),2/TB,DURATION)'", file], { encoding: "utf8" });
+  if (made.status !== 0) return t.skip("this ffmpeg writes no such film");
+  assert.ok(Math.abs(probe(file).duration - 2.96) < 0.01);
+  const { checks, dir: out } = await checkFilm(file, { out: path.join(dir, "check") });
+  assert.equal(checks.find((c) => c.name === "length").found, "2.96 s");
+  assert.ok(fs.existsSync(path.join(out, "sheet.png")));
+  const [early, late] = await grabFrames(file, [{ at: 0.5, name: "early" }, { at: 2.5, name: "late" }], dir, { last: 2.9 });
+  const seen = ({ file: still }) => readPixels(still).data[0] / (255 / 219);
+  assert.ok(Math.abs(seen(early) - 8 * 12.5) < 12 && Math.abs(seen(late) - 8 * 24) < 6, `${seen(early)} and ${seen(late)}`);
+});
+
 test("a still asked for past a film's picture is said to be that, on ffmpeg 4.4 as on newer builds", { skip: noShell }, async () => {
   const dir = tmp();
   const file = await longSound(dir);

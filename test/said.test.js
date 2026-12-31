@@ -47,7 +47,10 @@ test("a film's tags that read as the reports of ffmpeg's filters change nothing 
   const levels = [];
   const checked = [];
   for (const tags of [[], TAGS]) {
-    const [film, track] = ["mp4", "flac"].map((kind) => path.join(dir, `${tags.length ? "tagged" : "plain"}.${kind}`));
+    // One name in two folders, as the check names the film in what it says.
+    const home = path.join(dir, tags.length ? "tagged" : "plain");
+    fs.mkdirSync(home);
+    const [film, track] = ["mp4", "flac"].map((kind) => path.join(home, `film.${kind}`));
     const named = tags.flatMap((tag) => ["-metadata", tag]);
     const tone = ["-f", "lavfi", "-i", "sine=f=440:r=48000:d=2"];
     ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=160x96:r=25:d=2", ...tone, "-c:v", "mpeg4", "-c:a", "aac", "-movflags", "use_metadata_tags", ...named, film]);

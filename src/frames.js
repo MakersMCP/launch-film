@@ -11,7 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { openFilm, asItLies, writePicture, writePictures, mustRun, probe, noFilm, readPixels, writePng } = require("./ffmpeg");
+const { openFilm, asItLies, writePicture, writePictures, mustRun, probe, opening, lastPacket, noFilm, readPixels, writePng } = require("./ffmpeg");
 const draw = require("./draw");
 const { saidPath } = require("./confine");
 const { within, reason } = require("./out");
@@ -260,19 +260,26 @@ async function grabFrames(film, moments, dir, { last, ext = "jpg", turned = true
     return { file: path.join(dir, `${m.name}.${ext}`), at: +at.toFixed(2), label: m.label || "", seek: ["-ss", at.toFixed(3)], none: `${saidPath(film)} has no picture at ${at.toFixed(2)} s` };
   });
   const open = openFilm(film, turned);
-  const one = [...asItLies(turned).flatMap((filter) => ["-vf", filter]), "-frames:v", "1", "-q:v", "3"];
-  const read = (some) => writePictures(open, some.map(({ file, seek, none }) => ({ file, none, args: [...seek, ...one] })), "saving a still");
+  const one = (...more) => {
+    const filters = [...asItLies(turned), ...more].join(",");
+    return [...(filters ? ["-vf", filters] : []), "-frames:v", "1", "-q:v", "3"];
+  };
+  const read = (some, ...more) => writePictures(open, some.map(({ file, seek, none }) => ({ file, none, args: [...seek, ...one(...more)] })), "saving a still");
   if (UNLISTED.has(open[open.indexOf("-f") + 1])) {
     for (let i = 0; i < stills.length; i += AT_ONCE) await read(stills.slice(i, i + AT_ONCE));
   } else {
     for (const s of stills) {
       try {
-        await writePicture([...s.seek, ...open, ...one], s.file, "saving a still", { none: s.none });
+        await writePicture([...s.seek, ...open, ...one()], s.file, "saving a still", { none: s.none });
       } catch (err) {
         // A film of another kind can have a list with one key frame in it, or
-        // none, as a RealMedia: read from its start it has the picture.
+        // none, as a RealMedia: read from its start it has the picture. So has
+        // one whose last picture came before that moment and stands past it, by
+        // the length the file gives it, as the last screen of a recording does:
+        // that one then goes on without end.
         if (!err.none) throw err;
-        await read([s]);
+        const { start, end } = lastPacket(film, opening(film));
+        await read([s], ...(s.at < end - start ? ["tpad=stop=-1:stop_mode=clone"] : []));
       }
     }
   }

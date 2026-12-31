@@ -496,22 +496,42 @@ function clock(text) {
 
 // Where the stream `stream` of a file ends by its packets, its picture by
 // default: { end }, the end of the latest, in the stream's own time, or 0 when
-// its packets have no times, and { broken }, whether ffprobe's reader of
+// its packets have no times, { start }, when the file begins in that time, { times }, when each of them is shown, { lasts },
+// whether it says how long the last one shown stands, as a browser's recording can
+// say nothing or a thousandth of a second, and { broken }, whether ffprobe's reader of
 // Matroska says a word as it reads the file through, as it does of one that
 // breaks off or whose bytes go wrong part way, and of no whole one. `opened` are
 // the arguments that open it.
 function lastPacket(file, opened, stream = "V:0") {
-  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", ...opened],
+  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time:format=start_time", "-of", "csv", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
   if (short(r.error, "ffprobe")) throw new Error(short(r.error, "ffprobe"));
-  let end = 0;
+  let [start, end] = [0, 0];
+  let last = { at: -Infinity, length: 0 };
+  const times = [];
   for (const line of String(r.stdout || "").split("\n")) {
-    const [at, length] = line.split(",").map(Number);
-    if (Number.isFinite(at)) end = Math.max(end, at + (Number.isFinite(length) ? length : 0));
+    const [kind, ...words] = line.split(",");
+    const [at, length] = words.map((one) => (one ? Number(one) : NaN));
+    if (kind === "format") start = at || 0;
+    if (kind !== "packet" || !Number.isFinite(at)) continue;
+    times.push(at);
+    if (at > last.at) last = { at, length: length || 0 };
+    end = Math.max(end, at + (length || 0));
   }
-  return { end, broken: r.own.some((line) => /^\[(?:in#\d+\/)?matroska,webm @ /.test(line)) };
+  return { start, end, times, lasts: times.length < 2 || last.length > 0.0015, broken: r.own.some((line) => /^\[(?:in#\d+\/)?matroska,webm @ /.test(line)) };
+}
+
+// Whether the first packet of a film's picture brings more than a picture, as each does in a
+// WebM with transparent parts. The tag that tells of them is in every recording a browser
+// makes, whether or not it has any. `opened` are the arguments that open the film.
+function besides(file, opened) {
+  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", "V:0", "-read_intervals", "%+#1", "-show_entries", "packet=side_data_list", "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
+  const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
+  if (stopped) throw stopped;
+  if (short(r.error, "ffprobe")) throw new Error(short(r.error, "ffprobe"));
+  return /"side_data_list"/.test(r.stdout || "");
 }
 
 // How a video's picture is shown, by what ffprobe says of its stream: its size without
@@ -548,7 +568,7 @@ const asItLies = (turned) => (turned ? [] : ["sidedata=mode=delete:type=DISPLAYM
 // (opening). Why it could not be read, when that is not that it holds nothing,
 // is `failed`.
 function probe(file, { picture = false } = {}) {
-  const none = { width: 0, height: 0, turned: false, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, format: "", codec: "", tag: "", pixFmt: "", alpha: false, transfer: "", fields: "", sar: "", sounds: [], audioCodec: "", audioTag: "", sampleRate: 0, channels: 0 };
+  const none = { width: 0, height: 0, turned: false, duration: 0, stated: 0, picture: 0, audio: false, fps: 0, baseFps: 0, format: "", codec: "", tag: "", pixFmt: "", alpha: false, pictures: 0, transfer: "", fields: "", sar: "", sounds: [], audioCodec: "", audioTag: "", sampleRate: 0, channels: 0 };
   let opened;
   try {
     opened = picture ? pictureInput(file) : opening(file);
@@ -557,7 +577,7 @@ function probe(file, { picture = false } = {}) {
     return { ...none, failed: `it ${err.why}` };
   }
   const r = runSync(ffprobePath(), ["-v", "error", "-show_entries",
-    "format=format_name,duration,start_time:stream=codec_type,codec_name,codec_tag_string,width,height,pix_fmt,color_transfer,field_order,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate,alpha_mode:stream_disposition=attached_pic:stream_side_data_list",
+    "format=format_name,duration,start_time:stream=codec_type,codec_name,codec_tag_string,width,height,pix_fmt,view_ids_available,color_transfer,field_order,sample_aspect_ratio,r_frame_rate,avg_frame_rate,sample_rate,channels,duration,start_time:stream_tags=DURATION,rotate,alpha_mode:stream_disposition=attached_pic:stream_side_data_list",
     "-of", "json", ...opened], { encoding: "utf8", timeout: 20_000 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
@@ -603,8 +623,11 @@ function probe(file, { picture = false } = {}) {
     codec: video.codec_name || "",
     tag: video.codec_tag_string || "",
     pixFmt: video.pix_fmt || "",
-    // A WebM's transparent parts stand beside its picture, and ffprobe tells of them in a tag.
-    alpha: Object.entries(video.tags || {}).some(([key, value]) => key.toLowerCase() === "alpha_mode" && value === "1"),
+    // The transparent parts of a WebM stand beside its picture, and ffprobe tells of them in a
+    // tag. Those of an HEVC are a second layer of the one view it has, of which ffprobe tells
+    // from its version 7.1 on.
+    alpha: (Object.entries(video.tags || {}).some(([key, value]) => key.toLowerCase() === "alpha_mode" && value === "1") && besides(file, opened)) || /^(\d+),\1$/.test(video.view_ids_available || ""),
+    pictures: (info.streams || []).filter((s) => s.codec_type === "video" && !(s.disposition || {}).attached_pic).length,
     transfer: video.color_transfer || "",
     fields: video.field_order || "",
     sar: video.sample_aspect_ratio || "",
@@ -814,4 +837,4 @@ module.exports = {
   },
   ffmpegPath,
   ffprobePath,
-  available, opening, openFilm, asItLies, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, noFilm, pictureSize, readSound, level, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };
+  available, opening, openFilm, asItLies, pictureInput, picture, whole, writePicture, writePictures, why, stoppedSync, run, runSync, mustRun, probe, lastPacket, noFilm, pictureSize, readSound, level, loudnessOf, loudnormPass, levelOf, coverPng, readPixels, writePng, encoder };

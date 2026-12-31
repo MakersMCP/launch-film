@@ -216,15 +216,16 @@ An agent can't watch a film or listen to it. `check` measures it with ffmpeg's o
 | --- | --- |
 | size and frame rate | they match `--expect`; a phone's film that is stored lying and shown upright counts as it is shown |
 | length | it is within half a second of `--seconds`, or inside a range like `28-32` |
+| whole file | shown as a failure alone: the picture breaks off before the end the file states, as one whose download was cut short does |
 | black, still picture, silence | there is no long stretch of one inside the film |
 | loudness | the integrated loudness is within 1 LU of `--lufs` |
 | true peak | it is -1 dBTP or lower (up to 0 is a warning) |
 | clipping | the sound never reaches full scale or sits flat on its peak |
-| players | shown as a warning alone where some players do not open the film, show no picture or play it without its sound: HEVC under the tag `hev1` on a Mac and an iPhone, H.264 in 4:4:4 on Windows, an MP3 sound in an MP4. `CHECK.md` names the players and gives the command of a copy that plays there |
+| players | shown as a warning alone where some players do not open the film, show no picture or play it without its sound: HEVC under the tag `hev1` on a Mac and an iPhone, H.264 in 4:4:4 on Windows, an MP3 sound in an MP4. `CHECK.md` names the players and gives the command of a copy that plays there, to be run in the film's folder, but for a film in HDR or with transparent parts that would have to become H.264 |
 | both sides | shown as a warning alone: the sound is on one side, as a microphone on one input of an audio interface is recorded, or its two sides take each other away on a phone's one speaker |
 | cuts on beats | every cut is within one frame of a beat in `--cues`; for a track with no steady beat, every cut within two frames of a hit or a seam is within one frame of it, and those between them are not judged |
 
-What the players take is what they answered on 31 December 2026, asked with a small film of each kind: QuickTime's own library on macOS 26.7, Safari 27.2, the player of Windows 11 and Chrome 155. An older one may take less.
+What the players take is what they answered on 31 December 2026, asked with a small film of each kind: QuickTime's own library on macOS 26.7, Safari 27.2, Windows 11's own library and Chrome 155. No iPhone was asked: what is said of one is what Apple's library answered on a Mac. An older player may take less.
 
 Holds are often meant, so they don't raise alarms: up to 1 s of black at the start and 2 s at the end, an end card that stands still for up to 6 s, and a still picture shorter than 2 s inside the film all pass. A longer stretch is a warning, not a failure, unless most of the film is black or silent. Give the stretches you meant with `--allow 27-30` and they count as meant. `check` exits with 1 when the film fails, so a script can stop on it.
 
