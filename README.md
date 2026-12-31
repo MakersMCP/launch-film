@@ -216,7 +216,7 @@ An agent can't watch a film or listen to it. `check` measures it with ffmpeg's o
 | --- | --- |
 | size and frame rate | they match `--expect`; a phone's film that is stored lying and shown upright counts as it is shown |
 | length | it is within half a second of `--seconds`, or inside a range like `28-32` |
-| whole file | shown as a failure alone: the picture breaks off before the end the file states, as one whose download was cut short does |
+| whole file | shown as a failure alone: the picture of an MP4, a MOV, an MKV or a WebM breaks off before the end the file states, as one whose download was cut short does; the sheet shows it up to there |
 | black, still picture, silence | there is no long stretch of one inside the film |
 | loudness | the integrated loudness is within 1 LU of `--lufs` |
 | true peak | it is -1 dBTP or lower (up to 0 is a warning) |

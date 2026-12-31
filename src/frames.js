@@ -278,8 +278,11 @@ async function grabFrames(film, moments, dir, { last, ext = "jpg", turned = true
         // the length the file gives it, as the last screen of a recording does:
         // that one then goes on without end.
         if (!err.none) throw err;
-        const { start, end } = lastPacket(film, opening(film));
-        await read([s], ...(s.at < end - start ? ["tpad=stop=-1:stop_mode=clone"] : []));
+        // ffprobe before version 7 can give that one a step alone, so a film that holds all
+        // of its frames is taken at the length it states.
+        const { start, end, all } = lastPacket(film, opening(film));
+        const { picture, duration } = probe(film);
+        await read([s], ...(s.at < (all ? Math.min(picture, duration) : end - start) ? ["tpad=stop=-1:stop_mode=clone"] : []));
       }
     }
   }

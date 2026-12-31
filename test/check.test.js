@@ -940,6 +940,45 @@ test("a film whose download was cut short does not pass, and one read to its end
   assert.deepEqual([pass, said.status], [false, "fail"]);
   const [, at] = /^its picture breaks off at (\d\.\d\d) s of the 6\.00 s its file states$/.exec(said.found) || [];
   assert.ok(at > 2 && at < 4.6, said.found);
+  // With cuts in the part that is missing too, wherever it breaks off: by the film's own
+  // pictures, by a list of them, and beside a length it was to have.
+  run("-f", "lavfi", "-i", "testsrc2=s=176x144:r=25:d=6,hue=h='120*floor(t)',negate=enable='mod(floor(t),2)'", "-f", "lavfi", "-i", "sine=d=6", "-c:v", "mpeg4", "-q:v", "3", "-g", "25", "-c:a", "aac", "-movflags", "+faststart", "cuts.mp4");
+  const cuts = fs.readFileSync(path.join(dir, "cuts.mp4"));
+  for (const share of [0.2, 0.35, 0.5, 0.7, 0.8]) for (const more of [{}, { cuts: "1,2,3,4,5" }, { seconds: "6" }]) {
+    fs.writeFileSync(path.join(dir, "cut.mp4"), cuts.subarray(0, Math.round(share * cuts.length)));
+    const { dir: out, checks } = await checkFilm(path.join(dir, "cut.mp4"), { ...more, out: path.join(dir, "cut") });
+    assert.match(checks.find((c) => c.name === "whole file").found, /^its picture breaks off at \d\.\d\d s of the 6\.00 s its file states$/, `${share} ${JSON.stringify(more)}`);
+    assert.ok(fs.existsSync(path.join(out, "sheet.png")));
+  }
+});
+
+// What a file states can be past its picture's end though nothing is missing: a Matroska counts
+// from its own start, where the picture can come after the sound, a WMV and an AVI state one
+// length for all that is in them, and ffprobe gives the last packet of a VP9 film a step where
+// its picture stands for longer.
+test("a whole film is not said to break off where its picture begins later than its sound, ends before it, or stands to its end", { skip }, async (t) => {
+  const dir = tmp();
+  const picture = ["-f", "lavfi", "-i", "testsrc2=s=176x144:r=25:d=4"];
+  const sound = (seconds) => ["-f", "lavfi", "-i", `sine=d=${seconds}`];
+  const stands = ["-bsf:v", "setts=pts=PTS:dts=DTS:duration='if(eq(N,99),2/TB,DURATION)'"];
+  const films = {
+    "late.mkv": [...sound(6), "-itsoffset", "1.2", ...picture, "-map", "1:v", "-map", "0:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"],
+    "long.wmv": [...picture, ...sound(7), "-c:v", "wmv2", "-c:a", "wmav2"],
+    "long.avi": [...picture, ...sound(7), "-c:v", "mpeg4", "-c:a", "mp2"],
+    "long.mkv": [...picture, ...sound(7), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"],
+    "stands.mp4": [...picture, "-c:v", "libx264", "-pix_fmt", "yuv420p", ...stands],
+    "vp9.mp4": [...picture, "-vf", "setpts='PTS+(0.011/TB)*mod(N,3)'", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", ...stands],
+  };
+  for (const [name, made] of Object.entries(films)) {
+    const r = spawnSync(FFMPEG, ["-v", "error", "-y", ...made, path.join(dir, name)], { encoding: "utf8", timeout: 60_000 });
+    if (r.status !== 0) {
+      t.diagnostic(`this ffmpeg makes no ${name}: ${r.stderr.trim().split("\n")[0]}`);
+      continue;
+    }
+    const { checks, dir: out } = await checkFilm(path.join(dir, name), { out: path.join(dir, `${name}-check`) });
+    assert.equal(checks.find((c) => c.name === "whole file"), undefined, `${name}: ${(checks.find((c) => c.name === "whole file") || {}).found}`);
+    assert.ok(fs.existsSync(path.join(out, "sheet.png")), name);
+  }
 });
 
 test("a film whose last picture stands for seconds, as the last screen of a recording, is checked, and its stills there show that picture", { skip }, async (t) => {

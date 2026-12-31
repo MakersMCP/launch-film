@@ -134,18 +134,22 @@ test("the copy keeps the pictures of a film whose frames come at uneven times, a
   // In H.264 the copy would be of the frames as they are stored, and the file says nothing of
   // how long the last one stands, so that a copy has it for no time.
   ran(["-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=9", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=5", ...page.slice(0, page.indexOf("-c:v")), ...X264, "-crf", "10", "-bf", "0", ...AAC, "open.mkv"]);
-  for (const name of ["silent.mkv", "open.mkv"]) {
+  // And one whose length is the very time its last frame comes at, as ffmpeg's copy of a
+  // recording states it: that frame has no time in it.
+  fs.copyFileSync(path.join(dir, "silent.mkv"), path.join(dir, "ends.mkv"));
+  const LAST = 46 * 70 + 10 * (46 % 3) + 7 * (46 % 5);
+  for (const [name, states] of [["silent.mkv", 5000], ["open.mkv", 5000], ["ends.mkv", LAST]]) {
     const bytes = fs.readFileSync(path.join(dir, name));
     const length = bytes.indexOf(Buffer.from([0x44, 0x89, 0x88]));
     assert.ok(length > 0 && length < 4000, "it says how long it is near its start");
-    bytes.writeDoubleBE(5000, length + 3);
+    bytes.writeDoubleBE(states, length + 3);
     for (const word of ["DURATION", "Lavf"]) for (let i = bytes.indexOf(word); i >= 0; i = bytes.indexOf(word)) bytes.write("X", i);
     // Nor does it name a rate, by which a frame would have a length.
     const rate = bytes.indexOf(Buffer.from([0x23, 0xe3, 0x83, 0x84]));
     if (rate > 0) bytes.set([0xec, 0x86], rate);
     fs.writeFileSync(path.join(dir, name), bytes);
   }
-  for (const name of ["heard", "silent", "open"]) {
+  for (const [name, ends] of [["heard", 5], ["silent", 5], ["open", 5], ["ends", LAST / 1000 + 0.07]]) {
     const { dir: out } = await checkFilm(path.join(dir, `${name}.mkv`), { out: path.join(dir, name) });
     ran(words(commandIn(out)));
     // Each picture stands in the copy from its own time on, to half a place of 60 a second:
@@ -153,6 +157,6 @@ test("the copy keeps the pictures of a film whose frames come at uneven times, a
     const alike = ran(["-i", `${name}.mkv`, "-i", `${name}-copy.mp4`, "-lavfi", "[0:v]setpts=PTS+0.009/TB[was];[was][1:v]psnr=f=-", ...each, "-f", "null", "-"]).split("\n").map((line) => /\bpsnr_avg:([\d.]+|inf)/.exec(line)).filter(Boolean).map((m) => (m[1] === "inf" ? 99 : Number(m[1])));
     assert.ok(alike.length >= 47 && alike.every((level) => level > 30), `${name}: ${alike.slice(0, 60).join(" ")}`);
     const { duration, picture } = probe(path.join(dir, `${name}-copy.mp4`));
-    assert.ok(Math.abs(duration - 5) < 0.05 && Math.abs(picture - 5) < 0.05, `${name}: ${duration} s, its picture ${picture}`);
+    assert.ok(Math.abs(duration - ends) < 0.05 && Math.abs(picture - ends) < 0.05, `${name}: ${duration} s, its picture ${picture}`);
   }
 });

@@ -496,31 +496,34 @@ function clock(text) {
 
 // Where the stream `stream` of a file ends by its packets, its picture by
 // default: { end }, the end of the latest, in the stream's own time, or 0 when
-// its packets have no times, { start }, when the file begins in that time, { times }, when each of them is shown, { lasts },
-// whether it says how long the last one shown stands, as a browser's recording can
-// say nothing or a thousandth of a second, and { broken }, whether ffprobe's reader of
-// Matroska says a word as it reads the file through, as it does of one that
-// breaks off or whose bytes go wrong part way, and of no whole one. `opened` are
-// the arguments that open it.
+// its packets have no times, { start }, when the file begins in that time, { times },
+// when each of them is shown, { lasts }, whether it says how long the last one shown
+// stands, as a browser's recording can say nothing or a thousandth of a second,
+// { all }, whether an MP4 or a MOV holds every frame it lists and a Matroska did not end
+// too early, and { broken }, whether ffprobe's reader of Matroska says a word as it
+// reads the file through, as it does of one that breaks off or whose bytes go wrong part
+// way, and of no whole one. `opened` are the arguments that open it.
 function lastPacket(file, opened, stream = "V:0") {
-  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time:format=start_time", "-of", "csv", ...opened],
+  const r = runSync(ffprobePath(), ["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time:stream=nb_frames:format=start_time", "-of", "csv", ...opened],
     { encoding: "utf8", timeout: 60_000, maxBuffer: 64 << 20 });
   const stopped = stoppedSync(r, "ffprobe", `reading ${confine.saidPath(file)}`);
   if (stopped) throw stopped;
   if (short(r.error, "ffprobe")) throw new Error(short(r.error, "ffprobe"));
-  let [start, end] = [0, 0];
+  let [start, end, listed] = [0, 0, 0];
   let last = { at: -Infinity, length: 0 };
   const times = [];
   for (const line of String(r.stdout || "").split("\n")) {
     const [kind, ...words] = line.split(",");
     const [at, length] = words.map((one) => (one ? Number(one) : NaN));
     if (kind === "format") start = at || 0;
+    if (kind === "stream") listed = at || 0;
     if (kind !== "packet" || !Number.isFinite(at)) continue;
     times.push(at);
     if (at > last.at) last = { at, length: length || 0 };
     end = Math.max(end, at + (length || 0));
   }
-  return { start, end, times, lasts: times.length < 2 || last.length > 0.0015, broken: r.own.some((line) => /^\[(?:in#\d+\/)?matroska,webm @ /.test(line)) };
+  const all = listed ? listed === times.length : /^matroska/.test(opened[opened.indexOf("-f") + 1]) && !r.own.some((line) => /File ended prematurely/.test(line));
+  return { start, end, times, all, lasts: times.length < 2 || last.length > 0.0015, broken: r.own.some((line) => /^\[(?:in#\d+\/)?matroska,webm @ /.test(line)) };
 }
 
 // Whether the first packet of a film's picture brings more than a picture, as each does in a

@@ -253,16 +253,20 @@ async function checkFilm(file, opts = {}) {
   return within(dir, (job) => measure(film, { info, expect, seconds, target, allow, cues, cutsGiven: opts.cuts || null, dir, job }), { files: [film, opts.cues, opts.cuts] });
 }
 
-// Where a film breaks off, in words, or "": one whose download or upload was cut short says at
-// its start how long it is, and holds the picture up to somewhere before that. Its last frame
-// can also have stood to its end, by the length the file gives that frame.
+// Where a film breaks off, { at, of }, in seconds, or null: one whose download or upload was
+// cut short says at its start how long it is, and holds the picture up to somewhere before
+// that. An MP4, a MOV and a Matroska say how long their picture is, and no other kind does.
+// A last frame can also have stood to its end, by the length the file gives that frame, and
+// it did where the file holds all of its frames.
 function breaksOff(film, info, scan) {
   const last = scan.frames.length ? scan.frames[scan.frames.length - 1].t : 0;
-  if (info.picture - last <= RULES.breaks) return "";
-  const { start, end, times } = lastPacket(film, opening(film));
+  // What a Matroska says counts from its start, not from its picture's, and can be past its end.
+  const of = Math.min(info.picture, info.duration);
+  if (of - last <= RULES.breaks || !/\bmp4\b|matroska/.test(info.format)) return null;
+  const { start, end, times, all } = lastPacket(film, opening(film));
   const latest = times.reduce((most, at) => Math.max(most, at), start) - start;
-  const until = latest - last > RULES.breaks ? last : end - start;
-  return info.picture - until > RULES.breaks ? `its picture breaks off at ${until.toFixed(2)} s of the ${info.picture.toFixed(2)} s its file states` : "";
+  const at = latest - last > RULES.breaks ? last : all ? of : end - start;
+  return of - at > RULES.breaks ? { at, of } : null;
 }
 
 async function measure(film, { info, expect, seconds, target, allow, cues, cutsGiven, dir, job }) {
@@ -291,9 +295,13 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   // the frames themselves, out of a Matroska, needs a word on how long the last one stands.
   let players = playersOf({ ...info, name: film });
   if (players.copy) {
-    const { times, lasts: said } = lastPacket(film, opening(film));
+    const { start, times, lasts: said } = lastPacket(film, opening(film));
     const [even, stands] = [steadyIn(times), said || !/matroska/.test(info.format)];
-    if (!even || !stands || (!info.audio && info.duration - info.picture > 0.5)) players = playersOf({ ...info, name: film, even, lasts: stands, until: info.duration });
+    // A silent recording can end, by the length in its file, as its last picture comes: that
+    // one then gets a step of the film's, a tenth of a second at most.
+    const latest = times.reduce((most, at) => Math.max(most, at), start) - start;
+    const until = Math.max(info.duration, latest + Math.min(0.1, latest / Math.max(1, times.length - 1)));
+    if (!even || !stands || (!info.audio && info.duration - info.picture > 0.5)) players = playersOf({ ...info, name: film, even, lasts: stands, until });
   }
   add("players", players.not.length ? "warn" : "pass", "a film every player takes", [players.what, players.not.join("; ")].filter(Boolean).join(": "), { not: players.not, copy: players.copy && commandOf(path.basename(film), players.copy), makes: players.makes });
 
@@ -303,7 +311,7 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   if (seconds) add("length", length >= seconds.min && length <= seconds.max ? "pass" : "fail", seconds.text, lasts);
   else add("length", "info", "", lasts);
   const broken = breaksOff(film, info, scan);
-  if (broken) add("whole file", "fail", "the film to the end its file states", broken);
+  if (broken) add("whole file", "fail", "the film to the end its file states", `its picture breaks off at ${broken.at.toFixed(2)} s of the ${broken.of.toFixed(2)} s its file states`);
 
   // Black and still stretches. A black stretch is still too; it is told once.
   const black = judgeStretches("black", scan.black, duration, allow, frame);
@@ -381,10 +389,10 @@ async function measure(film, { info, expect, seconds, target, allow, cues, cutsG
   const warned = checks.filter((c) => c.status === "warn");
   const pass = !failed.length;
 
-  // The pictures: a frame for each cut, from the film's picture, and the
-  // sound over time.
-  const span = frames.stillSpan(info);
-  const shots = frames.shotsOf(cuts, span.end);
+  // The pictures: a frame for each cut, from the film's picture, of one that breaks off up
+  // to there, and the sound over time.
+  const span = frames.stillSpan(broken ? { ...info, picture: broken.at } : info);
+  const shots = frames.shotsOf(broken ? cuts.filter((c) => !c.at || c.at < broken.at) : cuts, span.end);
   const temp = shots.map((s) => ({ at: frames.settled(s), name: `.cut-${process.pid}-${s.index}`, label: s.label }));
   const stills = await frames.grabFrames(film, temp, job.part, { last: span.last, turned: info.turned });
   stills.forEach((s, i) => {
